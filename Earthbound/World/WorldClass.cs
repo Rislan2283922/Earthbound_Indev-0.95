@@ -10,7 +10,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        // Три разных шума для интересного мира
         public static FastNoiseLite TerrainNoise = new FastNoiseLite();
         public static FastNoiseLite BiomeNoise = new FastNoiseLite();
         public static FastNoiseLite RiverNoise = new FastNoiseLite();
@@ -18,21 +17,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
 
-        public WorldClass(int seed = 1337)
+        public WorldClass(int seed)
         {
-            // 1. Рельеф
             TerrainNoise.SetSeed(seed);
             TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             TerrainNoise.SetFrequency(0.005f);
-            TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            TerrainNoise.SetFractalOctaves(4);
 
-            // 2. Биомы (Температура/Влажность) - низкая частота
-            BiomeNoise.SetSeed(seed + 100);
-            BiomeNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
-            BiomeNoise.SetFrequency(0.002f);
-
-            // 3. Реки - Ridged (хребты), инвертированные
             RiverNoise.SetSeed(seed + 200);
             RiverNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             RiverNoise.SetFrequency(0.004f);
@@ -49,7 +39,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 startGenTotal = chunksToGenerate.Count;
             }
 
-            // Генерируем по 4 чанка за кадр, чтобы UI обновлялся
             for (int i = 0; i < 4; i++)
             {
                 if (chunksToGenerate.Count > 0)
@@ -77,11 +66,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
+        // --- FIXED UPDATE LOGIC ---
         public void UpdateChunksAroundPlayer(Vector3 playerPos, int renderDistance)
         {
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
+            // Mesh Building Queue
             if (chunksToBuildMesh.Count > 0)
             {
                 Chunk c = chunksToBuildMesh.Dequeue();
@@ -89,6 +80,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 c.UploadBuffers();
             }
 
+            // Generate new chunks
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
@@ -99,19 +91,39 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         Chunk c = new Chunk(coord);
                         c.GenerateBlocks();
                         Chunks[coord] = c;
+
+                        // Queue THIS chunk for mesh build
                         chunksToBuildMesh.Enqueue(c);
-                        return;
+
+                        // --- FIX: Queue NEIGHBORS for rebuild ---
+                        // When a new chunk appears, neighbors might need to remove hidden faces
+                        QueueUpdate(new Vector2i(x + 1, z));
+                        QueueUpdate(new Vector2i(x - 1, z));
+                        QueueUpdate(new Vector2i(x, z + 1));
+                        QueueUpdate(new Vector2i(x, z - 1));
+
+                        return; // One chunk per frame to avoid lag
                     }
                 }
             }
         }
+
+        private void QueueUpdate(Vector2i coord)
+        {
+            if (Chunks.ContainsKey(coord) && !chunksToBuildMesh.Contains(Chunks[coord]))
+            {
+                chunksToBuildMesh.Enqueue(Chunks[coord]);
+            }
+        }
+
+        // ... GetLoadingProgress, IsBlockSolid, IsWater, GetBlock, Render ...
+        // (Они не менялись, скопируй если нужно, но в основном коде они те же)
 
         public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
 
         public bool IsBlockSolid(float x, float y, float z)
         {
             BlockType t = GetBlock(new Vector3(x, y, z));
-            // Вода не твердая для коллизии!
             return t != BlockType.AIR && t != BlockType.WATER;
         }
 
@@ -125,7 +137,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
             Vector2i chunkCoord = new Vector2i(cx, cz);
-
             if (Chunks.ContainsKey(chunkCoord))
             {
                 int lx = (int)pos.X - (cx * Chunk.SIZE);
