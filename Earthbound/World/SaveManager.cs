@@ -1,127 +1,66 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using OpenTK.Mathematics;
+using System.Text.Json; // Для сохранения игрока в JSON (удобно)
+using OpenTK.Graphics.OpenGL4;
+using System.Drawing;
+using System.Drawing.Imaging;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
-    // Структура данных о мире для списка в меню
-    public struct WorldMetadata
-    {
-        public string Name;
-        public string FolderName;
-        public int Seed;
-        public string LastPlayed;
-        public string GameMode;
-    }
+    // ... (WorldMetadata struct остается) ...
 
     internal static class SaveManager
     {
         private static string SavesPath = "saves";
 
-        // Инициализация папки сохранений
-        public static void Init()
+        // ... (Init, GetWorlds, CreateWorld, UpdateWorldData, DeleteWorld оставляем) ...
+
+        // === СОХРАНЕНИЕ ИГРОКА ===
+        public static void SavePlayer(string worldFolder, string playerName, PlayerData data)
         {
-            if (!Directory.Exists(SavesPath))
+            string path = Path.Combine(SavesPath, worldFolder, "playerdata");
+            if (!Directory.Exists(path)) Directory.CreateDirectory(path);
+
+            // Генерируем UUID из ника (для пиратки)
+            string uuid = GenerateUUID(playerName);
+            string file = Path.Combine(path, uuid + ".dat"); // Можно юзать .json для читаемости
+
+            string json = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(file, json);
+        }
+
+        private static string GenerateUUID(string input)
+        {
+            // Простой хэш для генерации фейкового UUID
+            using (System.Security.Cryptography.MD5 md5 = System.Security.Cryptography.MD5.Create())
             {
-                Directory.CreateDirectory(SavesPath);
+                byte[] inputBytes = System.Text.Encoding.ASCII.GetBytes(input);
+                byte[] hashBytes = md5.ComputeHash(inputBytes);
+                return new Guid(hashBytes).ToString();
             }
         }
 
-        // Получить список всех миров
-        public static List<WorldMetadata> GetWorlds()
+        // === СОХРАНЕНИЕ ИКОНКИ (СКРИНШОТ) ===
+        public static void CaptureIcon(string worldFolder, int width, int height)
         {
-            List<WorldMetadata> worlds = new List<WorldMetadata>();
-            if (!Directory.Exists(SavesPath)) return worlds;
+            string path = Path.Combine(SavesPath, worldFolder, "icon.png");
 
-            foreach (string dir in Directory.GetDirectories(SavesPath))
-            {
-                string levelDat = Path.Combine(dir, "level.dat");
-                if (File.Exists(levelDat))
-                {
-                    try
-                    {
-                        string[] lines = File.ReadAllLines(levelDat);
-                        // Ожидаемый формат: Name, Seed, LastPlayed, GameMode
-                        if (lines.Length >= 4)
-                        {
-                            worlds.Add(new WorldMetadata
-                            {
-                                FolderName = new DirectoryInfo(dir).Name,
-                                Name = lines[0],
-                                Seed = int.Parse(lines[1]),
-                                LastPlayed = lines[2],
-                                GameMode = lines[3]
-                            });
-                        }
-                    }
-                    catch { /* Игнорируем битые файлы */ }
-                }
-            }
-            return worlds;
-        }
+            // Читаем пиксели с экрана
+            Bitmap bmp = new Bitmap(width, height);
+            BitmapData data = bmp.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
 
-        // Создание структуры нового мира
-        public static void CreateWorld(string name, int seed)
-        {
-            // Убираем пробелы и запрещенные символы для имени папки
-            string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
-            if (string.IsNullOrEmpty(safeName)) safeName = "World_" + new Random().Next(1000);
+            GL.ReadPixels(0, 0, width, height, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.UnsignedByte, data.Scan0);
 
-            string worldPath = Path.Combine(SavesPath, safeName);
+            bmp.UnlockBits(data);
+            bmp.RotateFlip(RotateFlipType.RotateNoneFlipY); // OpenGL перевернут
 
-            // Если папка существует, добавляем цифру
-            int counter = 1;
-            while (Directory.Exists(worldPath))
-            {
-                worldPath = Path.Combine(SavesPath, safeName + "_" + counter);
-                counter++;
-            }
+            // Ужимаем до 64x64
+            Bitmap icon = new Bitmap(bmp, new Size(64, 64));
+            icon.Save(path, ImageFormat.Png);
 
-            Directory.CreateDirectory(worldPath);
-            Directory.CreateDirectory(Path.Combine(worldPath, "regions"));
-            Directory.CreateDirectory(Path.Combine(worldPath, "playerdata"));
-
-            // Создаем level.dat
-            SaveLevelData(worldPath, name, seed, "Creative");
-
-            // Создаем иконку (пока пустой файл, как заглушка)
-            File.WriteAllText(Path.Combine(worldPath, "icon.ico"), "ICON_PLACEHOLDER");
-
-            // Создаем заглушку данных игрока
-            string uuid = "a39395c9-3089-3ab9-722a-459624e77601"; // Фейковый UUID
-            File.WriteAllText(Path.Combine(worldPath, "playerdata", $"{uuid}.dat"), $"Player: {Environment.UserName}");
-        }
-
-        // Обновление level.dat (например, при выходе)
-        public static void UpdateWorldData(string folderName, string prettyName, int seed)
-        {
-            string path = Path.Combine(SavesPath, folderName);
-            if (Directory.Exists(path))
-            {
-                SaveLevelData(path, prettyName, seed, "Creative");
-            }
-        }
-
-        private static void SaveLevelData(string path, string name, int seed, string mode)
-        {
-            using (StreamWriter sw = new StreamWriter(Path.Combine(path, "level.dat")))
-            {
-                sw.WriteLine(name);
-                sw.WriteLine(seed);
-                sw.WriteLine(DateTime.Now.ToString("dd.MM.yyyy : HH:mm"));
-                sw.WriteLine(mode);
-            }
-        }
-
-        // Удаление мира
-        public static void DeleteWorld(string folderName)
-        {
-            string path = Path.Combine(SavesPath, folderName);
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, true);
-            }
+            bmp.Dispose();
+            icon.Dispose();
         }
     }
 }

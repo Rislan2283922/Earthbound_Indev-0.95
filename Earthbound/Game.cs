@@ -185,6 +185,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void RenderGame()
         {
+            // 1. Рендер 3D Мира
             bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
             if (isUnderwater) GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
             else GL.ClearColor(0.5f, 0.7f, 1.0f, 1.0f);
@@ -209,18 +210,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 world.RenderTransparent(shader);
             }
 
+            // 2. Рендер UI (FPS и Прицел)
+            // Рисуем ТОЛЬКО если играем (не в паузе), либо рисуем поверх паузы (как хочешь)
+            // Но ты просил, чтобы было видно.
             if (CurrentState == GameState.Playing)
             {
-                // ИСПРАВЛЕНИЕ: Передаем размеры экрана
+                // Прицел (по центру)
                 uiRenderer.RenderCrosshair(Size.X, Size.Y);
 
+                // Текст FPS (Слева сверху)
                 string info = $"FPS: {fps}\nXYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z}";
+
+                // ВАЖНО: Обновляем текст
                 textRenderer.UpdateText(info);
-                // ИСПРАВЛЕНИЕ: Используем пиксели и проекцию
+
+                // ВАЖНО: Координаты 10, 10. Скейл 0.5. Проекция из UIRenderer
                 textRenderer.Render(10, 10, 0.5f, uiRenderer.GetProjection());
             }
         }
-
         // ======================= UI ХЕЛПЕР (ПИКСЕЛЬНЫЙ) =======================
         private bool DrawButton(string text, float x, float y, float w, float h)
         {
@@ -230,9 +237,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             uiRenderer.DrawButton(x, y, w, h, hover);
 
             textRenderer.UpdateText(text);
-            // Центрирование текста
-            float tX = x + (w / 2) - (text.Length * 12); // Приблизительно 12 пикселей на символ при скейле 0.5
-            float tY = y + (h / 2) - 15;
+
+            // Центрирование (Более точная формула)
+            // Ширина текста ~ (кол-во символов * 20 пикселей) * масштаб
+            // Но проще на глаз:
+            float charWidth = 14f; // Примерная ширина буквы при скейле 0.5
+            float textWidth = text.Length * charWidth;
+
+            float tX = x + (w / 2) - (textWidth / 2);
+            float tY = y + (h / 2) - 12; // -12 чтобы поднять текст по вертикали
 
             textRenderer.Render(tX, tY, 0.5f, uiRenderer.GetProjection());
 
@@ -483,11 +496,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             if (DrawButton("Quit to Title", btnX, 370, btnW, 50))
             {
                 if (selectedWorldIndex >= 0)
+                {
+                    // === СОХРАНЕНИЕ ===
+                    // 1. Сохраняем иконку (скриншот)
+                    SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
+
+                    // 2. Сохраняем игрока
+                    PlayerData pd = new PlayerData();
+                    pd.SetFromCamera(camera);
+                    // Тут можно заполнить инвентарь тестовыми данными
+                    pd.Inventory.Add(new InventorySlot { ItemID = "minecraft:dirt", Count = 64, Slot = 0 });
+                    SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
+
+                    // 3. Сохраняем чанки (Регионы)
+                    world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
+
+                    // 4. Обновляем метаданные
                     SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
+                }
 
                 world = null;
                 CurrentState = GameState.MainMenu;
-                savedWorlds = SaveManager.GetWorlds();
+                savedWorlds = SaveManager.GetWorlds(); // Обновляем список, чтобы увидеть новую иконку
             }
         }
 

@@ -7,6 +7,45 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     internal class Chunk
     {
+        // === СЕРИАЛИЗАЦИЯ (СОХРАНЕНИЕ) ===
+        public byte[] Serialize()
+        {
+            // Простой формат: [ID блока (1 байт)] * (16*128*16)
+            // В будущем можно добавить RLE сжатие
+            byte[] data = new byte[SIZE * HEIGHT * SIZE];
+            int i = 0;
+            for (int x = 0; x < SIZE; x++)
+            {
+                for (int z = 0; z < SIZE; z++)
+                {
+                    for (int y = 0; y < HEIGHT; y++)
+                    {
+                        // Приводим Enum к байту. Убедись, что BlockType < 255
+                        data[i] = (byte)chunkBlocks[x, y, z].type;
+                        i++;
+                    }
+                }
+            }
+            return data;
+        }
+
+        // === ДЕСЕРИАЛИЗАЦИЯ (ЗАГРУЗКА) ===
+        public void Deserialize(byte[] data)
+        {
+            int i = 0;
+            for (int x = 0; x < SIZE; x++)
+            {
+                for (int z = 0; z < SIZE; z++)
+                {
+                    for (int y = 0; y < HEIGHT; y++)
+                    {
+                        BlockType type = (BlockType)data[i];
+                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+                        i++;
+                    }
+                }
+            }
+        }
         public const int SIZE = 16;
         public const int HEIGHT = 128;
         public const int SEA_LEVEL = 40;

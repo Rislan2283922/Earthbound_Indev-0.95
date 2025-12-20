@@ -82,14 +82,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float w = bmpW * scale;
             float h = bmpH * scale;
 
+            // ИСПРАВЛЕНИЕ: Перевернули V координату (было 1.0 -> стало 0.0 и наоборот)
             float[] verts = {
-                x,     y,     0.0f, 1.0f,
-                x + w, y,     1.0f, 1.0f,
-                x + w, y + h, 1.0f, 0.0f,
-                x,     y + h, 0.0f, 0.0f
+                x,     y,     0.0f, 0.0f, // TL (было 0, 1)
+                x + w, y,     1.0f, 0.0f, // TR (было 1, 1)
+                x + w, y + h, 1.0f, 1.0f, // BR (было 1, 0)
+                x,     y + h, 0.0f, 1.0f  // BL (было 0, 0)
             };
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+
+
             GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
 
             GL.BindVertexArray(vao);

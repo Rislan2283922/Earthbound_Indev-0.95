@@ -77,7 +77,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 c.UploadBuffers();
             }
         }
-
+        public void SaveWorld(string folderName)
+        {
+            // Сохраняем все загруженные чанки
+            RegionManager.SaveChunks(folderName, Chunks);
+            Console.WriteLine($"[WORLD] Saved {Chunks.Count} chunks to {folderName}");
+        }
         public void UpdateChunksAroundPlayer(Vector3 playerPos, int renderDistance)
         {
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
