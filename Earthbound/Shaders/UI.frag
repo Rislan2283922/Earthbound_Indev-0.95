@@ -10,7 +10,7 @@ void main()
 {
     vec4 texColor = texture(uiTexture, TexCoord);
     
-    // Альфа-тест
+    // Отрисовка текста (обычно он белый на прозрачном) и кнопок
     if(texColor.a < 0.1) discard;
     
     FragColor = texColor * vec4(colorTint, 1.0);

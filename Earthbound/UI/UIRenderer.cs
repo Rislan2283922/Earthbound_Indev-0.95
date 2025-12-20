@@ -11,24 +11,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         private ShaderProgram uiShader;
         private Texture uiAtlas;
         private Texture crosshairTexture;
+        private Texture buttonTexture; // Для кнопок можно использовать белую текстуру 1x1
 
         public UIRenderer()
         {
-            // Квадрат на весь экран (от -1 до 1)
+            // Квадрат на весь экран (базовый mesh)
             List<Vector3> vertices = new List<Vector3>()
             {
-                new Vector3(-1f, 1f, 0f), // TL
-                new Vector3(1f, 1f, 0f),  // TR
-                new Vector3(1f, -1f, 0f), // BR
-                new Vector3(-1f, -1f, 0f) // BL
+                new Vector3(-1f, 1f, 0f), new Vector3(1f, 1f, 0f),
+                new Vector3(1f, -1f, 0f), new Vector3(-1f, -1f, 0f)
             };
 
             List<Vector2> uvs = new List<Vector2>()
             {
-                new Vector2(0, 1),
-                new Vector2(1, 1),
-                new Vector2(1, 0),
-                new Vector2(0, 0)
+                new Vector2(0, 1), new Vector2(1, 1),
+                new Vector2(1, 0), new Vector2(0, 0)
             };
 
             List<uint> indices = new List<uint> { 0, 1, 2, 2, 3, 0 };
@@ -37,88 +34,97 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             uiAtlas = new Texture("atlas.png");
             crosshairTexture = new Texture("crosshair.png");
 
+            // Используем атлас как текстуру кнопок (берем белый участок или просто атлас)
+            // Но лучше загрузить отдельный белый пиксель или использовать тот же атлас
+            // Для простоты будем использовать атлас и tint
+            buttonTexture = uiAtlas;
+
             vao = new VAO();
             vao.Bind();
-
             VBO vboPos = new VBO(vertices); vao.LinkToVAO(0, 3, vboPos);
             VBO vboUV = new VBO(uvs); vao.LinkToVAO(1, 2, vboUV);
             IBO ibo = new IBO(indices);
             vao.Unbind();
         }
 
-        public void RenderCrosshair()
+        public void Prepare()
         {
-            // Отключаем тест глубины, чтобы прицел был всегда поверх всего
             GL.Disable(EnableCap.DepthTest);
-            // Включаем смешивание (прозрачность)
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-
             uiShader.Bind();
             vao.Bind();
-
-            // ВАЖНО: Активируем слот текстуры 0 перед биндом
-            GL.ActiveTexture(TextureUnit.Texture0);
-            crosshairTexture.Bind();
-
-            // --- МАСШТАБ ПРИЦЕЛА ---
-            // Было: 0.02f / 0.035f
-            // Стало: 0.04f / 0.07f (в 2 раза больше). Если снова мелко — ставь 0.1f
-            // 1.0f по Z, чтобы матрица была корректной
-            Matrix4 model = Matrix4.CreateScale(0.04f, 0.07f, 1.0f);
-
-            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "model"), true, ref model);
-
-            // Сбрасываем тайлинг в 1,1 (иначе прицел может размножиться или исчезнуть)
-            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
-
-            // Цвет (Белый = оригинальная текстура). Можно поставить (1, 0, 0) для теста (Красный)
-            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), new Vector3(1, 1, 1));
-
-            // Рисуем квадрат
-            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
-
-            // Возвращаем тест глубины обратно
-            GL.Enable(EnableCap.DepthTest);
         }
 
-        public void RenderLoadingScreen(float progress)
+        // Рендер цветного прямоугольника (Кнопки, Панели)
+        public void DrawRect(float x, float y, float w, float h, Vector3 color, float alpha = 1.0f)
         {
-            GL.Disable(EnableCap.DepthTest);
-            GL.Enable(EnableCap.Blend);
-            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            // Используем атлас, но ставим тайлинг 0,0, чтобы шейдер растянул UV (берем просто цвет)
+            // Или используем белую часть атласа. Для простоты отключим текстурирование шейдером (хитрость с tiling)
 
-            uiShader.Bind();
-            vao.Bind();
+            GL.ActiveTexture(TextureUnit.Texture0);
+            buttonTexture.Bind(); // Биндим атлас
 
+            // Преобразование координат (из 0..1280 в -1..1 NDC)
+            // Но проще работать в нормализованных координатах 0..1 или -1..1
+            // Этот метод принимает координаты -1..1 (NDC)
+
+            Matrix4 model = Matrix4.CreateScale(w, h, 1f) * Matrix4.CreateTranslation(x, y, 0f);
+
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "model"), true, ref model);
+            // Ставим Tiling 0,0 чтобы шейдер использовал UV (0..1) для всей текстуры, 
+            // но поскольку мы красим цветом, нам нужен просто белый пиксель. 
+            // Допустим, весь атлас смешается. 
+            // ЛУЧШЕЕ РЕШЕНИЕ: В шейдере colorTint.
+            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(0.0f, 0.0f));
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
+
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+        }
+
+        // Фон из грязи
+        public void DrawTiledBackground(float aspectRatio)
+        {
             GL.ActiveTexture(TextureUnit.Texture0);
             uiAtlas.Bind();
 
-            int locModel = GL.GetUniformLocation(uiShader.ID, "model");
-            int locTiling = GL.GetUniformLocation(uiShader.ID, "tiling");
-            int locColor = GL.GetUniformLocation(uiShader.ID, "colorTint");
+            Matrix4 model = Matrix4.Identity;
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "model"), true, ref model);
 
-            // 1. ФОН
-            Matrix4 bgModel = Matrix4.Identity;
-            GL.Uniform2(locTiling, new Vector2(16f, 9f));
-            GL.Uniform3(locColor, new Vector3(0.4f, 0.4f, 0.4f));
-            GL.UniformMatrix4(locModel, true, ref bgModel);
+            // Тайлинг побольше, чтобы текстура грязи повторялась
+            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(16f * aspectRatio, 16f));
+            // Темноватый цвет для фона
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), new Vector3(0.5f, 0.5f, 0.5f));
+
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+        }
 
-            // 2. ПОДЛОЖКА
-            Matrix4 barBgModel = Matrix4.CreateScale(0.6f, 0.05f, 1f) * Matrix4.CreateTranslation(0f, -0.2f, 0f);
-            GL.Uniform2(locTiling, new Vector2(1f, 1f));
-            GL.Uniform3(locColor, new Vector3(0f, 0f, 0f));
-            GL.UniformMatrix4(locModel, true, ref barBgModel);
+        // Рендер прицела
+        public void RenderCrosshair()
+        {
+            Prepare();
+            GL.ActiveTexture(TextureUnit.Texture0);
+            crosshairTexture.Bind();
+
+            Matrix4 model = Matrix4.CreateScale(0.04f, 0.07f, 1.0f);
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "model"), true, ref model);
+            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
+
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.Enable(EnableCap.DepthTest);
+        }
 
-            // 3. ПОЛОСКА
+        public void RenderLoadingBar(float progress)
+        {
+            Prepare();
+            // Подложка
+            DrawRect(0f, -0.2f, 0.6f, 0.05f, new Vector3(0f, 0f, 0f));
+            // Полоска
             float width = 0.59f * progress;
-            Matrix4 barFgModel = Matrix4.CreateScale(width, 0.04f, 1f) * Matrix4.CreateTranslation(-0.59f + width, -0.2f, 0f);
-            GL.Uniform3(locColor, new Vector3(0f, 1f, 0f));
-            GL.UniformMatrix4(locModel, true, ref barFgModel);
-            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
-
+            // Сдвиг влево чтобы росло слева направо
+            float xOffset = -0.59f + width;
+            DrawRect(xOffset, -0.2f, width, 0.04f, new Vector3(0f, 1f, 0f));
             GL.Enable(EnableCap.DepthTest);
         }
     }
