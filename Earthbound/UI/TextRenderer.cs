@@ -9,80 +9,92 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
     internal class TextRenderer
     {
         private int textureId;
-        private VAO vao;
+        private int vao, vbo, ebo;
         private ShaderProgram shader;
-        private int screenW, screenH;
+        private int bmpW, bmpH;
 
         public TextRenderer(int width, int height)
         {
-            screenW = width; screenH = height;
             textureId = GL.GenTexture();
-
-            // Quad definition
-            float s = 1.0f;
-            List<Vector3> verts = new List<Vector3>() {
-                new Vector3(0, 0, 0), new Vector3(s, 0, 0), new Vector3(s, s, 0), new Vector3(0, s, 0)
-            };
-            List<Vector2> uvs = new List<Vector2>() {
-                new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0), new Vector2(0, 0)
-            };
-            List<uint> inds = new List<uint>() { 0, 1, 2, 2, 3, 0 };
-
-            vao = new VAO(); vao.Bind();
-            new VBO(verts); vao.LinkToVAO(0, 3, new VBO(verts));
-            new VBO(uvs); vao.LinkToVAO(1, 2, new VBO(uvs));
-            new IBO(inds);
-
             shader = new ShaderProgram("UI.vert", "UI.frag");
+
+            // Setup VBO (Same as UIRenderer)
+            vao = GL.GenVertexArray();
+            vbo = GL.GenBuffer();
+            ebo = GL.GenBuffer();
+
+            GL.BindVertexArray(vao);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferData(BufferTarget.ArrayBuffer, 4 * 4 * 4, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, ebo);
+            uint[] indices = { 0, 1, 2, 2, 3, 0 };
+            GL.BufferData(BufferTarget.ElementArrayBuffer, indices.Length * 4, indices, BufferUsageHint.StaticDraw);
+
+            GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+            GL.EnableVertexAttribArray(0);
+            GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
+            GL.EnableVertexAttribArray(1);
+            GL.BindVertexArray(0);
         }
 
         public void UpdateText(string text)
         {
-            // Use System.Drawing to create text texture
-            using (Bitmap bmp = new Bitmap(512, 128))
+            // Размер текстуры под текст
+            int w = 512; int h = 128;
+            bmpW = w; bmpH = h;
+
+            using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
-                gfx.Clear(Color.Transparent); // Background must be transparent
-                using (Font font = new Font(FontFamily.GenericMonospace, 36, FontStyle.Bold))
+                gfx.Clear(Color.Transparent);
+                // Шрифт поменьше, чтобы влезал
+                using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
                 {
-                    // Draw Shadow
-                    gfx.DrawString(text, font, Brushes.Black, 3, 3);
-                    // Draw Text
+                    gfx.DrawString(text, font, Brushes.Black, 2, 2);
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
-                BitmapData data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-
+                BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 GL.BindTexture(TextureTarget.Texture2D, textureId);
-                GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
+                GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+                GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
-
                 bmp.UnlockBits(data);
             }
         }
 
-        public void Render(Vector2 pos, float scale)
+        public void Render(float x, float y, float scale, Matrix4 projection)
         {
             GL.Disable(EnableCap.DepthTest);
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
             shader.Bind();
-            vao.Bind();
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), Vector3.One);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), 1.0f);
+
             GL.BindTexture(TextureTarget.Texture2D, textureId);
 
-            // Convert 0..1 to NDC -1..1
-            float x = (pos.X * 2.0f) - 1.0f;
-            float y = 1.0f - (pos.Y * 2.0f);
+            float w = bmpW * scale;
+            float h = bmpH * scale;
 
-            Matrix4 model = Matrix4.CreateScale(0.5f * scale, 0.2f * scale, 1f) * Matrix4.CreateTranslation(x, y, 0f);
+            // Вершины в пикселях
+            float[] verts = {
+                x,     y,     0.0f, 1.0f,
+                x + w, y,     1.0f, 1.0f,
+                x + w, y + h, 1.0f, 0.0f,
+                x,     y + h, 0.0f, 0.0f
+            };
 
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-            GL.Uniform2(GL.GetUniformLocation(shader.ID, "tiling"), new Vector2(1, 1));
-            GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), new Vector3(1, 1, 1));
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
 
+            GL.BindVertexArray(vao);
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+
             GL.Enable(EnableCap.DepthTest);
         }
     }

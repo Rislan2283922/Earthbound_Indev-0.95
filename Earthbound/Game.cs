@@ -241,41 +241,43 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         // ======================= UI СИСТЕМА =======================
 
         // Хелпер для кнопки
-        private bool DrawButton(string text, float x, float y, float w, float h)
-        {
-            // Мышь в NDC (-1..1)
-            Vector2 mouse = MouseState.Position;
-            float mx = (mouse.X / Size.X) * 2f - 1f;
-            float my = -((mouse.Y / Size.Y) * 2f - 1f); // Инверсия Y
-
-            bool hover = mx >= x - w && mx <= x + w && my >= y - h && my <= y + h;
-
-            // Цвет: Серый, если навели - светлее
-            Vector3 color = hover ? new Vector3(0.7f, 0.7f, 0.7f) : new Vector3(0.5f, 0.5f, 0.5f);
-
-            // Окантовка (Черный прямоугольник чуть больше)
-            uiRenderer.DrawRect(x, y, w + 0.005f, h + 0.01f, Vector3.Zero);
-            // Сама кнопка
-            uiRenderer.DrawRect(x, y, w, h, color);
-
-            // Текст по центру
-            // Считаем примерную ширину текста (очень грубо, шрифт моноширинный)
-            float textScale = 0.5f;
-            float textW = text.Length * 0.015f;
-            // Перевод координат для TextRenderer (он использует 0..1, где 0,0 - верх-лево)
-            float tx = (x + 1f) / 2f - textW;
-            float ty = (1f - y) / 2f - 0.02f;
-
-            textRenderer.UpdateText(text);
-            textRenderer.Render(new Vector2(tx, ty), textScale);
-
-            // Обработка нажатия (только если кнопка мыши только что нажата)
-            if (hover && MouseState.IsButtonPressed(MouseButton.Left))
+        // Хелпер для кнопки с текстурой
+            private bool DrawButton(string text, float x, float y, float w, float h)
             {
-                return true;
+                // Мышь в NDC (-1..1)
+                Vector2 mouse = MouseState.Position;
+                float mx = (mouse.X / Size.X) * 2f - 1f;
+                float my = -((mouse.Y / Size.Y) * 2f - 1f);
+
+                bool hover = mx >= x - w && mx <= x + w && my >= y - h && my <= y + h;
+
+                // РИСУЕМ ТЕКСТУРНУЮ КНОПКУ
+                // w и h тут - это половина ширины/высоты (scale), поэтому кнопка будет размером 2*w на 2*h
+                uiRenderer.DrawButton(x, y, w, h, hover);
+
+                // Текст по центру
+                float textScale = 0.45f;
+                float textW = text.Length * 0.015f;
+
+                // Центрируем текст
+                float tx = (x + 1f) / 2f - textW;
+                float ty = (1f - y) / 2f - 0.015f;
+
+                // Желтый текст при наведении (как в MC)
+                if (hover)
+                {
+                    // Можно добавить желтоватый оттенок в TextRenderer, но пока оставим белый
+                }
+
+                textRenderer.UpdateText(text);
+                textRenderer.Render(new Vector2(tx, ty), textScale);
+
+                if (hover && MouseState.IsButtonPressed(MouseButton.Left))
+                {
+                    return true;
+                }
+                return false;
             }
-            return false;
-        }
 
         // ======================= МЕНЮ ЭКРАНЫ =======================
 
@@ -403,6 +405,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void LoadWorld(int index)
         {
+            selectedWorldIndex = index;
+
             var meta = savedWorlds[index];
             currentWorldFolder = meta.FolderName;
             currentSeed = meta.Seed;
