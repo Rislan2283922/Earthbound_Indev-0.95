@@ -11,11 +11,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         private ShaderProgram uiShader;
         private Texture uiAtlas;
         private Texture crosshairTexture;
-        private Texture buttonTexture; // Для кнопок можно использовать белую текстуру 1x1
+        private int whiteTextureID; // NEW: Single white pixel texture
 
         public UIRenderer()
         {
-            // Квадрат на весь экран (базовый mesh)
+            // Full screen quad
             List<Vector3> vertices = new List<Vector3>()
             {
                 new Vector3(-1f, 1f, 0f), new Vector3(1f, 1f, 0f),
@@ -34,10 +34,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             uiAtlas = new Texture("atlas.png");
             crosshairTexture = new Texture("crosshair.png");
 
-            // Используем атлас как текстуру кнопок (берем белый участок или просто атлас)
-            // Но лучше загрузить отдельный белый пиксель или использовать тот же атлас
-            // Для простоты будем использовать атлас и tint
-            buttonTexture = uiAtlas;
+            // --- CREATE WHITE TEXTURE ---
+            // This is crucial for drawing solid color buttons
+            whiteTextureID = GL.GenTexture();
+            GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
+            byte[] whitePixel = new byte[] { 255, 255, 255, 255 };
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, 1, 1, 0, PixelFormat.Rgba, PixelType.UnsignedByte, whitePixel);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+            GL.BindTexture(TextureTarget.Texture2D, 0);
+            // ----------------------------
 
             vao = new VAO();
             vao.Bind();
@@ -52,54 +58,43 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             GL.Disable(EnableCap.DepthTest);
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
             uiShader.Bind();
             vao.Bind();
         }
 
-        // Рендер цветного прямоугольника (Кнопки, Панели)
+        // Draws a solid color rectangle (Button, Panel)
         public void DrawRect(float x, float y, float w, float h, Vector3 color, float alpha = 1.0f)
         {
-            // Используем атлас, но ставим тайлинг 0,0, чтобы шейдер растянул UV (берем просто цвет)
-            // Или используем белую часть атласа. Для простоты отключим текстурирование шейдером (хитрость с tiling)
-
             GL.ActiveTexture(TextureUnit.Texture0);
-            buttonTexture.Bind(); // Биндим атлас
-
-            // Преобразование координат (из 0..1280 в -1..1 NDC)
-            // Но проще работать в нормализованных координатах 0..1 или -1..1
-            // Этот метод принимает координаты -1..1 (NDC)
+            GL.BindTexture(TextureTarget.Texture2D, whiteTextureID); // Use WHITE texture
 
             Matrix4 model = Matrix4.CreateScale(w, h, 1f) * Matrix4.CreateTranslation(x, y, 0f);
 
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "model"), true, ref model);
-            // Ставим Tiling 0,0 чтобы шейдер использовал UV (0..1) для всей текстуры, 
-            // но поскольку мы красим цветом, нам нужен просто белый пиксель. 
-            // Допустим, весь атлас смешается. 
-            // ЛУЧШЕЕ РЕШЕНИЕ: В шейдере colorTint.
-            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(0.0f, 0.0f));
+            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
 
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
         }
 
-        // Фон из грязи
+        // Draws the Dirt Background
         public void DrawTiledBackground(float aspectRatio)
         {
             GL.ActiveTexture(TextureUnit.Texture0);
-            uiAtlas.Bind();
+            uiAtlas.Bind(); // Use ATLAS for dirt texture
 
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "model"), true, ref model);
 
-            // Тайлинг побольше, чтобы текстура грязи повторялась
+            // Tiling settings
             GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(16f * aspectRatio, 16f));
-            // Темноватый цвет для фона
+            // Darken the background
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), new Vector3(0.5f, 0.5f, 0.5f));
 
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
         }
 
-        // Рендер прицела
         public void RenderCrosshair()
         {
             Prepare();
@@ -118,11 +113,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         public void RenderLoadingBar(float progress)
         {
             Prepare();
-            // Подложка
+            // Background
             DrawRect(0f, -0.2f, 0.6f, 0.05f, new Vector3(0f, 0f, 0f));
-            // Полоска
+            // Bar
             float width = 0.59f * progress;
-            // Сдвиг влево чтобы росло слева направо
             float xOffset = -0.59f + width;
             DrawRect(xOffset, -0.2f, width, 0.04f, new Vector3(0f, 1f, 0f));
             GL.Enable(EnableCap.DepthTest);

@@ -1,64 +1,133 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.IO;
 using OpenTK.Graphics.OpenGL4;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
 {
     internal class ShaderProgram
     {
-        public int ID;
-        public ShaderProgram(string vertexShaderFilepath, string fragmentShaderFilepath) {
-            // create the shader program
+        public int ID { get; private set; }
+
+        public ShaderProgram(string vertexShaderFilepath, string fragmentShaderFilepath)
+        {
+            Console.WriteLine("========================================");
+            Console.WriteLine("Creating ShaderProgram");
+            Console.WriteLine($"VERTEX   : {vertexShaderFilepath}");
+            Console.WriteLine($"FRAGMENT : {fragmentShaderFilepath}");
+            Console.WriteLine("----------------------------------------");
+
             ID = GL.CreateProgram();
 
-            // create the vertex shader
-            int vertexShader = GL.CreateShader(ShaderType.VertexShader);
-            // add the source code from "Default.vert" in the Shaders file
-            GL.ShaderSource(vertexShader, LoadShaderSource(vertexShaderFilepath));
-            // Compile the Shader
-            GL.CompileShader(vertexShader);
+            int vertexShader = CompileShader(
+                ShaderType.VertexShader,
+                vertexShaderFilepath
+            );
 
-            // Same as vertex shader
-            int fragmentShader = GL.CreateShader(ShaderType.FragmentShader);
-            GL.ShaderSource(fragmentShader, LoadShaderSource(fragmentShaderFilepath));
-            GL.CompileShader(fragmentShader);
+            int fragmentShader = CompileShader(
+                ShaderType.FragmentShader,
+                fragmentShaderFilepath
+            );
 
-            // Attach the shaders to the shader program
+            if (vertexShader == -1 || fragmentShader == -1)
+            {
+                Console.WriteLine("[SHADER PROGRAM ERROR] Shader compilation failed");
+                return;
+            }
+
             GL.AttachShader(ID, vertexShader);
             GL.AttachShader(ID, fragmentShader);
 
-            // Link the program to OpenGL
             GL.LinkProgram(ID);
 
-            // delete the shaders
+            GL.GetProgram(ID, GetProgramParameterName.LinkStatus, out int linkStatus);
+            if (linkStatus == 0)
+            {
+                string infoLog = GL.GetProgramInfoLog(ID);
+                Console.WriteLine("[LINK ERROR]");
+                Console.WriteLine(infoLog);
+            }
+            else
+            {
+                Console.WriteLine("[LINK OK] ShaderProgram linked successfully");
+            }
+
+            GL.DetachShader(ID, vertexShader);
+            GL.DetachShader(ID, fragmentShader);
             GL.DeleteShader(vertexShader);
             GL.DeleteShader(fragmentShader);
+
+            Console.WriteLine("========================================");
         }
 
-        public void Bind() { GL.UseProgram(ID); }
-        public void Unbind() { GL.UseProgram(0); }
-        public void Delete() { GL.DeleteShader(ID); }
+        private int CompileShader(ShaderType type, string filepath)
+        {
+            Console.WriteLine($"Compiling {type} : {filepath}");
+
+            string source = LoadShaderSource(filepath);
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                Console.WriteLine("----- SHADER SOURCE BEGIN -----");
+                Console.WriteLine(source);
+                Console.WriteLine("----- SHADER SOURCE END -----");
+
+                Console.WriteLine($"[ERROR] Shader source empty: {filepath}");
+                return -1;
+            }
+
+            int shader = GL.CreateShader(type);
+            GL.ShaderSource(shader, source);
+            GL.CompileShader(shader);
+
+            GL.GetShader(shader, ShaderParameter.CompileStatus, out int status);
+            if (status == 0)
+            {
+                string infoLog = GL.GetShaderInfoLog(shader);
+                Console.WriteLine($"[SHADER ERROR] {type}");
+                Console.WriteLine(infoLog);
+                return -1;
+            }
+
+            Console.WriteLine($"[OK] {type} compiled");
+            return shader;
+        }
+
+        public void Bind()
+        {
+            GL.UseProgram(ID);
+        }
+
+        public void Unbind()
+        {
+            GL.UseProgram(0);
+        }
+
+        public void Delete()
+        {
+            GL.DeleteProgram(ID);
+        }
 
         public static string LoadShaderSource(string filePath)
         {
-            string shaderSource = "";
+            string fullPath = "../../../Shaders/" + filePath;
+            Console.WriteLine($"Loading shader file: {fullPath}");
+
+            if (!File.Exists(fullPath))
+            {
+                Console.WriteLine("[FILE ERROR] Shader file not found");
+                return string.Empty;
+            }
 
             try
             {
-                using (StreamReader reader = new StreamReader("../../../Shaders/" + filePath))
-                {
-                    shaderSource = reader.ReadToEnd();
-                }
+                string source = File.ReadAllText(fullPath);
+                Console.WriteLine("[FILE OK] Shader file loaded");
+                return source;
             }
             catch (Exception e)
             {
-                Console.WriteLine("Failed to load shader source file: " + e.Message);
+                Console.WriteLine("[FILE ERROR] " + e.Message);
+                return string.Empty;
             }
-
-            return shaderSource;
         }
     }
 }
