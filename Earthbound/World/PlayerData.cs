@@ -7,9 +7,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     [Serializable]
     public class InventorySlot
     {
-        public int Slot;        // 0-35
-        public string ItemID;   // minecraft:dirt
-        public int Count;       // 64
+        public int Slot;
+        public string ItemID;
+        public int Count;
     }
 
     [Serializable]
@@ -23,24 +23,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         // === Position ===
         public float X, Y, Z;
-        public float RotYaw, RotPitch;
+
+        // === Rotation ===
+        public float RotX, RotY; // Pitch, Yaw
 
         // === Inventory ===
         public List<InventorySlot> Inventory = new List<InventorySlot>();
 
+        // Теперь Camera public, ошибки не будет
         public void SetFromCamera(Camera cam)
         {
             X = cam.position.X;
             Y = cam.position.Y;
             Z = cam.position.Z;
-            // Вращение нужно вытащить из камеры, если оно публичное, 
-            // но пока сохраним позицию
+            RotX = cam.rawRotation.X;
+            RotY = cam.rawRotation.Y;
         }
 
         public void ApplyToCamera(Camera cam)
         {
             cam.position = new Vector3(X, Y, Z);
-            // cam.rotation = ...
+            cam.rawRotation = new Vector3(RotX, RotY, 0);
+            cam.smoothRotation = cam.rawRotation; // Сброс интерполяции
         }
     }
 }

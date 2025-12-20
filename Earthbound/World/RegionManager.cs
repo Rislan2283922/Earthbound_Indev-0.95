@@ -7,18 +7,18 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     internal static class RegionManager
     {
-        // Сохраняет все чанки мира
+        // === СОХРАНЕНИЕ ===
         public static void SaveChunks(string worldFolder, Dictionary<Vector2i, Chunk> chunks)
         {
             string regionPath = Path.Combine("saves", worldFolder, "regions");
             if (!Directory.Exists(regionPath)) Directory.CreateDirectory(regionPath);
 
-            // Группируем чанки по регионам
-            // Ключ: Координаты региона (Vector2i), Значение: Список чанков
+            // 1. Группируем чанки по файлам регионов (32x32)
             Dictionary<Vector2i, List<Chunk>> regions = new Dictionary<Vector2i, List<Chunk>>();
 
             foreach (var chunk in chunks.Values)
             {
+                // Вычисляем координаты региона: floor(chunk / 32)
                 int rx = (int)Math.Floor((double)chunk.Coord.X / 32.0);
                 int rz = (int)Math.Floor((double)chunk.Coord.Y / 32.0);
                 Vector2i rCoord = new Vector2i(rx, rz);
@@ -27,7 +27,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 regions[rCoord].Add(chunk);
             }
 
-            // Записываем каждый регион в файл
+            // 2. Пишем файлы
             foreach (var kvp in regions)
             {
                 SaveRegionFile(regionPath, kvp.Key, kvp.Value);
@@ -38,9 +38,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             string filename = Path.Combine(path, $"r.{rCoord.X}.{rCoord.Y}.bin");
 
-            // Простой формат региона для туториала:
-            // [Количество чанков (int)]
-            // [Чанк X (int), Чанк Z (int), Размер данных (int), Данные (byte[])...]
+            // Формат файла:
+            // [Int32: Количество чанков]
+            // Для каждого чанка:
+            //   [Int32: ChunkX], [Int32: ChunkZ]
+            //   [Int32: Длина данных в байтах]
+            //   [Byte[]: Сырые данные]
 
             using (FileStream fs = new FileStream(filename, FileMode.Create))
             using (BinaryWriter writer = new BinaryWriter(fs))
@@ -57,6 +60,36 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // Загрузку реализуем позже, когда нужно будет, пока главное - сохранить
+        // === ЗАГРУЗКА (Базовая реализация) ===
+        // Вызывай этот метод при загрузке мира, если хочешь грузить сохраненные чанки
+        public static void LoadRegion(string worldFolder, int rX, int rZ, Dictionary<Vector2i, Chunk> loadedChunks)
+        {
+            string path = Path.Combine("saves", worldFolder, "regions", $"r.{rX}.{rZ}.bin");
+            if (!File.Exists(path)) return;
+
+            using (FileStream fs = new FileStream(path, FileMode.Open))
+            using (BinaryReader reader = new BinaryReader(fs))
+            {
+                int count = reader.ReadInt32();
+                for (int i = 0; i < count; i++)
+                {
+                    int cx = reader.ReadInt32();
+                    int cz = reader.ReadInt32();
+                    int len = reader.ReadInt32();
+                    byte[] data = reader.ReadBytes(len);
+
+                    Vector2i coord = new Vector2i(cx, cz);
+
+                    // Создаем и наполняем чанк
+                    Chunk chunk = new Chunk(coord);
+                    chunk.Deserialize(data);
+
+                    if (!loadedChunks.ContainsKey(coord))
+                    {
+                        loadedChunks[coord] = chunk;
+                    }
+                }
+            }
+        }
     }
 }
