@@ -11,29 +11,37 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private float SCREENWIDTH;
         private float SCREENHEIGHT;
 
-        // Скорости
-        private float SPEED_WALK = 4.3f;
-        private float SPEED_SPRINT = 7.0f;
-        private float SPEED_SWIM = 3.0f;
-        private float JUMP_FORCE = 8.5f;
-        private float GRAVITY = 26.0f;
+        // -- MOVEMENT SETTINGS --
+        private const float ACCELERATION = 40.0f; // How fast we reach max speed
+        private const float FRICTION = 10.0f;     // How fast we stop on ground
+        private const float AIR_FRICTION = 2.0f;  // Less friction in air
 
-        public Vector3 position;
-        public Vector3 velocity; // Вектор текущей скорости (X, Y, Z)
+        private const float MAX_SPEED_WALK = 4.3f;
+        private const float MAX_SPEED_SPRINT = 7.5f;
+        private const float JUMP_FORCE = 9.0f;
+        private const float GRAVITY = 28.0f;
 
-        // Размеры хитбокса игрока
-        private const float PLAYER_WIDTH = 0.7f;  // Жирненький, чтобы не пролезать в дыры
+        // -- CAMERA FEEL --
+        private const float MOUSE_SENSITIVITY = 0.12f;
+        private const float SMOOTH_LOOK_SPEED = 18.0f; // Higher = Snappier, Lower = Heavier head
+        private const float BOB_FREQUENCY = 10.0f;
+        private const float BOB_AMPLITUDE = 0.08f;
+
+        // -- STATE --
+        public Vector3 position;      // Physical foot position
+        private Vector3 rawRotation;  // Target rotation (instant)
+        private Vector3 smoothRotation; // Smoothed rotation for rendering
+
+        public Vector3 velocity;
+
+        // -- COLLISION --
+        // Increased width slightly to prevent camera clipping into walls
+        private const float PLAYER_WIDTH = 0.8f;
         private const float PLAYER_HEIGHT = 1.8f;
-        private const float EYE_LEVEL = 1.6f;
+        private const float EYE_LEVEL = 1.62f;
 
-        private float currentFov = 80.0f;
-
-        // Вращение
-        private Vector3 front = -Vector3.UnitZ;
-        private Vector3 up = Vector3.UnitY;
-        private Vector3 right = Vector3.UnitX;
-        private float pitch;
-        private float yaw = -90.0f;
+        private float currentFov = 75.0f;
+        private float bobTimer = 0.0f;
 
         private bool firstMove = true;
         private Vector2 lastPos;
@@ -43,6 +51,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             SCREENWIDTH = width;
             SCREENHEIGHT = height;
             this.position = position;
+            this.rawRotation = new Vector3(0, -90, 0); // Pitch, Yaw, Roll
+            this.smoothRotation = rawRotation;
         }
 
         public void UpdateSize(float width, float height)
@@ -53,151 +63,162 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         public Matrix4 GetViewMatrix()
         {
-            return Matrix4.LookAt(position + new Vector3(0, EYE_LEVEL, 0), position + new Vector3(0, EYE_LEVEL, 0) + front, up);
+            // Calculate direction from smoothed rotation
+            float pitchRad = MathHelper.DegreesToRadians(smoothRotation.X);
+            float yawRad = MathHelper.DegreesToRadians(smoothRotation.Y);
+
+            Vector3 front = new Vector3(
+                MathF.Cos(pitchRad) * MathF.Cos(yawRad),
+                MathF.Sin(pitchRad),
+                MathF.Cos(pitchRad) * MathF.Sin(yawRad)
+            ).Normalized();
+
+            // Calculate Bobbing Offset
+            float bobOffsetY = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
+            if (velocity.Length < 0.5f) bobOffsetY = 0; // Stop bobbing if standing still
+
+            Vector3 eyePos = position + new Vector3(0, EYE_LEVEL + bobOffsetY, 0);
+
+            return Matrix4.LookAt(eyePos, eyePos + front, Vector3.UnitY);
         }
 
         public Matrix4 GetProjectionMatrix()
         {
-            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.05f, 500.0f);
+            // Near plane 0.05f allows getting close, but collider keeps us 0.4f away. Safe.
+            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.05f, 300.0f);
         }
 
         public void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world)
         {
             float dt = (float)e.Time;
-            if (dt > 0.05f) dt = 0.05f; // Защита от лагов (чтобы не пролететь сквозь пол)
+            if (dt > 0.1f) dt = 0.1f; // Lag spike protection
 
-            // 1. Вращение мышью
+            // 1. MOUSE LOOK (Smoothed)
             if (firstMove) { lastPos = new Vector2(mouse.X, mouse.Y); firstMove = false; }
             float deltaX = mouse.X - lastPos.X;
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            yaw += deltaX * 0.15f;
-            pitch -= deltaY * 0.15f;
-            pitch = Math.Clamp(pitch, -89f, 89f);
+            rawRotation.Y += deltaX * MOUSE_SENSITIVITY;
+            rawRotation.X -= deltaY * MOUSE_SENSITIVITY;
+            rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
-            front = Vector3.Normalize(new Vector3(
-                MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Cos(MathHelper.DegreesToRadians(yaw)),
-                MathF.Sin(MathHelper.DegreesToRadians(pitch)),
-                MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Sin(MathHelper.DegreesToRadians(yaw))
-            ));
-            right = Vector3.Normalize(Vector3.Cross(front, Vector3.UnitY));
-            up = Vector3.Normalize(Vector3.Cross(right, front));
+            // Interpolate current rotation to target rotation
+            smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
 
-            // 2. Управление и состояние
+            // 2. MOVEMENT INPUT
             bool isSprinting = input.IsKeyDown(Keys.LeftControl);
-            bool inWater = world.IsWater(position.X, position.Y, position.Z) || world.IsWater(position.X, position.Y + 1, position.Z);
+            bool inWater = world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
             bool onGround = IsGrounded(world);
 
-            float speed = inWater ? SPEED_SWIM : (isSprinting ? SPEED_SPRINT : SPEED_WALK);
+            // Calculate forward/right vectors based on Yaw only (flat movement)
+            float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
+            Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
+            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(frontFlat, Vector3.UnitY));
 
-            // Вектор желаемого движения (WASD)
             Vector3 wishDir = Vector3.Zero;
-            Vector3 flatFront = Vector3.Normalize(new Vector3(front.X, 0, front.Z));
+            if (input.IsKeyDown(Keys.W)) wishDir += frontFlat;
+            if (input.IsKeyDown(Keys.S)) wishDir -= frontFlat;
+            if (input.IsKeyDown(Keys.A)) wishDir -= rightFlat;
+            if (input.IsKeyDown(Keys.D)) wishDir += rightFlat;
 
-            if (input.IsKeyDown(Keys.W)) wishDir += flatFront;
-            if (input.IsKeyDown(Keys.S)) wishDir -= flatFront;
-            if (input.IsKeyDown(Keys.A)) wishDir -= right;
-            if (input.IsKeyDown(Keys.D)) wishDir += right;
+            if (wishDir.LengthSquared > 0) wishDir.Normalize();
 
-            if (wishDir.LengthSquared > 0) wishDir = Vector3.Normalize(wishDir);
+            // 3. PHYSICS & INERTIA
+            float maxSpeed = inWater ? 3.0f : (isSprinting ? MAX_SPEED_SPRINT : MAX_SPEED_WALK);
+            float friction = (onGround && !inWater) ? FRICTION : AIR_FRICTION;
 
-            // 3. Применяем скорость
-            velocity.X = wishDir.X * speed;
-            velocity.Z = wishDir.Z * speed;
+            // Apply Friction
+            velocity.X -= velocity.X * friction * dt;
+            velocity.Z -= velocity.Z * friction * dt;
 
-            // Вертикальная скорость (Гравитация / Прыжок)
+            // Apply Acceleration
+            velocity += wishDir * ACCELERATION * dt;
+
+            // Clamp horizontal speed
+            Vector2 horizontalVel = new Vector2(velocity.X, velocity.Z);
+            if (horizontalVel.Length > maxSpeed)
+            {
+                horizontalVel = horizontalVel.Normalized() * maxSpeed;
+                velocity.X = horizontalVel.X;
+                velocity.Z = horizontalVel.Y;
+            }
+
+            // Gravity & Jumping
             if (inWater)
             {
-                // В воде
-                velocity.Y -= GRAVITY * 0.3f * dt; // Слабая гравитация
-                if (input.IsKeyDown(Keys.Space)) velocity.Y = 3.0f; // Всплытие
-                else if (input.IsKeyDown(Keys.LeftShift)) velocity.Y = -3.0f; // Погружение
-
-                // Торможение в воде
-                velocity.Y = Math.Clamp(velocity.Y, -5f, 5f);
+                velocity.Y -= GRAVITY * 0.2f * dt; // Lower gravity in water
+                if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f; // Swim up
+                velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
             }
             else
             {
-                // На суше
+                velocity.Y -= GRAVITY * dt;
                 if (onGround && input.IsKeyDown(Keys.Space))
                 {
                     velocity.Y = JUMP_FORCE;
                 }
-                velocity.Y -= GRAVITY * dt;
-                if (velocity.Y < -30f) velocity.Y = -30f; // Терминальная скорость
             }
 
-            // 4. ФИЗИКА И КОЛЛИЗИИ (Separating Axis Theorem - по осям)
-            // Сначала двигаем X, проверяем. Потом Z, проверяем. Потом Y.
+            // 4. APPLY VELOCITY & COLLISION
+            // X Axis
+            position.X += velocity.X * dt;
+            if (CheckCollision(position, world)) position.X -= velocity.X * dt;
 
-            // Ось X
-            if (velocity.X != 0)
+            // Z Axis
+            position.Z += velocity.Z * dt;
+            if (CheckCollision(position, world)) position.Z -= velocity.Z * dt;
+
+            // Y Axis
+            position.Y += velocity.Y * dt;
+            if (CheckCollision(position, world))
             {
-                position.X += velocity.X * dt;
-                if (CheckCollision(position, world)) position.X -= velocity.X * dt; // Отмена движения
+                position.Y -= velocity.Y * dt;
+                velocity.Y = 0;
             }
 
-            // Ось Z
-            if (velocity.Z != 0)
+            // 5. GAME FEEL EFFECTS
+            // Head Bobbing calculation
+            if (onGround && horizontalVel.Length > 0.1f)
             {
-                position.Z += velocity.Z * dt;
-                if (CheckCollision(position, world)) position.Z -= velocity.Z * dt; // Отмена движения
+                bobTimer += dt * (isSprinting ? BOB_FREQUENCY * 1.3f : BOB_FREQUENCY);
             }
-
-            // Ось Y
-            if (velocity.Y != 0)
+            else
             {
-                position.Y += velocity.Y * dt;
-                if (CheckCollision(position, world))
-                {
-                    position.Y -= velocity.Y * dt; // Отмена движения
-                    velocity.Y = 0; // Обнуляем инерцию при ударе
-                }
+                bobTimer = 0; // Reset when stopped
             }
 
-            // 5. Динамический FOV
-            float targetFov = (isSprinting && !inWater && wishDir.LengthSquared > 0) ? 90f : 80f;
-            currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 8f);
+            // Dynamic FOV
+            float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;
+            currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5.0f);
         }
 
-        // Проверка: стоим ли мы на чем-то твердом
         private bool IsGrounded(WorldClass world)
         {
-            // Проверяем коллизию чуть ниже ног
+            if (world == null) return false;
+            // Check tiny bit below feet
             return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
         }
 
-        // AABB Коллизия (проверяет, входит ли коробка игрока в твердый блок)
         private bool CheckCollision(Vector3 pos, WorldClass world)
         {
-            // Границы игрока
-            float minX = pos.X - PLAYER_WIDTH / 2f;
-            float maxX = pos.X + PLAYER_WIDTH / 2f;
-            float minY = pos.Y;
-            float maxY = pos.Y + PLAYER_HEIGHT;
-            float minZ = pos.Z - PLAYER_WIDTH / 2f;
-            float maxZ = pos.Z + PLAYER_WIDTH / 2f;
+            // AABB Collision
+            float w = PLAYER_WIDTH / 2.0f; // Half width
 
-            // Проходимся по всем блокам, которые теоретически могут пересекать игрока
-            // Floor округляет вниз, Ceiling вверх
-            int startX = (int)MathF.Floor(minX);
-            int endX = (int)MathF.Floor(maxX);
-            int startY = (int)MathF.Floor(minY);
-            int endY = (int)MathF.Floor(maxY);
-            int startZ = (int)MathF.Floor(minZ);
-            int endZ = (int)MathF.Floor(maxZ);
+            int minX = (int)MathF.Floor(pos.X - w);
+            int maxX = (int)MathF.Floor(pos.X + w);
+            int minY = (int)MathF.Floor(pos.Y);
+            int maxY = (int)MathF.Floor(pos.Y + PLAYER_HEIGHT);
+            int minZ = (int)MathF.Floor(pos.Z - w);
+            int maxZ = (int)MathF.Floor(pos.Z + w);
 
-            for (int x = startX; x <= endX; x++)
+            for (int x = minX; x <= maxX; x++)
             {
-                for (int y = startY; y <= endY; y++)
+                for (int y = minY; y <= maxY; y++)
                 {
-                    for (int z = startZ; z <= endZ; z++)
+                    for (int z = minZ; z <= maxZ; z++)
                     {
-                        if (world.IsBlockSolid(x, y, z))
-                        {
-                            return true; // Нашли твердый блок внутри хитбокса
-                        }
+                        if (world.IsBlockSolid(x, y, z)) return true;
                     }
                 }
             }

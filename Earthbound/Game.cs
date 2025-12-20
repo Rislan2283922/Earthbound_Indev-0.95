@@ -19,22 +19,23 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         TextRenderer textRenderer;
 
         bool isGameLoaded = false;
-        Stopwatch loadTimer = new Stopwatch();
 
+        Stopwatch loadTimer = new Stopwatch();
         int seed;
-        double frameTime = 0;
+
         int fps = 0;
         int frames = 0;
+        double frameTime = 0;
 
         public Game(int width, int height)
             : base(GameWindowSettings.Default, new NativeWindowSettings()
             {
                 ClientSize = new Vector2i(width, height),
                 Title = "Earthbound",
-                NumberOfSamples = 0,
+                NumberOfSamples = 0
             })
         {
-            this.VSync = VSyncMode.Off;
+            VSync = VSyncMode.Off;
             CenterWindow(new Vector2i(width, height));
         }
 
@@ -42,27 +43,25 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             base.OnLoad();
 
-            // Консольный Дебаг
             seed = new Random().Next();
-            Console.WriteLine($"[INIT] Game Starting... Seed: {seed}");
+            Console.WriteLine($"[INIT] Starting game | Seed: {seed}");
             loadTimer.Start();
 
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
             GL.CullFace(TriangleFace.Back);
 
-            // Включаем смешивание цветов (прозрачность воды и текста)
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
-            GL.ClearColor(0.5f, 0.7f, 1f, 1f); // Цвет неба
+            GL.ClearColor(0.5f, 0.7f, 1f, 1f);
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
             uiRenderer = new UIRenderer();
             textRenderer = new TextRenderer(Size.X, Size.Y);
 
             world = new WorldClass(seed);
-            camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0)); // Спавним высоко
+            camera = new Camera(Size.X, Size.Y, new Vector3(0, 120, 0));
 
             CursorState = CursorState.Grabbed;
         }
@@ -78,24 +77,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 fps = frames;
                 frames = 0;
                 frameTime = 0;
-                // Дублируем в заголовок окна
                 Title = $"Earthbound | FPS: {fps} | Pos: {camera.position}";
             }
 
             if (!isGameLoaded)
             {
-                // Генерируем спавн (радиус 6 чанков)
-                bool finished = world.GenerateSpawnArea(6);
-
-                if (finished)
+                if (world.GenerateSpawnArea(6))
                 {
                     FindSafeSpawn();
                     world.BuildAllMeshes();
+
                     loadTimer.Stop();
                     isGameLoaded = true;
 
-                    Console.WriteLine($"[LOADED] World generated in {loadTimer.Elapsed.TotalSeconds:F2} sec.");
-                    Console.WriteLine($"[SPAWN] Position: {camera.position}");
+                    Console.WriteLine($"[LOADED] World generated in {loadTimer.Elapsed.TotalSeconds:F2}s");
+                    Console.WriteLine($"[SPAWN] {camera.position}");
                 }
             }
             else
@@ -107,18 +103,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void FindSafeSpawn()
         {
-            // Сканируем сверху вниз на координатах 0,0
             int x = 0, z = 0;
-            for (int y = 200; y > 0; y--)
+            for (int y = 200; y > 1; y--)
             {
                 if (world.IsBlockSolid(x, y, z))
                 {
-                    // Нашли землю! Ставим игрока на 2 блока выше
                     camera.position = new Vector3(x + 0.5f, y + 2.5f, z + 0.5f);
                     return;
                 }
             }
-            // Если земли нет (океан?), ставим дефолт
+
             camera.position = new Vector3(0, 80, 0);
         }
 
@@ -128,36 +122,55 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (!isGameLoaded)
             {
-                // Загрузочный экран
                 float progress = world.GetLoadingProgress();
-
-                // Рендер фона
                 uiRenderer.RenderLoadingScreen(progress);
 
-                // Рендер текста
-                string loadText = $"Generating World... {(int)(progress * 100)}%";
-                textRenderer.UpdateText(loadText);
-                textRenderer.Render(new Vector2(0.2f, 0.45f), 0.8f);
+                textRenderer.UpdateText($"Generating World... {(int)(progress * 100)}%");
+                textRenderer.Render(new Vector2(0.25f, 0.45f), 0.7f);
+
+                Context.SwapBuffers();
+                return;
             }
+
+            bool isUnderwater = world.IsWater(
+                camera.position.X,
+                camera.position.Y + 1.6f,
+                camera.position.Z
+            );
+
+            if (isUnderwater)
+                GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
             else
-            {
-                // Рендер Мира
-                shader.Bind();
-                Matrix4 model = Matrix4.Identity;
-                Matrix4 view = camera.GetViewMatrix();
-                Matrix4 proj = camera.GetProjectionMatrix();
+                GL.ClearColor(0.5f, 0.7f, 1.0f, 1.0f);
 
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref proj);
+            shader.Bind();
 
-                world.Render(shader);
+            Vector3 fogColor = isUnderwater
+                ? new Vector3(0.0f, 0.1f, 0.4f)
+                : new Vector3(0.5f, 0.7f, 1.0f);
 
-                // Рендер UI (FPS и Координаты)
-                string stats = $"FPS: {fps} | XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z} | Seed: {seed}";
-                textRenderer.UpdateText(stats);
-                textRenderer.Render(new Vector2(0.01f, 0.01f), 0.35f);
-            }
+            float fogDensity = isUnderwater ? 0.15f : 0.007f;
+
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), fogColor);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), fogDensity);
+
+            Matrix4 model = Matrix4.Identity;
+            Matrix4 view = camera.GetViewMatrix();
+            Matrix4 projection = camera.GetProjectionMatrix();
+
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+
+            world.Render(shader);
+
+            string stats =
+                $"FPS: {fps}\n" +
+                $"XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z}\n" +
+                $"Seed: {seed}";
+
+            textRenderer.UpdateText(stats);
+            textRenderer.Render(new Vector2(0.01f, 0.01f), 0.35f);
 
             Context.SwapBuffers();
         }

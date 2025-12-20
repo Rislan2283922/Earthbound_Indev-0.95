@@ -9,18 +9,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public const int SIZE = 16;
         public const int HEIGHT = 128;
-
-        // Базовый уровень воды для рек
         public const int SEA_LEVEL = 40;
 
         public Vector2i Coord;
         public Vector3 Position;
 
+        // ... fields ...
         private List<Vector3> chunkVerts = new List<Vector3>();
         private List<Vector2> chunkUVs = new List<Vector2>();
         private List<uint> chunkIndices = new List<uint>();
         private uint indexCount = 0;
-
         private VAO vao;
         private VBO vboPos, vboUV;
         private IBO ibo;
@@ -43,54 +41,40 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    // 1. Основной ландшафт
-                    float terrainHeight = WorldClass.TerrainNoise.GetNoise(gx, gz); // -1 to 1
+                    float terrainHeight = WorldClass.TerrainNoise.GetNoise(gx, gz);
                     int h = (int)(50 + terrainHeight * 20);
 
-                    // 2. Реки (Ridged Noise дает значения близкие к 1 на "хребтах". Инвертируем или берем порог)
-                    float riverVal = WorldClass.RiverNoise.GetNoise(gx, gz);
-                    // Если riverVal > 0.6, копаем русло
-                    bool isRiver = riverVal > 0.6f;
-
-                    // Если это река, опускаем высоту земли
-                    if (isRiver) h -= 8;
-
-                    // 3. Биомы (0..1)
-                    float biome = WorldClass.BiomeNoise.GetNoise(gx, gz);
-                    bool isDesert = biome > 0.4f;
+                    // Simple River Logic
+                    float river = WorldClass.RiverNoise.GetNoise(gx, gz);
+                    if (river > 0.6f) h -= 8;
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
 
-                        // -- Земля --
+                        // Solid Ground
                         if (y <= h)
                         {
-                            if (y == 0) type = BlockType.STONE; // Бедрок
+                            if (y == 0) type = BlockType.STONE;
                             else
                             {
-                                if (isDesert)
-                                {
-                                    type = BlockType.SAND; // Вся пустыня из песка
-                                    if (y < h - 4) type = BlockType.STONE;
-                                }
-                                else
-                                {
-                                    // Обычный биом
-                                    type = BlockType.DIRT;
-                                    if (y == h) type = BlockType.GRASS;
-                                    if (y < h - 3) type = BlockType.STONE;
+                                type = BlockType.DIRT;
 
-                                    // Пляж: Если рядом вода (высота близка к уровню моря) и мы не высоко
-                                    if (y >= SEA_LEVEL - 2 && y <= SEA_LEVEL + 2 && h <= SEA_LEVEL + 2)
-                                    {
-                                        type = BlockType.SAND;
-                                    }
+                                // Surface Logic
+                                if (y == h)
+                                {
+                                    // If we are underwater, use Sand/Dirt, NOT Grass
+                                    if (y < SEA_LEVEL - 1) type = BlockType.SAND;
+                                    else if (y < SEA_LEVEL + 2) type = BlockType.SAND; // Beach
+                                    else type = BlockType.GRASS;
+                                }
+                                else if (y < h - 3)
+                                {
+                                    type = BlockType.STONE;
                                 }
                             }
                         }
-                        // -- Вода --
-                        // Заполняем водой все пустоты ниже уровня моря
+                        // Water filling
                         else if (y <= SEA_LEVEL)
                         {
                             type = BlockType.WATER;
@@ -111,9 +95,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     for (int z = 0; z < SIZE; z++)
                     {
                         if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
+
                         Vector3 wPos = Position + new Vector3(x, y, z);
 
-                        // Передаем wPos для проверки глобальных соседей
+                        // Check all faces
                         CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world);
                         CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1, world);
                         CheckFace(x, y, z, wPos, Faces.LEFT, -1, 0, 0, world);
@@ -125,30 +110,34 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world)
         {
-            int nx = x + ox;
-            int ny = y + oy;
-            int nz = z + oz;
+            BlockType current = chunkBlocks[x, y, z].type;
 
-            BlockType neighbor = BlockType.AIR;
+            // Get Neighbor
+            BlockType neighbor;
+            int nx = x + ox, ny = y + oy, nz = z + oz;
+
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
                 neighbor = chunkBlocks[nx, ny, nz].type;
             else
                 neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
 
-            BlockType current = chunkBlocks[x, y, z].type;
-
             bool draw = false;
 
-            // 1. Сосед - воздух -> рисуем
+            // Rule 1: Always draw if neighbor is AIR
             if (neighbor == BlockType.AIR) draw = true;
 
-            // 2. Мы НЕ вода, а сосед вода -> рисуем (дно видно сквозь воду)
-            else if (current != BlockType.WATER && neighbor == BlockType.WATER) draw = true;
+            // Rule 2: Water logic (Water neighbor hides Water face)
+            else if (current == BlockType.WATER)
+            {
+                if (neighbor != BlockType.WATER) draw = false; // Touching solid block? Don't draw
+                // Note: If neighbor is AIR, we already hit Rule 1.
+            }
 
-            // 3. Мы вода, а сосед тоже вода -> НЕ рисуем (оптимизация)
-            // 4. Мы вода, а сосед твердый блок -> НЕ рисуем
-
-            // Листья/Стекло - исключения (пока их нет, не паримся)
+            // Rule 3: Solid block under water (See seabed)
+            else if (current != BlockType.WATER && neighbor == BlockType.WATER)
+            {
+                draw = true;
+            }
 
             if (draw)
             {
@@ -162,6 +151,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
+        // ... UploadBuffers, GetBlockType, Render (Unchanged) ...
         public void UploadBuffers()
         {
             if (chunkVerts.Count == 0) return;

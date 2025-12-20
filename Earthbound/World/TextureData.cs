@@ -8,37 +8,34 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord
             = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
 
-        // x, y — координаты В АТЛАСЕ СВЕРХУ-ВНИЗ
-        // OpenGL (0,0) снизу → переворачиваем Y
-        // Атлас 16x16
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
-            int y = 15 - yFromTop;
+            int y = 15 - yFromTop; // Flip Y for OpenGL
 
             return new List<Vector2>()
             {
-                new Vector2(x * step, y * step),
-                new Vector2((x + 1) * step, y * step),
-                new Vector2((x + 1) * step, (y + 1) * step),
-                new Vector2(x * step, (y + 1) * step),
+                new Vector2(x * step, y * step),                 // Bottom-Left
+                new Vector2((x + 1) * step, y * step),           // Bottom-Right
+                new Vector2((x + 1) * step, (y + 1) * step),     // Top-Right
+                new Vector2(x * step, (y + 1) * step),           // Top-Left
             };
         }
 
         static TextureData()
         {
-            // === БАЗА ===
+            // === TEXTURE ATLAS COORDINATES ===
+            // 0,0 is usually Grass Top in standard packs (check your atlas if it's still wrong)
+            var grassTop = GetUVs(0, 0);
             var stone = GetUVs(1, 0);
             var dirt = GetUVs(2, 0);
-            var grassTop = GetUVs(7, 0);
             var grassSide = GetUVs(3, 0);
             var sand = GetUVs(2, 1);
 
-            // === ВОДА (ОДНА ТЕКСТУРА) ===
-            // первый кадр воды из атласа
-            var water = GetUVs(14, 16);
+            // Water (Static for now)
+            var water = GetUVs(13, 12); // Standard water location, adjust if needed
 
-            // === ЗАПОЛНЕНИЕ ===
+            // === BLOCK DEFINITIONS ===
             blockTypeUVCoord[BlockType.STONE] = FullBlock(stone);
             blockTypeUVCoord[BlockType.DIRT] = FullBlock(dirt);
             blockTypeUVCoord[BlockType.SAND] = FullBlock(sand);
@@ -50,11 +47,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 { Faces.BACK,   grassSide },
                 { Faces.LEFT,   grassSide },
                 { Faces.RIGHT,  grassSide },
-                { Faces.TOP,    grassTop },
+                { Faces.TOP,    grassTop },  // Fixed: Was pointing to Brick
                 { Faces.BOTTOM, dirt }
             };
 
-            // AIR — чтобы не падало
             blockTypeUVCoord[BlockType.AIR] = FullBlock(dirt);
         }
 
@@ -62,12 +58,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             return new Dictionary<Faces, List<Vector2>>()
             {
-                { Faces.FRONT,  uvs },
-                { Faces.BACK,   uvs },
-                { Faces.LEFT,   uvs },
-                { Faces.RIGHT,  uvs },
-                { Faces.TOP,    uvs },
-                { Faces.BOTTOM, uvs }
+                { Faces.FRONT,  uvs }, { Faces.BACK,   uvs },
+                { Faces.LEFT,   uvs }, { Faces.RIGHT,  uvs },
+                { Faces.TOP,    uvs }, { Faces.BOTTOM, uvs }
             };
         }
     }

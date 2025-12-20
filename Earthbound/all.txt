@@ -12,31 +12,32 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private float SCREENWIDTH;
         private float SCREENHEIGHT;
 
-        private float SPEED = 6.0f;
-        private float SENSITIVITY = 0.15f;
-        private float GRAVITY = 32f;
-        private float JUMP_FORCE = 11f;
+        // Скорости
+        private float SPEED_WALK = 4.3f;
+        private float SPEED_SPRINT = 7.0f;
+        private float SPEED_SWIM = 3.0f;
+        private float JUMP_FORCE = 8.5f;
+        private float GRAVITY = 26.0f;
 
         public Vector3 position;
-        private float verticalVelocity = 0f;
+        public Vector3 velocity; // Вектор текущей скорости (X, Y, Z)
 
-        // Размеры хитбокса
-        private const float PLAYER_WIDTH = 0.6f;
+        // Размеры хитбокса игрока
+        private const float PLAYER_WIDTH = 0.7f;  // Жирненький, чтобы не пролезать в дыры
         private const float PLAYER_HEIGHT = 1.8f;
         private const float EYE_LEVEL = 1.6f;
 
-        // FOV
-        private float baseFov = 80.0f;
         private float currentFov = 80.0f;
 
+        // Вращение
         private Vector3 front = -Vector3.UnitZ;
         private Vector3 up = Vector3.UnitY;
         private Vector3 right = Vector3.UnitX;
-
         private float pitch;
         private float yaw = -90.0f;
+
         private bool firstMove = true;
-        public Vector2 lastPos;
+        private Vector2 lastPos;
 
         public Camera(float width, float height, Vector3 position)
         {
@@ -53,137 +54,154 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         public Matrix4 GetViewMatrix()
         {
-            Vector3 camPos = position + new Vector3(0, EYE_LEVEL, 0);
-            return Matrix4.LookAt(camPos, camPos + front, up);
+            return Matrix4.LookAt(position + new Vector3(0, EYE_LEVEL, 0), position + new Vector3(0, EYE_LEVEL, 0) + front, up);
         }
 
         public Matrix4 GetProjectionMatrix()
         {
-            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
+            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.05f, 500.0f);
         }
 
         public void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world)
         {
-            // Ограничиваем dt
             float dt = (float)e.Time;
-            if (dt > 0.1f) dt = 0.1f;
+            if (dt > 0.05f) dt = 0.05f; // Защита от лагов (чтобы не пролететь сквозь пол)
 
-            // --- Вращение ---
+            // 1. Вращение мышью
             if (firstMove) { lastPos = new Vector2(mouse.X, mouse.Y); firstMove = false; }
             float deltaX = mouse.X - lastPos.X;
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            yaw += deltaX * SENSITIVITY;
-            pitch -= deltaY * SENSITIVITY;
+            yaw += deltaX * 0.15f;
+            pitch -= deltaY * 0.15f;
             pitch = Math.Clamp(pitch, -89f, 89f);
 
-            front.X = MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Cos(MathHelper.DegreesToRadians(yaw));
-            front.Y = MathF.Sin(MathHelper.DegreesToRadians(pitch));
-            front.Z = MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Sin(MathHelper.DegreesToRadians(yaw));
-            front = Vector3.Normalize(front);
+            front = Vector3.Normalize(new Vector3(
+                MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Cos(MathHelper.DegreesToRadians(yaw)),
+                MathF.Sin(MathHelper.DegreesToRadians(pitch)),
+                MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Sin(MathHelper.DegreesToRadians(yaw))
+            ));
             right = Vector3.Normalize(Vector3.Cross(front, Vector3.UnitY));
             up = Vector3.Normalize(Vector3.Cross(right, front));
 
-            // --- Управление ---
-            Vector3 movement = Vector3.Zero;
+            // 2. Управление и состояние
+            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+            bool inWater = world.IsWater(position.X, position.Y, position.Z) || world.IsWater(position.X, position.Y + 1, position.Z);
+            bool onGround = IsGrounded(world);
+
+            float speed = inWater ? SPEED_SWIM : (isSprinting ? SPEED_SPRINT : SPEED_WALK);
+
+            // Вектор желаемого движения (WASD)
+            Vector3 wishDir = Vector3.Zero;
             Vector3 flatFront = Vector3.Normalize(new Vector3(front.X, 0, front.Z));
 
-            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+            if (input.IsKeyDown(Keys.W)) wishDir += flatFront;
+            if (input.IsKeyDown(Keys.S)) wishDir -= flatFront;
+            if (input.IsKeyDown(Keys.A)) wishDir -= right;
+            if (input.IsKeyDown(Keys.D)) wishDir += right;
 
-            if (input.IsKeyDown(Keys.W)) movement += flatFront;
-            if (input.IsKeyDown(Keys.S)) movement -= flatFront;
-            if (input.IsKeyDown(Keys.A)) movement -= right;
-            if (input.IsKeyDown(Keys.D)) movement += right;
+            if (wishDir.LengthSquared > 0) wishDir = Vector3.Normalize(wishDir);
 
-            float currentSpeed = isSprinting ? SPEED * 1.5f : SPEED;
+            // 3. Применяем скорость
+            velocity.X = wishDir.X * speed;
+            velocity.Z = wishDir.Z * speed;
 
-            // Динамический FOV
-            float targetFov = (isSprinting && movement.LengthSquared > 0) ? baseFov + 10f : baseFov;
-            currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5f);
-
-            if (movement.LengthSquared > 0)
-                movement = Vector3.Normalize(movement) * currentSpeed;
-
-            // --- ПРЫЖОК ---
-            if (input.IsKeyDown(Keys.Space) && IsGrounded(world))
+            // Вертикальная скорость (Гравитация / Прыжок)
+            if (inWater)
             {
-                verticalVelocity = JUMP_FORCE;
+                // В воде
+                velocity.Y -= GRAVITY * 0.3f * dt; // Слабая гравитация
+                if (input.IsKeyDown(Keys.Space)) velocity.Y = 3.0f; // Всплытие
+                else if (input.IsKeyDown(Keys.LeftShift)) velocity.Y = -3.0f; // Погружение
+
+                // Торможение в воде
+                velocity.Y = Math.Clamp(velocity.Y, -5f, 5f);
             }
-
-            // Гравитация
-            verticalVelocity -= GRAVITY * dt;
-            if (verticalVelocity < -50f) verticalVelocity = -50f;
-
-            // --- ФИЗИКА ---
-            MoveAxis(new Vector3(movement.X * dt, 0, 0), world); // X
-            MoveAxis(new Vector3(0, 0, movement.Z * dt), world); // Z
-
-            // ВОТ ТУТ БЫЛА ОШИБКА: world был внутри Vector3
-            MoveAxis(new Vector3(0, verticalVelocity * dt, 0), world); // Y
-        }
-
-        private void MoveAxis(Vector3 moveStep, WorldClass world)
-        {
-            if (moveStep == Vector3.Zero) return;
-
-            float length = moveStep.Length;
-            float stepSize = 0.2f;
-
-            if (length > stepSize)
+            else
             {
-                int steps = (int)(length / stepSize);
-                Vector3 smallStep = Vector3.Normalize(moveStep) * stepSize;
-
-                for (int i = 0; i < steps; i++)
+                // На суше
+                if (onGround && input.IsKeyDown(Keys.Space))
                 {
-                    if (!TryMove(smallStep, world)) return;
+                    velocity.Y = JUMP_FORCE;
                 }
+                velocity.Y -= GRAVITY * dt;
+                if (velocity.Y < -30f) velocity.Y = -30f; // Терминальная скорость
+            }
 
-                Vector3 remaining = moveStep - (smallStep * steps);
-                TryMove(remaining, world);
-            }
-            else
+            // 4. ФИЗИКА И КОЛЛИЗИИ (Separating Axis Theorem - по осям)
+            // Сначала двигаем X, проверяем. Потом Z, проверяем. Потом Y.
+
+            // Ось X
+            if (velocity.X != 0)
             {
-                TryMove(moveStep, world);
+                position.X += velocity.X * dt;
+                if (CheckCollision(position, world)) position.X -= velocity.X * dt; // Отмена движения
             }
+
+            // Ось Z
+            if (velocity.Z != 0)
+            {
+                position.Z += velocity.Z * dt;
+                if (CheckCollision(position, world)) position.Z -= velocity.Z * dt; // Отмена движения
+            }
+
+            // Ось Y
+            if (velocity.Y != 0)
+            {
+                position.Y += velocity.Y * dt;
+                if (CheckCollision(position, world))
+                {
+                    position.Y -= velocity.Y * dt; // Отмена движения
+                    velocity.Y = 0; // Обнуляем инерцию при ударе
+                }
+            }
+
+            // 5. Динамический FOV
+            float targetFov = (isSprinting && !inWater && wishDir.LengthSquared > 0) ? 90f : 80f;
+            currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 8f);
         }
 
-        private bool TryMove(Vector3 step, WorldClass world)
-        {
-            Vector3 nextPos = position + step;
-            if (!CheckCollision(nextPos, world))
-            {
-                position = nextPos;
-                return true;
-            }
-            else
-            {
-                if (step.Y != 0) verticalVelocity = 0;
-                return false;
-            }
-        }
-
+        // Проверка: стоим ли мы на чем-то твердом
         private bool IsGrounded(WorldClass world)
         {
-            return CheckCollision(position + new Vector3(0, -0.1f, 0), world);
+            // Проверяем коллизию чуть ниже ног
+            return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
         }
 
+        // AABB Коллизия (проверяет, входит ли коробка игрока в твердый блок)
         private bool CheckCollision(Vector3 pos, WorldClass world)
         {
-            float w = PLAYER_WIDTH / 2f;
-            float h = PLAYER_HEIGHT;
-            float[] yPoints = { 0, h / 2, h };
-            float[] xPoints = { -w, w };
-            float[] zPoints = { -w, w };
+            // Границы игрока
+            float minX = pos.X - PLAYER_WIDTH / 2f;
+            float maxX = pos.X + PLAYER_WIDTH / 2f;
+            float minY = pos.Y;
+            float maxY = pos.Y + PLAYER_HEIGHT;
+            float minZ = pos.Z - PLAYER_WIDTH / 2f;
+            float maxZ = pos.Z + PLAYER_WIDTH / 2f;
 
-            foreach (var y in yPoints)
-                foreach (var x in xPoints)
-                    foreach (var z in zPoints)
+            // Проходимся по всем блокам, которые теоретически могут пересекать игрока
+            // Floor округляет вниз, Ceiling вверх
+            int startX = (int)MathF.Floor(minX);
+            int endX = (int)MathF.Floor(maxX);
+            int startY = (int)MathF.Floor(minY);
+            int endY = (int)MathF.Floor(maxY);
+            int startZ = (int)MathF.Floor(minZ);
+            int endZ = (int)MathF.Floor(maxZ);
+
+            for (int x = startX; x <= endX; x++)
+            {
+                for (int y = startY; y <= endY; y++)
+                {
+                    for (int z = startZ; z <= endZ; z++)
                     {
-                        if (world.IsBlockSolid(pos.X + x, pos.Y + y, pos.Z + z))
-                            return true;
+                        if (world.IsBlockSolid(x, y, z))
+                        {
+                            return true; // Нашли твердый блок внутри хитбокса
+                        }
                     }
+                }
+            }
             return false;
         }
     }
@@ -216,6 +234,8 @@ using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
+using System;
+using System.Diagnostics;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj
 {
@@ -228,7 +248,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         TextRenderer textRenderer;
 
         bool isGameLoaded = false;
+        Stopwatch loadTimer = new Stopwatch();
 
+        int seed;
         double frameTime = 0;
         int fps = 0;
         int frames = 0;
@@ -249,21 +271,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             base.OnLoad();
 
+            // Консольный Дебаг
+            seed = new Random().Next();
+            Console.WriteLine($"[INIT] Game Starting... Seed: {seed}");
+            loadTimer.Start();
+
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
-
-            // ИСПРАВЛЕНО: TriangleFace вместо CullFaceMode
             GL.CullFace(TriangleFace.Back);
 
-            GL.ClearColor(0.5f, 0.7f, 1f, 1f);
+            // Включаем смешивание цветов (прозрачность воды и текста)
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            GL.ClearColor(0.5f, 0.7f, 1f, 1f); // Цвет неба
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
             uiRenderer = new UIRenderer();
             textRenderer = new TextRenderer(Size.X, Size.Y);
 
-            world = new WorldClass();
+            world = new WorldClass(seed);
+            camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0)); // Спавним высоко
 
-            camera = new Camera(Size.X, Size.Y, Vector3.Zero);
             CursorState = CursorState.Grabbed;
         }
 
@@ -278,24 +307,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 fps = frames;
                 frames = 0;
                 frameTime = 0;
+                // Дублируем в заголовок окна
+                Title = $"Earthbound | FPS: {fps} | Pos: {camera.position}";
             }
 
             if (!isGameLoaded)
             {
-                bool finished = world.GenerateSpawnArea(8);
+                // Генерируем спавн (радиус 6 чанков)
+                bool finished = world.GenerateSpawnArea(6);
 
                 if (finished)
                 {
-                    Vector3 spawnPos = new Vector3(0, 200, 0);
-                    while (world.GetBlock(spawnPos) == BlockType.AIR && spawnPos.Y > 0)
-                    {
-                        spawnPos.Y -= 1;
-                    }
-                    spawnPos.Y += 2;
-                    camera.position = spawnPos;
-
-                    isGameLoaded = true;
+                    FindSafeSpawn();
                     world.BuildAllMeshes();
+                    loadTimer.Stop();
+                    isGameLoaded = true;
+
+                    Console.WriteLine($"[LOADED] World generated in {loadTimer.Elapsed.TotalSeconds:F2} sec.");
+                    Console.WriteLine($"[SPAWN] Position: {camera.position}");
                 }
             }
             else
@@ -305,19 +334,43 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
         }
 
+        private void FindSafeSpawn()
+        {
+            // Сканируем сверху вниз на координатах 0,0
+            int x = 0, z = 0;
+            for (int y = 200; y > 0; y--)
+            {
+                if (world.IsBlockSolid(x, y, z))
+                {
+                    // Нашли землю! Ставим игрока на 2 блока выше
+                    camera.position = new Vector3(x + 0.5f, y + 2.5f, z + 0.5f);
+                    return;
+                }
+            }
+            // Если земли нет (океан?), ставим дефолт
+            camera.position = new Vector3(0, 80, 0);
+        }
+
         protected override void OnRenderFrame(FrameEventArgs args)
         {
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
             if (!isGameLoaded)
             {
+                // Загрузочный экран
                 float progress = world.GetLoadingProgress();
+
+                // Рендер фона
                 uiRenderer.RenderLoadingScreen(progress);
-                textRenderer.UpdateText($"Generating World... {(int)(progress * 100)}%");
-                textRenderer.Render(new Vector2(0.3f, 0.4f), 1.0f);
+
+                // Рендер текста
+                string loadText = $"Generating World... {(int)(progress * 100)}%";
+                textRenderer.UpdateText(loadText);
+                textRenderer.Render(new Vector2(0.2f, 0.45f), 0.8f);
             }
             else
             {
+                // Рендер Мира
                 shader.Bind();
                 Matrix4 model = Matrix4.Identity;
                 Matrix4 view = camera.GetViewMatrix();
@@ -329,9 +382,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                 world.Render(shader);
 
-                string stats = $"FPS: {fps} | XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z}";
+                // Рендер UI (FPS и Координаты)
+                string stats = $"FPS: {fps} | XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z} | Seed: {seed}";
                 textRenderer.UpdateText(stats);
-                textRenderer.Render(new Vector2(0.01f, 0.01f), 0.5f);
+                textRenderer.Render(new Vector2(0.01f, 0.01f), 0.35f);
             }
 
             Context.SwapBuffers();
@@ -603,13 +657,13 @@ out vec4 FragColor;
 in vec2 TexCoord;
 
 uniform sampler2D uiTexture;
-uniform vec3 colorTint; //    (,  )
+uniform vec3 colorTint;
 
 void main()
 {
     vec4 texColor = texture(uiTexture, TexCoord);
     
-    //     (   ),  
+    // -
     if(texColor.a < 0.1) discard;
     
     FragColor = texColor * vec4(colorTint, 1.0);
@@ -623,13 +677,14 @@ layout (location = 1) in vec2 aTexCoord;
 out vec2 TexCoord;
 
 uniform mat4 model;
-uniform vec2 tiling; //    
+uniform vec2 tiling; //   
 
 void main()
 {
-    gl_Position = vec4(aPosition, 1.0) * model;
-    //  tiling > 1,   
-    TexCoord = aTexCoord * tiling; 
+    gl_Position = model * vec4(aPosition, 1.0);
+    //  :  tiling = (0,0),  (1,1)
+    vec2 tile = (tiling.x == 0 && tiling.y == 0) ? vec2(1,1) : tiling;
+    TexCoord = aTexCoord * tile; 
 }
 
 UI\TextRenderer.cs
@@ -945,6 +1000,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public const int SIZE = 16;
         public const int HEIGHT = 128;
+
+        // Базовый уровень воды для рек
+        public const int SEA_LEVEL = 40;
+
         public Vector2i Coord;
         public Vector3 Position;
 
@@ -975,21 +1034,58 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    float wx = gx, wz = gz;
-                    WorldClass.WarpNoise.DomainWarp(ref wx, ref wz);
-                    float noise = WorldClass.BaseNoise.GetNoise(wx, wz);
+                    // 1. Основной ландшафт
+                    float terrainHeight = WorldClass.TerrainNoise.GetNoise(gx, gz); // -1 to 1
+                    int h = (int)(50 + terrainHeight * 20);
 
-                    int h = (int)(40 + noise * 15);
-                    if (h < 1) h = 1;
-                    if (h >= HEIGHT) h = HEIGHT - 1;
+                    // 2. Реки (Ridged Noise дает значения близкие к 1 на "хребтах". Инвертируем или берем порог)
+                    float riverVal = WorldClass.RiverNoise.GetNoise(gx, gz);
+                    // Если riverVal > 0.6, копаем русло
+                    bool isRiver = riverVal > 0.6f;
+
+                    // Если это река, опускаем высоту земли
+                    if (isRiver) h -= 8;
+
+                    // 3. Биомы (0..1)
+                    float biome = WorldClass.BiomeNoise.GetNoise(gx, gz);
+                    bool isDesert = biome > 0.4f;
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
-                        if (y < h - 3) type = BlockType.STONE;
-                        else if (y < h) type = BlockType.DIRT;
-                        else if (y == h) type = BlockType.GRASS;
-                        if (y == 0) type = BlockType.STONE;
+
+                        // -- Земля --
+                        if (y <= h)
+                        {
+                            if (y == 0) type = BlockType.STONE; // Бедрок
+                            else
+                            {
+                                if (isDesert)
+                                {
+                                    type = BlockType.SAND; // Вся пустыня из песка
+                                    if (y < h - 4) type = BlockType.STONE;
+                                }
+                                else
+                                {
+                                    // Обычный биом
+                                    type = BlockType.DIRT;
+                                    if (y == h) type = BlockType.GRASS;
+                                    if (y < h - 3) type = BlockType.STONE;
+
+                                    // Пляж: Если рядом вода (высота близка к уровню моря) и мы не высоко
+                                    if (y >= SEA_LEVEL - 2 && y <= SEA_LEVEL + 2 && h <= SEA_LEVEL + 2)
+                                    {
+                                        type = BlockType.SAND;
+                                    }
+                                }
+                            }
+                        }
+                        // -- Вода --
+                        // Заполняем водой все пустоты ниже уровня моря
+                        else if (y <= SEA_LEVEL)
+                        {
+                            type = BlockType.WATER;
+                        }
 
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
                     }
@@ -997,7 +1093,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // Принимаем мир, чтобы чекать глобальных соседей
         public void BuildMesh(WorldClass world)
         {
             chunkVerts.Clear(); chunkUVs.Clear(); chunkIndices.Clear(); indexCount = 0;
@@ -1007,8 +1102,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     for (int z = 0; z < SIZE; z++)
                     {
                         if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
-                        Vector3 wPos = Position + new Vector3(x, y, z); // Глобальная позиция блока
+                        Vector3 wPos = Position + new Vector3(x, y, z);
 
+                        // Передаем wPos для проверки глобальных соседей
                         CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world);
                         CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1, world);
                         CheckFace(x, y, z, wPos, Faces.LEFT, -1, 0, 0, world);
@@ -1024,23 +1120,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             int ny = y + oy;
             int nz = z + oz;
 
-            bool isSolid = false;
-
-            // 1. Если сосед внутри этого же чанка — берем из массива (быстро)
+            BlockType neighbor = BlockType.AIR;
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
-            {
-                if (chunkBlocks[nx, ny, nz].type != BlockType.AIR) isSolid = true;
-            }
-            // 2. Если сосед в другом чанке — спрашиваем у мира (честно)
+                neighbor = chunkBlocks[nx, ny, nz].type;
             else
-            {
-                // Проверяем блок по глобальным координатам смещения
-                Vector3 neighborPos = wPos + new Vector3(ox, oy, oz);
-                if (world.GetBlock(neighborPos) != BlockType.AIR) isSolid = true;
-            }
+                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
 
-            // Рисуем грань, только если сосед ПУСТОЙ (AIR)
-            if (!isSolid)
+            BlockType current = chunkBlocks[x, y, z].type;
+
+            bool draw = false;
+
+            // 1. Сосед - воздух -> рисуем
+            if (neighbor == BlockType.AIR) draw = true;
+
+            // 2. Мы НЕ вода, а сосед вода -> рисуем (дно видно сквозь воду)
+            else if (current != BlockType.WATER && neighbor == BlockType.WATER) draw = true;
+
+            // 3. Мы вода, а сосед тоже вода -> НЕ рисуем (оптимизация)
+            // 4. Мы вода, а сосед твердый блок -> НЕ рисуем
+
+            // Листья/Стекло - исключения (пока их нет, не паримся)
+
+            if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
                 foreach (var v in faceData.vertices) chunkVerts.Add(v + Position);
@@ -1097,50 +1198,56 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     public static class TextureData
     {
-        public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
+        public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord
+            = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
 
-        public static List<Vector2> GetUVs(int x, int y)
+        // x, y — координаты В АТЛАСЕ СВЕРХУ-ВНИЗ
+        // OpenGL (0,0) снизу → переворачиваем Y
+        // Атлас 16x16
+        public static List<Vector2> GetUVs(int x, int yFromTop)
         {
-            // Атлас 16x16. 
-            // StbImage переворачивает картинку, так что (0,0) - это НИЗ лево.
-            // Стандартный атлас майнкрафта: Трава Верх = (0, 15), Камень = (1, 15), Земля = (2, 15).
             float step = 1f / 16f;
+            int y = 15 - yFromTop;
+
             return new List<Vector2>()
             {
-                new Vector2(x * step, y * step),               // Bottom Left
-                new Vector2((x + 1) * step, y * step),         // Bottom Right
-                new Vector2((x + 1) * step, (y + 1) * step),   // Top Right
-                new Vector2(x * step, (y + 1) * step),         // Top Left
+                new Vector2(x * step, y * step),
+                new Vector2((x + 1) * step, y * step),
+                new Vector2((x + 1) * step, (y + 1) * step),
+                new Vector2(x * step, (y + 1) * step),
             };
         }
 
         static TextureData()
         {
-            // Проверь свой атлас. Обычно ряд 15 - это самый верхний.
-            var grassTop = GetUVs(0, 15); // Серый верх (покрасим шейдером)
-            var stone = GetUVs(1, 15);
-            var dirt = GetUVs(2, 15);
-            var grassSide = GetUVs(3, 15);
+            // === БАЗА ===
+            var stone = GetUVs(1, 0);
+            var dirt = GetUVs(2, 0);
+            var grassTop = GetUVs(7, 0);
+            var grassSide = GetUVs(3, 0);
+            var sand = GetUVs(2, 1);
 
-            // Если у тебя верх травы это камень - значит смещение по Y. 
-            // Попробуй GetUVs(0, 0) если вдруг атлас не перевернут. Но пока берем стандарт.
+            // === ВОДА (ОДНА ТЕКСТУРА) ===
+            // первый кадр воды из атласа
+            var water = GetUVs(14, 16);
 
-            // DIRT
-            blockTypeUVCoord[BlockType.DIRT] = FullBlock(dirt);
-
-            // STONE
+            // === ЗАПОЛНЕНИЕ ===
             blockTypeUVCoord[BlockType.STONE] = FullBlock(stone);
+            blockTypeUVCoord[BlockType.DIRT] = FullBlock(dirt);
+            blockTypeUVCoord[BlockType.SAND] = FullBlock(sand);
+            blockTypeUVCoord[BlockType.WATER] = FullBlock(water);
 
-            // GRASS
             blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>()
             {
-                { Faces.FRONT, grassSide }, { Faces.BACK, grassSide },
-                { Faces.LEFT, grassSide }, { Faces.RIGHT, grassSide },
-                { Faces.TOP, grassTop },    // Вот тут был баг, теперь должно быть ок
+                { Faces.FRONT,  grassSide },
+                { Faces.BACK,   grassSide },
+                { Faces.LEFT,   grassSide },
+                { Faces.RIGHT,  grassSide },
+                { Faces.TOP,    grassTop },
                 { Faces.BOTTOM, dirt }
             };
 
-            // Fallback
+            // AIR — чтобы не падало
             blockTypeUVCoord[BlockType.AIR] = FullBlock(dirt);
         }
 
@@ -1148,13 +1255,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             return new Dictionary<Faces, List<Vector2>>()
             {
-                { Faces.FRONT, uvs }, { Faces.BACK, uvs },
-                { Faces.LEFT, uvs }, { Faces.RIGHT, uvs },
-                { Faces.TOP, uvs }, { Faces.BOTTOM, uvs }
+                { Faces.FRONT,  uvs },
+                { Faces.BACK,   uvs },
+                { Faces.LEFT,   uvs },
+                { Faces.RIGHT,  uvs },
+                { Faces.TOP,    uvs },
+                { Faces.BOTTOM, uvs }
             };
         }
     }
 }
+
 
 World\WorldClass.cs
 ﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
@@ -1166,28 +1277,36 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     internal class WorldClass
     {
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
-
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        public static FastNoiseLite BaseNoise = new FastNoiseLite();
-        public static FastNoiseLite WarpNoise = new FastNoiseLite();
+        // Три разных шума для интересного мира
+        public static FastNoiseLite TerrainNoise = new FastNoiseLite();
+        public static FastNoiseLite BiomeNoise = new FastNoiseLite();
+        public static FastNoiseLite RiverNoise = new FastNoiseLite();
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
 
-        public WorldClass()
+        public WorldClass(int seed = 1337)
         {
-            int seed = 1337;
-            BaseNoise.SetSeed(seed);
-            BaseNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            BaseNoise.SetFrequency(0.005f);
-            BaseNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            BaseNoise.SetFractalOctaves(3);
+            // 1. Рельеф
+            TerrainNoise.SetSeed(seed);
+            TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            TerrainNoise.SetFrequency(0.005f);
+            TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            TerrainNoise.SetFractalOctaves(4);
 
-            WarpNoise.SetSeed(seed + 1);
-            WarpNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
-            WarpNoise.SetDomainWarpAmp(30);
+            // 2. Биомы (Температура/Влажность) - низкая частота
+            BiomeNoise.SetSeed(seed + 100);
+            BiomeNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
+            BiomeNoise.SetFrequency(0.002f);
+
+            // 3. Реки - Ridged (хребты), инвертированные
+            RiverNoise.SetSeed(seed + 200);
+            RiverNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            RiverNoise.SetFrequency(0.004f);
+            RiverNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
         }
 
         public bool GenerateSpawnArea(int radius)
@@ -1200,7 +1319,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 startGenTotal = chunksToGenerate.Count;
             }
 
-            for (int i = 0; i < 4; i++) // Скорость генерации
+            // Генерируем по 4 чанка за кадр, чтобы UI обновлялся
+            for (int i = 0; i < 4; i++)
             {
                 if (chunksToGenerate.Count > 0)
                 {
@@ -1220,7 +1340,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void BuildAllMeshes()
         {
-            // Перестраиваем все чанки, передавая this (World), чтобы они видели соседей
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
@@ -1236,7 +1355,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             if (chunksToBuildMesh.Count > 0)
             {
                 Chunk c = chunksToBuildMesh.Dequeue();
-                c.BuildMesh(this); // <-- Честная проверка соседей
+                c.BuildMesh(this);
                 c.UploadBuffers();
             }
 
@@ -1259,7 +1378,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
 
-        public bool IsBlockSolid(float x, float y, float z) => GetBlock(new Vector3(x, y, z)) != BlockType.AIR;
+        public bool IsBlockSolid(float x, float y, float z)
+        {
+            BlockType t = GetBlock(new Vector3(x, y, z));
+            // Вода не твердая для коллизии!
+            return t != BlockType.AIR && t != BlockType.WATER;
+        }
+
+        public bool IsWater(float x, float y, float z)
+        {
+            return GetBlock(new Vector3(x, y, z)) == BlockType.WATER;
+        }
 
         public BlockType GetBlock(Vector3 pos)
         {
@@ -1285,5 +1414,5 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 }
 
 World\Noise\FastNoiseLite.cs
-
+   
 
