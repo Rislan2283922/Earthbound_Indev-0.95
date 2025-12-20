@@ -18,7 +18,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             textureId = GL.GenTexture();
             shader = new ShaderProgram("UI.vert", "UI.frag");
 
-            // Setup VBO (Same as UIRenderer)
             vao = GL.GenVertexArray();
             vbo = GL.GenBuffer();
             ebo = GL.GenBuffer();
@@ -39,7 +38,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
         public void UpdateText(string text)
         {
-            // Размер текстуры под текст
             int w = 512; int h = 128;
             bmpW = w; bmpH = h;
 
@@ -47,10 +45,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
                 gfx.Clear(Color.Transparent);
-                // Шрифт поменьше, чтобы влезал
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
                 {
+                    // Тень
                     gfx.DrawString(text, font, Brushes.Black, 2, 2);
+                    // Текст
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
@@ -71,7 +70,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
             shader.Bind();
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+
+            // !!! ВАЖНО: false !!!
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref projection);
+
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), Vector3.One);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), 1.0f);
 
@@ -80,7 +82,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float w = bmpW * scale;
             float h = bmpH * scale;
 
-            // Вершины в пикселях
             float[] verts = {
                 x,     y,     0.0f, 1.0f,
                 x + w, y,     1.0f, 1.0f,
