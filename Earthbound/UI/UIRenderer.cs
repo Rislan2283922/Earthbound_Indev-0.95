@@ -53,6 +53,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             GL.Disable(EnableCap.DepthTest); // UI рисуем поверх всего
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            GL.Disable(EnableCap.DepthTest);
 
             uiShader.Bind();
             vao.Bind();

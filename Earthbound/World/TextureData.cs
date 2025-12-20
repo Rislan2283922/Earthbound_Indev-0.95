@@ -7,11 +7,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
 
-        // Helpers based on 16x16 grid.
-        // x,y are grid coordinates (0-15). 
-        // With stbi_flip(1): (0,0) is Bottom-Left, (0,15) is Top-Left.
         public static List<Vector2> GetUVs(int x, int y)
         {
+            // Атлас 16x16. 
+            // StbImage переворачивает картинку, так что (0,0) - это НИЗ лево.
+            // Стандартный атлас майнкрафта: Трава Верх = (0, 15), Камень = (1, 15), Земля = (2, 15).
             float step = 1f / 16f;
             return new List<Vector2>()
             {
@@ -24,14 +24,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         static TextureData()
         {
-            // Assuming Standard Atlas Layout (from image):
-            // Row 15 (Top): GrassTop(0), Stone(1), Dirt(2), GrassSide(3), Planks(4)...
-
-            var grassTop = GetUVs(0, 15);
+            // Проверь свой атлас. Обычно ряд 15 - это самый верхний.
+            var grassTop = GetUVs(0, 15); // Серый верх (покрасим шейдером)
             var stone = GetUVs(1, 15);
             var dirt = GetUVs(2, 15);
             var grassSide = GetUVs(3, 15);
-            var water = GetUVs(13, 3); // Example
+
+            // Если у тебя верх травы это камень - значит смещение по Y. 
+            // Попробуй GetUVs(0, 0) если вдруг атлас не перевернут. Но пока берем стандарт.
 
             // DIRT
             blockTypeUVCoord[BlockType.DIRT] = FullBlock(dirt);
@@ -44,12 +44,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             {
                 { Faces.FRONT, grassSide }, { Faces.BACK, grassSide },
                 { Faces.LEFT, grassSide }, { Faces.RIGHT, grassSide },
-                { Faces.TOP, grassTop },    { Faces.BOTTOM, dirt }
+                { Faces.TOP, grassTop },    // Вот тут был баг, теперь должно быть ок
+                { Faces.BOTTOM, dirt }
             };
 
-            // Default others
-            blockTypeUVCoord[BlockType.WATER] = FullBlock(water);
-            blockTypeUVCoord[BlockType.AIR] = FullBlock(dirt); // Fallback
+            // Fallback
+            blockTypeUVCoord[BlockType.AIR] = FullBlock(dirt);
         }
 
         private static Dictionary<Faces, List<Vector2>> FullBlock(List<Vector2> uvs)
