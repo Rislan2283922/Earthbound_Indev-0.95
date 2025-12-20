@@ -11,31 +11,32 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private float SCREENWIDTH;
         private float SCREENHEIGHT;
 
-        private float SPEED = 6.0f;
-        private float SENSITIVITY = 0.15f;
-        private float GRAVITY = 32f;
-        private float JUMP_FORCE = 11f;
+        // Скорости
+        private float SPEED_WALK = 4.3f;
+        private float SPEED_SPRINT = 7.0f;
+        private float SPEED_SWIM = 3.0f;
+        private float JUMP_FORCE = 8.5f;
+        private float GRAVITY = 26.0f;
 
         public Vector3 position;
-        private float verticalVelocity = 0f;
+        public Vector3 velocity; // Вектор текущей скорости (X, Y, Z)
 
-        // Размеры хитбокса
-        private const float PLAYER_WIDTH = 0.6f;
+        // Размеры хитбокса игрока
+        private const float PLAYER_WIDTH = 0.7f;  // Жирненький, чтобы не пролезать в дыры
         private const float PLAYER_HEIGHT = 1.8f;
         private const float EYE_LEVEL = 1.6f;
 
-        // FOV
-        private float baseFov = 80.0f;
         private float currentFov = 80.0f;
 
+        // Вращение
         private Vector3 front = -Vector3.UnitZ;
         private Vector3 up = Vector3.UnitY;
         private Vector3 right = Vector3.UnitX;
-
         private float pitch;
         private float yaw = -90.0f;
+
         private bool firstMove = true;
-        public Vector2 lastPos;
+        private Vector2 lastPos;
 
         public Camera(float width, float height, Vector3 position)
         {
@@ -52,137 +53,154 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         public Matrix4 GetViewMatrix()
         {
-            Vector3 camPos = position + new Vector3(0, EYE_LEVEL, 0);
-            return Matrix4.LookAt(camPos, camPos + front, up);
+            return Matrix4.LookAt(position + new Vector3(0, EYE_LEVEL, 0), position + new Vector3(0, EYE_LEVEL, 0) + front, up);
         }
 
         public Matrix4 GetProjectionMatrix()
         {
-            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
+            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.05f, 500.0f);
         }
 
         public void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world)
         {
-            // Ограничиваем dt
             float dt = (float)e.Time;
-            if (dt > 0.1f) dt = 0.1f;
+            if (dt > 0.05f) dt = 0.05f; // Защита от лагов (чтобы не пролететь сквозь пол)
 
-            // --- Вращение ---
+            // 1. Вращение мышью
             if (firstMove) { lastPos = new Vector2(mouse.X, mouse.Y); firstMove = false; }
             float deltaX = mouse.X - lastPos.X;
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            yaw += deltaX * SENSITIVITY;
-            pitch -= deltaY * SENSITIVITY;
+            yaw += deltaX * 0.15f;
+            pitch -= deltaY * 0.15f;
             pitch = Math.Clamp(pitch, -89f, 89f);
 
-            front.X = MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Cos(MathHelper.DegreesToRadians(yaw));
-            front.Y = MathF.Sin(MathHelper.DegreesToRadians(pitch));
-            front.Z = MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Sin(MathHelper.DegreesToRadians(yaw));
-            front = Vector3.Normalize(front);
+            front = Vector3.Normalize(new Vector3(
+                MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Cos(MathHelper.DegreesToRadians(yaw)),
+                MathF.Sin(MathHelper.DegreesToRadians(pitch)),
+                MathF.Cos(MathHelper.DegreesToRadians(pitch)) * MathF.Sin(MathHelper.DegreesToRadians(yaw))
+            ));
             right = Vector3.Normalize(Vector3.Cross(front, Vector3.UnitY));
             up = Vector3.Normalize(Vector3.Cross(right, front));
 
-            // --- Управление ---
-            Vector3 movement = Vector3.Zero;
+            // 2. Управление и состояние
+            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+            bool inWater = world.IsWater(position.X, position.Y, position.Z) || world.IsWater(position.X, position.Y + 1, position.Z);
+            bool onGround = IsGrounded(world);
+
+            float speed = inWater ? SPEED_SWIM : (isSprinting ? SPEED_SPRINT : SPEED_WALK);
+
+            // Вектор желаемого движения (WASD)
+            Vector3 wishDir = Vector3.Zero;
             Vector3 flatFront = Vector3.Normalize(new Vector3(front.X, 0, front.Z));
 
-            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+            if (input.IsKeyDown(Keys.W)) wishDir += flatFront;
+            if (input.IsKeyDown(Keys.S)) wishDir -= flatFront;
+            if (input.IsKeyDown(Keys.A)) wishDir -= right;
+            if (input.IsKeyDown(Keys.D)) wishDir += right;
 
-            if (input.IsKeyDown(Keys.W)) movement += flatFront;
-            if (input.IsKeyDown(Keys.S)) movement -= flatFront;
-            if (input.IsKeyDown(Keys.A)) movement -= right;
-            if (input.IsKeyDown(Keys.D)) movement += right;
+            if (wishDir.LengthSquared > 0) wishDir = Vector3.Normalize(wishDir);
 
-            float currentSpeed = isSprinting ? SPEED * 1.5f : SPEED;
+            // 3. Применяем скорость
+            velocity.X = wishDir.X * speed;
+            velocity.Z = wishDir.Z * speed;
 
-            // Динамический FOV
-            float targetFov = (isSprinting && movement.LengthSquared > 0) ? baseFov + 10f : baseFov;
-            currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5f);
-
-            if (movement.LengthSquared > 0)
-                movement = Vector3.Normalize(movement) * currentSpeed;
-
-            // --- ПРЫЖОК ---
-            if (input.IsKeyDown(Keys.Space) && IsGrounded(world))
+            // Вертикальная скорость (Гравитация / Прыжок)
+            if (inWater)
             {
-                verticalVelocity = JUMP_FORCE;
+                // В воде
+                velocity.Y -= GRAVITY * 0.3f * dt; // Слабая гравитация
+                if (input.IsKeyDown(Keys.Space)) velocity.Y = 3.0f; // Всплытие
+                else if (input.IsKeyDown(Keys.LeftShift)) velocity.Y = -3.0f; // Погружение
+
+                // Торможение в воде
+                velocity.Y = Math.Clamp(velocity.Y, -5f, 5f);
             }
-
-            // Гравитация
-            verticalVelocity -= GRAVITY * dt;
-            if (verticalVelocity < -50f) verticalVelocity = -50f;
-
-            // --- ФИЗИКА ---
-            MoveAxis(new Vector3(movement.X * dt, 0, 0), world); // X
-            MoveAxis(new Vector3(0, 0, movement.Z * dt), world); // Z
-
-            // ВОТ ТУТ БЫЛА ОШИБКА: world был внутри Vector3
-            MoveAxis(new Vector3(0, verticalVelocity * dt, 0), world); // Y
-        }
-
-        private void MoveAxis(Vector3 moveStep, WorldClass world)
-        {
-            if (moveStep == Vector3.Zero) return;
-
-            float length = moveStep.Length;
-            float stepSize = 0.2f;
-
-            if (length > stepSize)
+            else
             {
-                int steps = (int)(length / stepSize);
-                Vector3 smallStep = Vector3.Normalize(moveStep) * stepSize;
-
-                for (int i = 0; i < steps; i++)
+                // На суше
+                if (onGround && input.IsKeyDown(Keys.Space))
                 {
-                    if (!TryMove(smallStep, world)) return;
+                    velocity.Y = JUMP_FORCE;
                 }
+                velocity.Y -= GRAVITY * dt;
+                if (velocity.Y < -30f) velocity.Y = -30f; // Терминальная скорость
+            }
 
-                Vector3 remaining = moveStep - (smallStep * steps);
-                TryMove(remaining, world);
-            }
-            else
+            // 4. ФИЗИКА И КОЛЛИЗИИ (Separating Axis Theorem - по осям)
+            // Сначала двигаем X, проверяем. Потом Z, проверяем. Потом Y.
+
+            // Ось X
+            if (velocity.X != 0)
             {
-                TryMove(moveStep, world);
+                position.X += velocity.X * dt;
+                if (CheckCollision(position, world)) position.X -= velocity.X * dt; // Отмена движения
             }
+
+            // Ось Z
+            if (velocity.Z != 0)
+            {
+                position.Z += velocity.Z * dt;
+                if (CheckCollision(position, world)) position.Z -= velocity.Z * dt; // Отмена движения
+            }
+
+            // Ось Y
+            if (velocity.Y != 0)
+            {
+                position.Y += velocity.Y * dt;
+                if (CheckCollision(position, world))
+                {
+                    position.Y -= velocity.Y * dt; // Отмена движения
+                    velocity.Y = 0; // Обнуляем инерцию при ударе
+                }
+            }
+
+            // 5. Динамический FOV
+            float targetFov = (isSprinting && !inWater && wishDir.LengthSquared > 0) ? 90f : 80f;
+            currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 8f);
         }
 
-        private bool TryMove(Vector3 step, WorldClass world)
-        {
-            Vector3 nextPos = position + step;
-            if (!CheckCollision(nextPos, world))
-            {
-                position = nextPos;
-                return true;
-            }
-            else
-            {
-                if (step.Y != 0) verticalVelocity = 0;
-                return false;
-            }
-        }
-
+        // Проверка: стоим ли мы на чем-то твердом
         private bool IsGrounded(WorldClass world)
         {
-            return CheckCollision(position + new Vector3(0, -0.1f, 0), world);
+            // Проверяем коллизию чуть ниже ног
+            return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
         }
 
+        // AABB Коллизия (проверяет, входит ли коробка игрока в твердый блок)
         private bool CheckCollision(Vector3 pos, WorldClass world)
         {
-            float w = PLAYER_WIDTH / 2f;
-            float h = PLAYER_HEIGHT;
-            float[] yPoints = { 0, h / 2, h };
-            float[] xPoints = { -w, w };
-            float[] zPoints = { -w, w };
+            // Границы игрока
+            float minX = pos.X - PLAYER_WIDTH / 2f;
+            float maxX = pos.X + PLAYER_WIDTH / 2f;
+            float minY = pos.Y;
+            float maxY = pos.Y + PLAYER_HEIGHT;
+            float minZ = pos.Z - PLAYER_WIDTH / 2f;
+            float maxZ = pos.Z + PLAYER_WIDTH / 2f;
 
-            foreach (var y in yPoints)
-                foreach (var x in xPoints)
-                    foreach (var z in zPoints)
+            // Проходимся по всем блокам, которые теоретически могут пересекать игрока
+            // Floor округляет вниз, Ceiling вверх
+            int startX = (int)MathF.Floor(minX);
+            int endX = (int)MathF.Floor(maxX);
+            int startY = (int)MathF.Floor(minY);
+            int endY = (int)MathF.Floor(maxY);
+            int startZ = (int)MathF.Floor(minZ);
+            int endZ = (int)MathF.Floor(maxZ);
+
+            for (int x = startX; x <= endX; x++)
+            {
+                for (int y = startY; y <= endY; y++)
+                {
+                    for (int z = startZ; z <= endZ; z++)
                     {
-                        if (world.IsBlockSolid(pos.X + x, pos.Y + y, pos.Z + z))
-                            return true;
+                        if (world.IsBlockSolid(x, y, z))
+                        {
+                            return true; // Нашли твердый блок внутри хитбокса
+                        }
                     }
+                }
+            }
             return false;
         }
     }

@@ -7,28 +7,36 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     internal class WorldClass
     {
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
-
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        public static FastNoiseLite BaseNoise = new FastNoiseLite();
-        public static FastNoiseLite WarpNoise = new FastNoiseLite();
+        // Три разных шума для интересного мира
+        public static FastNoiseLite TerrainNoise = new FastNoiseLite();
+        public static FastNoiseLite BiomeNoise = new FastNoiseLite();
+        public static FastNoiseLite RiverNoise = new FastNoiseLite();
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
 
-        public WorldClass()
+        public WorldClass(int seed = 1337)
         {
-            int seed = 1337;
-            BaseNoise.SetSeed(seed);
-            BaseNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            BaseNoise.SetFrequency(0.005f);
-            BaseNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            BaseNoise.SetFractalOctaves(3);
+            // 1. Рельеф
+            TerrainNoise.SetSeed(seed);
+            TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            TerrainNoise.SetFrequency(0.005f);
+            TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            TerrainNoise.SetFractalOctaves(4);
 
-            WarpNoise.SetSeed(seed + 1);
-            WarpNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
-            WarpNoise.SetDomainWarpAmp(30);
+            // 2. Биомы (Температура/Влажность) - низкая частота
+            BiomeNoise.SetSeed(seed + 100);
+            BiomeNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
+            BiomeNoise.SetFrequency(0.002f);
+
+            // 3. Реки - Ridged (хребты), инвертированные
+            RiverNoise.SetSeed(seed + 200);
+            RiverNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            RiverNoise.SetFrequency(0.004f);
+            RiverNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
         }
 
         public bool GenerateSpawnArea(int radius)
@@ -41,7 +49,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 startGenTotal = chunksToGenerate.Count;
             }
 
-            for (int i = 0; i < 4; i++) // Скорость генерации
+            // Генерируем по 4 чанка за кадр, чтобы UI обновлялся
+            for (int i = 0; i < 4; i++)
             {
                 if (chunksToGenerate.Count > 0)
                 {
@@ -61,7 +70,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void BuildAllMeshes()
         {
-            // Перестраиваем все чанки, передавая this (World), чтобы они видели соседей
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
@@ -77,7 +85,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             if (chunksToBuildMesh.Count > 0)
             {
                 Chunk c = chunksToBuildMesh.Dequeue();
-                c.BuildMesh(this); // <-- Честная проверка соседей
+                c.BuildMesh(this);
                 c.UploadBuffers();
             }
 
@@ -100,7 +108,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
 
-        public bool IsBlockSolid(float x, float y, float z) => GetBlock(new Vector3(x, y, z)) != BlockType.AIR;
+        public bool IsBlockSolid(float x, float y, float z)
+        {
+            BlockType t = GetBlock(new Vector3(x, y, z));
+            // Вода не твердая для коллизии!
+            return t != BlockType.AIR && t != BlockType.WATER;
+        }
+
+        public bool IsWater(float x, float y, float z)
+        {
+            return GetBlock(new Vector3(x, y, z)) == BlockType.WATER;
+        }
 
         public BlockType GetBlock(Vector3 pos)
         {

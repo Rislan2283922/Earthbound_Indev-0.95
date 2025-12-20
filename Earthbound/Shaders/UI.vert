@@ -5,11 +5,12 @@ layout (location = 1) in vec2 aTexCoord;
 out vec2 TexCoord;
 
 uniform mat4 model;
-uniform vec2 tiling; // Множитель для повторения текстуры
+uniform vec2 tiling; // Если передаем тайлинг
 
 void main()
 {
-    gl_Position = vec4(aPosition, 1.0) * model;
-    // Если tiling > 1, текстура будет повторяться
-    TexCoord = aTexCoord * tiling; 
+    gl_Position = model * vec4(aPosition, 1.0);
+    // Простая проверка: если tiling = (0,0), используем (1,1)
+    vec2 tile = (tiling.x == 0 && tiling.y == 0) ? vec2(1,1) : tiling;
+    TexCoord = aTexCoord * tile; 
 }

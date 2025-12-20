@@ -5,6 +5,8 @@ using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
+using System;
+using System.Diagnostics;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj
 {
@@ -17,7 +19,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         TextRenderer textRenderer;
 
         bool isGameLoaded = false;
+        Stopwatch loadTimer = new Stopwatch();
 
+        int seed;
         double frameTime = 0;
         int fps = 0;
         int frames = 0;
@@ -38,21 +42,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             base.OnLoad();
 
+            // Консольный Дебаг
+            seed = new Random().Next();
+            Console.WriteLine($"[INIT] Game Starting... Seed: {seed}");
+            loadTimer.Start();
+
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
-
-            // ИСПРАВЛЕНО: TriangleFace вместо CullFaceMode
             GL.CullFace(TriangleFace.Back);
 
-            GL.ClearColor(0.5f, 0.7f, 1f, 1f);
+            // Включаем смешивание цветов (прозрачность воды и текста)
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            GL.ClearColor(0.5f, 0.7f, 1f, 1f); // Цвет неба
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
             uiRenderer = new UIRenderer();
             textRenderer = new TextRenderer(Size.X, Size.Y);
 
-            world = new WorldClass();
+            world = new WorldClass(seed);
+            camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0)); // Спавним высоко
 
-            camera = new Camera(Size.X, Size.Y, Vector3.Zero);
             CursorState = CursorState.Grabbed;
         }
 
@@ -67,24 +78,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 fps = frames;
                 frames = 0;
                 frameTime = 0;
+                // Дублируем в заголовок окна
+                Title = $"Earthbound | FPS: {fps} | Pos: {camera.position}";
             }
 
             if (!isGameLoaded)
             {
-                bool finished = world.GenerateSpawnArea(8);
+                // Генерируем спавн (радиус 6 чанков)
+                bool finished = world.GenerateSpawnArea(6);
 
                 if (finished)
                 {
-                    Vector3 spawnPos = new Vector3(0, 200, 0);
-                    while (world.GetBlock(spawnPos) == BlockType.AIR && spawnPos.Y > 0)
-                    {
-                        spawnPos.Y -= 1;
-                    }
-                    spawnPos.Y += 2;
-                    camera.position = spawnPos;
-
-                    isGameLoaded = true;
+                    FindSafeSpawn();
                     world.BuildAllMeshes();
+                    loadTimer.Stop();
+                    isGameLoaded = true;
+
+                    Console.WriteLine($"[LOADED] World generated in {loadTimer.Elapsed.TotalSeconds:F2} sec.");
+                    Console.WriteLine($"[SPAWN] Position: {camera.position}");
                 }
             }
             else
@@ -94,19 +105,43 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
         }
 
+        private void FindSafeSpawn()
+        {
+            // Сканируем сверху вниз на координатах 0,0
+            int x = 0, z = 0;
+            for (int y = 200; y > 0; y--)
+            {
+                if (world.IsBlockSolid(x, y, z))
+                {
+                    // Нашли землю! Ставим игрока на 2 блока выше
+                    camera.position = new Vector3(x + 0.5f, y + 2.5f, z + 0.5f);
+                    return;
+                }
+            }
+            // Если земли нет (океан?), ставим дефолт
+            camera.position = new Vector3(0, 80, 0);
+        }
+
         protected override void OnRenderFrame(FrameEventArgs args)
         {
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
             if (!isGameLoaded)
             {
+                // Загрузочный экран
                 float progress = world.GetLoadingProgress();
+
+                // Рендер фона
                 uiRenderer.RenderLoadingScreen(progress);
-                textRenderer.UpdateText($"Generating World... {(int)(progress * 100)}%");
-                textRenderer.Render(new Vector2(0.3f, 0.4f), 1.0f);
+
+                // Рендер текста
+                string loadText = $"Generating World... {(int)(progress * 100)}%";
+                textRenderer.UpdateText(loadText);
+                textRenderer.Render(new Vector2(0.2f, 0.45f), 0.8f);
             }
             else
             {
+                // Рендер Мира
                 shader.Bind();
                 Matrix4 model = Matrix4.Identity;
                 Matrix4 view = camera.GetViewMatrix();
@@ -118,9 +153,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                 world.Render(shader);
 
-                string stats = $"FPS: {fps} | XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z}";
+                // Рендер UI (FPS и Координаты)
+                string stats = $"FPS: {fps} | XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z} | Seed: {seed}";
                 textRenderer.UpdateText(stats);
-                textRenderer.Render(new Vector2(0.01f, 0.01f), 0.5f);
+                textRenderer.Render(new Vector2(0.01f, 0.01f), 0.35f);
             }
 
             Context.SwapBuffers();

@@ -10,8 +10,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public const int SIZE = 16;
         public const int HEIGHT = 128;
 
-        // Уровень воды
-        public const int WATER_LEVEL = 37;
+        // Базовый уровень воды для рек
+        public const int SEA_LEVEL = 40;
 
         public Vector2i Coord;
         public Vector3 Position;
@@ -43,54 +43,55 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    // 1. Шум ландшафта (высота)
-                    float wx = gx, wz = gz;
-                    WorldClass.WarpNoise.DomainWarp(ref wx, ref wz);
-                    float noise = WorldClass.BaseNoise.GetNoise(wx, wz);
+                    // 1. Основной ландшафт
+                    float terrainHeight = WorldClass.TerrainNoise.GetNoise(gx, gz); // -1 to 1
+                    int h = (int)(50 + terrainHeight * 20);
 
-                    int h = (int)(40 + noise * 15); // Высота земли (примерно от 25 до 55)
-                    if (h < 1) h = 1;
-                    if (h >= HEIGHT) h = HEIGHT - 1;
+                    // 2. Реки (Ridged Noise дает значения близкие к 1 на "хребтах". Инвертируем или берем порог)
+                    float riverVal = WorldClass.RiverNoise.GetNoise(gx, gz);
+                    // Если riverVal > 0.6, копаем русло
+                    bool isRiver = riverVal > 0.6f;
 
-                    // 2. Шум биома (Температура/Влажность)
-                    // Используем очень низкую частоту (* 0.5f), чтобы биомы были большими
-                    // Добавляем смещение (+500), чтобы не совпадало с рельефом
-                    float biomeNoise = WorldClass.BaseNoise.GetNoise(gx * 0.5f + 500, gz * 0.5f + 500);
+                    // Если это река, опускаем высоту земли
+                    if (isRiver) h -= 8;
 
-                    bool isDesert = biomeNoise > 0.2f; // Если шум > 0.2, это пустыня
+                    // 3. Биомы (0..1)
+                    float biome = WorldClass.BiomeNoise.GetNoise(gx, gz);
+                    bool isDesert = biome > 0.4f;
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
 
-                        // --- ГЕНЕРАЦИЯ ЗЕМЛИ ---
+                        // -- Земля --
                         if (y <= h)
                         {
-                            if (isDesert)
-                            {
-                                // В пустыне только песок и камень
-                                if (y < h - 3) type = BlockType.STONE;
-                                else type = BlockType.SAND;
-                            }
+                            if (y == 0) type = BlockType.STONE; // Бедрок
                             else
                             {
-                                // Обычный биом
-                                if (y < h - 3) type = BlockType.STONE;
-                                else if (y < h) type = BlockType.DIRT;
-                                else if (y == h)
+                                if (isDesert)
                                 {
-                                    // ПЛЯЖ: Если мы близко к воде, ставим песок вместо травы
-                                    if (y <= WATER_LEVEL + 2) type = BlockType.SAND;
-                                    else type = BlockType.GRASS;
+                                    type = BlockType.SAND; // Вся пустыня из песка
+                                    if (y < h - 4) type = BlockType.STONE;
+                                }
+                                else
+                                {
+                                    // Обычный биом
+                                    type = BlockType.DIRT;
+                                    if (y == h) type = BlockType.GRASS;
+                                    if (y < h - 3) type = BlockType.STONE;
+
+                                    // Пляж: Если рядом вода (высота близка к уровню моря) и мы не высоко
+                                    if (y >= SEA_LEVEL - 2 && y <= SEA_LEVEL + 2 && h <= SEA_LEVEL + 2)
+                                    {
+                                        type = BlockType.SAND;
+                                    }
                                 }
                             }
-
-                            // Самый низ всегда камень (бедрок)
-                            if (y == 0) type = BlockType.STONE;
                         }
-                        // --- ГЕНЕРАЦИЯ ВОДЫ ---
-                        // Если текущая высота (y) выше земли (h), но ниже уровня воды
-                        else if (y > h && y <= WATER_LEVEL)
+                        // -- Вода --
+                        // Заполняем водой все пустоты ниже уровня моря
+                        else if (y <= SEA_LEVEL)
                         {
                             type = BlockType.WATER;
                         }
@@ -112,6 +113,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
                         Vector3 wPos = Position + new Vector3(x, y, z);
 
+                        // Передаем wPos для проверки глобальных соседей
                         CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world);
                         CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1, world);
                         CheckFace(x, y, z, wPos, Faces.LEFT, -1, 0, 0, world);
@@ -121,54 +123,34 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     }
         }
 
-        // Хелпер: является ли блок визуально прозрачным (Вода, Воздух, Стекло)
-        private bool IsTransparent(BlockType type)
-        {
-            return type == BlockType.AIR || type == BlockType.WATER;
-        }
-
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world)
         {
             int nx = x + ox;
             int ny = y + oy;
             int nz = z + oz;
 
-            BlockType neighborType = BlockType.AIR;
-
-            // Определяем тип соседа
+            BlockType neighbor = BlockType.AIR;
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
-            {
-                neighborType = chunkBlocks[nx, ny, nz].type;
-            }
+                neighbor = chunkBlocks[nx, ny, nz].type;
             else
-            {
-                neighborType = world.GetBlock(wPos + new Vector3(ox, oy, oz));
-            }
+                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
 
-            BlockType currentType = chunkBlocks[x, y, z].type;
+            BlockType current = chunkBlocks[x, y, z].type;
 
-            // ЛОГИКА ОТРИСОВКИ ГРАНЕЙ (Culling)
-            bool shouldDraw = false;
+            bool draw = false;
 
-            // 1. Если сосед - Воздух, рисуем всегда.
-            if (neighborType == BlockType.AIR)
-            {
-                shouldDraw = true;
-            }
-            // 2. Если сосед - Вода
-            else if (neighborType == BlockType.WATER)
-            {
-                // Если мы сами НЕ вода (например, песок на дне), то рисуем грань,
-                // чтобы видеть дно сквозь воду.
-                if (currentType != BlockType.WATER)
-                {
-                    shouldDraw = true;
-                }
-                // Если мы тоже вода - не рисуем (стык воды с водой).
-            }
-            // 3. Если сосед твердый (Земля), а мы Вода - не рисуем (вода внутри земли не нужна).
+            // 1. Сосед - воздух -> рисуем
+            if (neighbor == BlockType.AIR) draw = true;
 
-            if (shouldDraw)
+            // 2. Мы НЕ вода, а сосед вода -> рисуем (дно видно сквозь воду)
+            else if (current != BlockType.WATER && neighbor == BlockType.WATER) draw = true;
+
+            // 3. Мы вода, а сосед тоже вода -> НЕ рисуем (оптимизация)
+            // 4. Мы вода, а сосед твердый блок -> НЕ рисуем
+
+            // Листья/Стекло - исключения (пока их нет, не паримся)
+
+            if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
                 foreach (var v in faceData.vertices) chunkVerts.Add(v + Position);
