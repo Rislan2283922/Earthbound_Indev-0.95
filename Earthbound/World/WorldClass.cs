@@ -1,64 +1,92 @@
-﻿using OpenTK.Mathematics;
+﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+using OpenTK.Mathematics;
+using System;
 using System.Collections.Generic;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     internal class WorldClass
     {
-        // 6x6 World
-        public Dictionary<Vector2i, Chunk> chunks = new Dictionary<Vector2i, Chunk>();
-        public int renderDistance = 3; // effectively 6x6 centered
-        public int Seed = 1337;
+        public static Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
 
-        // Noise generators
-        public FastNoiseLite baseNoise;
-        public FastNoiseLite hillNoise;
-        public FastNoiseLite warpNoise;
+        public static FastNoiseLite BaseNoise;
+        public static FastNoiseLite HillNoise;
+        public static FastNoiseLite WarpNoise;
 
-        public WorldClass()
+        public const int WORLD_SIZE = 6;
+
+        private int genX = 0;
+        private int genZ = 0;
+        public int TotalChunks => WORLD_SIZE * WORLD_SIZE;
+        public int ChunksGenerated => genX * WORLD_SIZE + genZ;
+
+        static WorldClass()
         {
-            SetupNoise();
+            int seed = 1337;
+
+            BaseNoise = new FastNoiseLite(seed);
+            BaseNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            BaseNoise.SetFrequency(0.005f);
+
+            HillNoise = new FastNoiseLite(seed + 1);
+            HillNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            HillNoise.SetFrequency(0.015f);
+
+            WarpNoise = new FastNoiseLite(seed + 2);
+            WarpNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
+            WarpNoise.SetDomainWarpAmp(40);
         }
 
-        private void SetupNoise()
+        public static BlockType GetGlobalBlock(Vector3 pos)
         {
-            // 1. Base Terrain
-            baseNoise = new FastNoiseLite(Seed);
-            baseNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            baseNoise.SetFrequency(0.005f);
-
-            // 2. Hills
-            hillNoise = new FastNoiseLite(Seed + 1);
-            hillNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            hillNoise.SetFrequency(0.01f);
-
-            // 3. Domain Warp (Make terrain look natural)
-            warpNoise = new FastNoiseLite(Seed + 2);
-            warpNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
-            warpNoise.SetDomainWarpAmp(30);
-        }
-
-        public BlockType GetBlock(Vector3 pos)
-        {
-            // Calculate which chunk this block belongs to
             int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
             Vector2i chunkCoord = new Vector2i(cx, cz);
 
-            if (chunks.ContainsKey(chunkCoord))
+            if (Chunks.ContainsKey(chunkCoord) && Chunks[chunkCoord].IsLoaded)
             {
-                // Local coordinates
                 int lx = (int)pos.X - (cx * Chunk.SIZE);
                 int lz = (int)pos.Z - (cz * Chunk.SIZE);
                 int ly = (int)pos.Y;
 
-                // Bounds check
-                if (lx < 0 || lx >= Chunk.SIZE || lz < 0 || lz >= Chunk.SIZE || ly < 0 || ly >= Chunk.HEIGHT)
-                    return BlockType.AIR;
-
-                return chunks[chunkCoord].GetBlockType(lx, ly, lz);
+                return Chunks[chunkCoord].GetBlockType(lx, ly, lz);
             }
-            return BlockType.AIR; // Default to air if unloaded
+            return BlockType.AIR;
+        }
+
+        public bool GenerateStep()
+        {
+            if (genX >= WORLD_SIZE) return true;
+
+            Vector2i coord = new Vector2i(genX, genZ);
+            Chunk c = new Chunk(coord);
+            c.GenerateBlocks();
+            Chunks.Add(coord, c);
+
+            genZ++;
+            if (genZ >= WORLD_SIZE)
+            {
+                genZ = 0;
+                genX++;
+            }
+            return false;
+        }
+
+        public void BuildAllMeshes()
+        {
+            foreach (var c in Chunks.Values)
+            {
+                c.BuildMesh();
+                c.UploadBuffers(); // ИСПРАВЛЕНО ЗДЕСЬ
+            }
+        }
+
+        public void Render(ShaderProgram shader, Camera cam)
+        {
+            foreach (var c in Chunks.Values)
+            {
+                c.Render(shader);
+            }
         }
     }
 }

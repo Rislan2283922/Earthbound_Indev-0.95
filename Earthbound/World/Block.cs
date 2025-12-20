@@ -1,11 +1,5 @@
-﻿using MinecraftClone.World;
-using OpenTK.Mathematics;
-using System;
+﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
-using System.Linq;
-using System.Security.Cryptography.X509Certificates;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
@@ -14,83 +8,42 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Vector3 position;
         public BlockType type;
 
-        public Dictionary<Faces, FaceData> faces;
-
-        public Dictionary<Faces, List<Vector2>> blockUV = new Dictionary<Faces, List<Vector2>>()
+        // Конструктор, как ты просил, но без тяжелого словаря, чтобы не крашнулось
+        public Block(Vector3 position, BlockType blockType = BlockType.AIR)
         {
-            {Faces.FRONT, new List<Vector2>() },
-            {Faces.BACK, new List<Vector2>() },
-            {Faces.LEFT, new List<Vector2>() },
-            {Faces.RIGHT, new List<Vector2>() },
-            {Faces.TOP, new List<Vector2>() },
-            {Faces.BOTTOM, new List<Vector2>() },
-        };
-
-        public Dictionary<Faces, List<Vector2>> GetUVsFromCoordinates(Dictionary<Faces, Vector2> coords)
-        {
-            Dictionary <Faces, List<Vector2>> faceData = new Dictionary<Faces, List<Vector2>>();
-
-            foreach (var faceCoord in coords)
-            {
-                faceData[faceCoord.Key] = new List<Vector2>()
-                {
-                    new Vector2((faceCoord.Value.X+1f)/16f, (faceCoord.Value.Y+1f)/16f),
-                    new Vector2(faceCoord.Value.X/16f, (faceCoord.Value.Y+1f)/16f),
-                    new Vector2(faceCoord.Value.X/16f, faceCoord.Value.Y/16f),
-                    new Vector2((faceCoord.Value.X+1f)/16f, faceCoord.Value.Y/16f),
-                };
-            }
-
-            return faceData;
-        }
-
-        public Block(Vector3 position, BlockType blockType = BlockType.AIR) { 
-            type = blockType;
+            this.type = blockType;
             this.position = position;
-
-            if (blockType != BlockType.AIR) 
-            {
-                blockUV = GetUVsFromCoordinates(TextureData.blockTypeUVCoord[blockType]);
-            }
-
-            faces = new Dictionary<Faces, FaceData>
-            {
-                {Faces.FRONT, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.FRONT]),
-                    uv = blockUV[Faces.FRONT]
-                } },
-                {Faces.BACK, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.BACK]),
-                    uv = blockUV[Faces.BACK]
-                } },
-                {Faces.LEFT, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.LEFT]),
-                    uv = blockUV[Faces.LEFT]
-                } },
-                {Faces.RIGHT, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.RIGHT]),
-                    uv = blockUV[Faces.RIGHT]
-                } },
-                {Faces.TOP, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.TOP]),
-                    uv = blockUV[Faces.TOP]
-                } },
-                {Faces.BOTTOM, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.BOTTOM]),
-                    uv = blockUV[Faces.BOTTOM]
-                } },
-
-            };
         }
-        public List<Vector3> AddTransformedVertices(List<Vector3> vertices) {
+
+        // ТВОЙ МЕТОД: Трансформация вершин
+        public List<Vector3> AddTransformedVertices(List<Vector3> vertices)
+        {
             List<Vector3> transformedVertices = new List<Vector3>();
-            foreach (var vert in vertices) {
+            foreach (var vert in vertices)
+            {
                 transformedVertices.Add(vert + position);
             }
             return transformedVertices;
         }
-        public FaceData GetFace(Faces face) {
-            return faces[face];
+
+        // ТВОЙ МЕТОД: Получение данных грани
+        // Я использую здесь твою логику, но беру данные из TextureData, чтобы было быстрее
+        public FaceData GetFace(Faces face)
+        {
+            if (type == BlockType.AIR) return new FaceData();
+
+            // 1. Берем сырые вершины и трансформируем твоим методом
+            List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
+            List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
+
+            // 2. Берем UV координаты (теперь они правильно загружены в TextureData)
+            List<Vector2> finalUVs = TextureData.blockTypeUVCoord[type][face];
+
+            return new FaceData
+            {
+                vertices = finalVerts,
+                uv = finalUVs
+            };
         }
     }
 }
