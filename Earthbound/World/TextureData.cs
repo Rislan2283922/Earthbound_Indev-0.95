@@ -5,60 +5,60 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     public static class TextureData
     {
-        // Храним координаты для каждого типа блока и грани
         public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
 
-        // Хелпер для расчета UV координат из атласа (как у тебя в оригинале почти)
+        // Helpers based on 16x16 grid.
+        // x,y are grid coordinates (0-15). 
+        // With stbi_flip(1): (0,0) is Bottom-Left, (0,15) is Top-Left.
         public static List<Vector2> GetUVs(int x, int y)
         {
+            float step = 1f / 16f;
             return new List<Vector2>()
             {
-                new Vector2((x + 1f) / 16f, (y + 1f) / 16f), // Top Right
-                new Vector2(x / 16f, (y + 1f) / 16f),        // Top Left
-                new Vector2(x / 16f, y / 16f),               // Bottom Left
-                new Vector2((x + 1f) / 16f, y / 16f),        // Bottom Right
+                new Vector2(x * step, y * step),               // Bottom Left
+                new Vector2((x + 1) * step, y * step),         // Bottom Right
+                new Vector2((x + 1) * step, (y + 1) * step),   // Top Right
+                new Vector2(x * step, (y + 1) * step),         // Top Left
             };
         }
 
         static TextureData()
         {
-            // DIRT (Грязь: 2, 15)
-            var dirt = GetUVs(2, 15);
-            blockTypeUVCoord[BlockType.DIRT] = new Dictionary<Faces, List<Vector2>>()
-            {
-                { Faces.FRONT, dirt }, { Faces.BACK, dirt },
-                { Faces.LEFT, dirt }, { Faces.RIGHT, dirt },
-                { Faces.TOP, dirt }, { Faces.BOTTOM, dirt }
-            };
+            // Assuming Standard Atlas Layout (from image):
+            // Row 15 (Top): GrassTop(0), Stone(1), Dirt(2), GrassSide(3), Planks(4)...
 
-            // STONE (Камень: 1, 15)
-            var stone = GetUVs(1, 15);
-            blockTypeUVCoord[BlockType.STONE] = new Dictionary<Faces, List<Vector2>>()
-            {
-                { Faces.FRONT, stone }, { Faces.BACK, stone },
-                { Faces.LEFT, stone }, { Faces.RIGHT, stone },
-                { Faces.TOP, stone }, { Faces.BOTTOM, stone }
-            };
-
-            // GRASS (Трава: Верх 0,15, Бок 3,15, Низ 2,15)
             var grassTop = GetUVs(0, 15);
+            var stone = GetUVs(1, 15);
+            var dirt = GetUVs(2, 15);
             var grassSide = GetUVs(3, 15);
-            var grassBot = GetUVs(2, 15);
+            var water = GetUVs(13, 3); // Example
 
+            // DIRT
+            blockTypeUVCoord[BlockType.DIRT] = FullBlock(dirt);
+
+            // STONE
+            blockTypeUVCoord[BlockType.STONE] = FullBlock(stone);
+
+            // GRASS
             blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>()
             {
                 { Faces.FRONT, grassSide }, { Faces.BACK, grassSide },
                 { Faces.LEFT, grassSide }, { Faces.RIGHT, grassSide },
-                { Faces.TOP, grassTop }, { Faces.BOTTOM, grassBot }
+                { Faces.TOP, grassTop },    { Faces.BOTTOM, dirt }
             };
 
-            // WATER (Вода: 13, 3)
-            var water = GetUVs(13, 12);
-            blockTypeUVCoord[BlockType.WATER] = new Dictionary<Faces, List<Vector2>>()
+            // Default others
+            blockTypeUVCoord[BlockType.WATER] = FullBlock(water);
+            blockTypeUVCoord[BlockType.AIR] = FullBlock(dirt); // Fallback
+        }
+
+        private static Dictionary<Faces, List<Vector2>> FullBlock(List<Vector2> uvs)
+        {
+            return new Dictionary<Faces, List<Vector2>>()
             {
-                { Faces.FRONT, water }, { Faces.BACK, water },
-                { Faces.LEFT, water }, { Faces.RIGHT, water },
-                { Faces.TOP, water }, { Faces.BOTTOM, water }
+                { Faces.FRONT, uvs }, { Faces.BACK, uvs },
+                { Faces.LEFT, uvs }, { Faces.RIGHT, uvs },
+                { Faces.TOP, uvs }, { Faces.BOTTOM, uvs }
             };
         }
     }

@@ -137,132 +137,128 @@ Earthbound.csproj
 
 
 Game.cs
-﻿
-using OpenTK.Windowing.Desktop;
-using OpenTK.Mathematics;
-using OpenTK.Graphics;
-using OpenTK.Windowing.Common;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using OpenTK.Windowing.Common;
-using OpenTK.Graphics.OpenGL4;
-using OpenTK.Windowing.GraphicsLibraryFramework;
-using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+using Minecraft_Clone_Tutorial_Series_videoproj.UI; // <-- Не забудь
 using Minecraft_Clone_Tutorial_Series_videoproj.World;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using OpenTK.Windowing.Common;
+using OpenTK.Windowing.Desktop;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj
 {
-    // Game class that inherets from the Game Window Class
     internal class Game : GameWindow
     {
-        // set of vertices to draw the triangle with (x,y,z) for each vertex
-
-        Chunk chunk;
-        ShaderProgram program;
-
-        // camera
+        // Engine
+        ShaderProgram shader;
         Camera camera;
+        WorldClass world;
+        UIRenderer uiRenderer;
 
-        // transformation variables
-        float yRot = 0f;
+        // Logic
+        bool isGenerating = true;
+        float loadProgress = 0f;
 
-        // width and height of screen
-        int width, height;
-        // Constructor that sets the width, height, and calls the base constructor (GameWindow's Constructor) with default args
-        public Game(int width, int height) : base(GameWindowSettings.Default, NativeWindowSettings.Default)
+        public Game(int width, int height)
+            : base(GameWindowSettings.Default, new NativeWindowSettings()
+            {
+                Size = new Vector2i(width, height),
+                Title = "Earthbound" // <-- Имя окна
+            })
         {
-            this.width = width;
-            this.height = height;
-
-            // center window
             CenterWindow(new Vector2i(width, height));
         }
-        // called whenever window is resized
-        protected override void OnResize(ResizeEventArgs e)
-        {
-            base.OnResize(e);
-            GL.Viewport(0,0, e.Width, e.Height);
-            this.width = e.Width;
-            this.height = e.Height;
-        }
 
-        // called once when game is started
         protected override void OnLoad()
         {
             base.OnLoad();
 
-            chunk = new Chunk(new Vector3(0, 0, 0));
-            program = new ShaderProgram("Default.vert", "Default.frag");
-
+            // Render Settings
             GL.Enable(EnableCap.DepthTest);
-
-            GL.FrontFace(FrontFaceDirection.Cw);
             GL.Enable(EnableCap.CullFace);
             GL.CullFace(CullFaceMode.Back);
+            GL.ClearColor(0.5f, 0.7f, 1f, 1f);
 
-            camera = new Camera(width, height, Vector3.Zero);
-            CursorState = CursorState.Grabbed;
+            // Init Systems
+            shader = new ShaderProgram("Default.vert", "Default.frag");
+            world = new WorldClass();
+            uiRenderer = new UIRenderer();
+
+            // Центрируем камеру в середине мира (6*16 = 96, середина ~48)
+            camera = new Camera(Size.X, Size.Y, new Vector3(48, 80, 48));
         }
-        // called once when game is closed
-        protected override void OnUnload()
-        {
-            base.OnUnload();
 
-            chunk.Delete();
-            // Delete, VAO, VBO, Shader Program
-
-        }
-        // called every frame. All rendering happens here
-        protected override void OnRenderFrame(FrameEventArgs args)
-        {
-            // Set the color to fill the screen with
-            GL.ClearColor(0.3f, 0.3f, 1f, 1f);
-            // Fill the screen with the color
-            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-
-
-
-            // transformation matrices
-            Matrix4 model = Matrix4.Identity;
-            Matrix4 view = camera.GetViewMatrix();
-            Matrix4 projection = camera.GetProjectionMatrix();
-
-            
-            int modelLocation = GL.GetUniformLocation(program.ID, "model");
-            int viewLocation = GL.GetUniformLocation(program.ID, "view");
-            int projectionLocation = GL.GetUniformLocation(program.ID, "projection");
-
-            GL.UniformMatrix4(modelLocation, true, ref model);
-            GL.UniformMatrix4(viewLocation, true, ref view);
-            GL.UniformMatrix4(projectionLocation, true, ref projection);
-
-            chunk.Render(program);
-
-
-            // swap the buffers
-            Context.SwapBuffers();
-
-            base.OnRenderFrame(args);
-        }
-        // called every frame. All updating happens here
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
-            MouseState mouse = MouseState;
-            KeyboardState input = KeyboardState;
-
             base.OnUpdateFrame(args);
-            camera.Update(input, mouse, args);
+
+            if (isGenerating)
+            {
+                // Шаг генерации
+                bool done = world.GenerateStep();
+
+                // Считаем прогресс (0.0 - 1.0)
+                // Первая половина (0-50%) - создание блоков
+                // Вторая половина (50-100%) - построение мешей (сделаем сразу)
+                loadProgress = (float)world.ChunksGenerated / world.TotalChunks;
+
+                // Обновляем заголовок с процентами (раз нет рендера текста)
+                Title = $"Earthbound - Generating World... {(int)(loadProgress * 100)}%";
+
+                if (done)
+                {
+                    Title = "Earthbound - Building Meshes...";
+                    world.BuildAllMeshes();
+
+                    isGenerating = false;
+                    CursorState = CursorState.Grabbed;
+                    Title = "Earthbound";
+                }
+            }
+            else
+            {
+                camera.Update(KeyboardState, MouseState, args);
+            }
         }
 
-        // Function to load a text file and return its contents as a string
+        protected override void OnRenderFrame(FrameEventArgs args)
+        {
+            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
+            if (isGenerating)
+            {
+                // Рисуем загрузочный экран
+                uiRenderer.RenderLoadingScreen(loadProgress);
+            }
+            else
+            {
+                // Рисуем мир
+                Matrix4 model = Matrix4.Identity;
+                Matrix4 view = camera.GetViewMatrix();
+                Matrix4 proj = camera.GetProjectionMatrix();
 
+                shader.Bind();
+                int mLoc = GL.GetUniformLocation(shader.ID, "model");
+                int vLoc = GL.GetUniformLocation(shader.ID, "view");
+                int pLoc = GL.GetUniformLocation(shader.ID, "projection");
+
+                GL.UniformMatrix4(mLoc, true, ref model);
+                GL.UniformMatrix4(vLoc, true, ref view);
+                GL.UniformMatrix4(pLoc, true, ref proj);
+
+                world.Render(shader, camera);
+            }
+
+            Context.SwapBuffers();
+        }
+
+        protected override void OnResize(ResizeEventArgs e)
+        {
+            base.OnResize(e);
+            GL.Viewport(0, 0, e.Width, e.Height);
+        }
     }
 }
-
 
 Program.cs
 ﻿namespace Minecraft_Clone_Tutorial_Series_videoproj
@@ -482,72 +478,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
 }
 
 
-obj\Debug\net8.0\.NETCoreApp,Version=v8.0.AssemblyAttributes.cs
-// <autogenerated />
-using System;
-using System.Reflection;
-[assembly: global::System.Runtime.Versioning.TargetFrameworkAttribute(".NETCoreApp,Version=v8.0", FrameworkDisplayName = ".NET 8.0")]
-
-
-obj\Debug\net8.0\Earthbound.AssemblyInfo.cs
-//------------------------------------------------------------------------------
-// <auto-generated>
-//     This code was generated by a tool.
-//     Runtime Version:4.0.30319.42000
-//
-//     Changes to this file may cause incorrect behavior and will be lost if
-//     the code is regenerated.
-// </auto-generated>
-//------------------------------------------------------------------------------
-
-using System;
-using System.Reflection;
-
-[assembly: System.Reflection.AssemblyCompanyAttribute("Earthbound")]
-[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
-[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4376e47d05eae543d6e96caf1d333f715d5e6e66")]
-[assembly: System.Reflection.AssemblyProductAttribute("Earthbound")]
-[assembly: System.Reflection.AssemblyTitleAttribute("Earthbound")]
-[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
-
-// Generated by the MSBuild WriteCodeFragment class.
-
-
-
-obj\Debug\net8.0\Earthbound.AssemblyInfoInputs.cache
-52d9cac9d94c4e967a0f73c33674f23dcec50240846cf29704b46c00c358a650
-
-
-obj\Debug\net8.0\Earthbound.GeneratedMSBuildEditorConfig.editorconfig
-is_global = true
-build_property.TargetFramework = net8.0
-build_property.TargetPlatformMinVersion = 
-build_property.UsingMicrosoftNETSdkWeb = 
-build_property.ProjectTypeGuids = 
-build_property.InvariantGlobalization = 
-build_property.PlatformNeutralAssembly = 
-build_property.EnforceExtendedAnalyzerRules = 
-build_property._SupportedPlatformList = Linux,macOS,Windows
-build_property.RootNamespace = Earthbound
-build_property.ProjectDir = C:\Users\Rb\source\repos\Earthbound\Earthbound\
-build_property.EnableComHosting = 
-build_property.EnableGeneratedComInterfaceComImportInterop = 
-build_property.EffectiveAnalysisLevelStyle = 8.0
-build_property.EnableCodeStyleSeverity = 
-
-
-obj\Debug\net8.0\Earthbound.GlobalUsings.g.cs
-// <auto-generated/>
-global using global::System;
-global using global::System.Collections.Generic;
-global using global::System.IO;
-global using global::System.Linq;
-global using global::System.Net.Http;
-global using global::System.Threading;
-global using global::System.Threading.Tasks;
-
-
 Shaders\Default.frag
 #version 330 core
 
@@ -580,15 +510,288 @@ void main()
 	texCoord = aTexCoord;
 }
 
-World\Block.cs
-﻿using MinecraftClone.World;
+Shaders\UI.frag
+#version 330 core
+out vec4 FragColor;
+
+in vec2 TexCoord;
+
+uniform sampler2D uiTexture;
+uniform vec3 colorTint; //    (,  )
+
+void main()
+{
+    vec4 texColor = texture(uiTexture, TexCoord);
+    
+    //     (   ),  
+    if(texColor.a < 0.1) discard;
+    
+    FragColor = texColor * vec4(colorTint, 1.0);
+}
+
+Shaders\UI.vert
+#version 330 core
+layout (location = 0) in vec3 aPosition;
+layout (location = 1) in vec2 aTexCoord;
+
+out vec2 TexCoord;
+
+uniform mat4 model;
+uniform vec2 tiling; //    
+
+void main()
+{
+    gl_Position = vec4(aPosition, 1.0) * model;
+    //  tiling > 1,   
+    TexCoord = aTexCoord * tiling; 
+}
+
+UI\TextRenderer.cs
+﻿using System.Drawing; // Requires System.Drawing.Common package
+using System.Drawing.Imaging;
+using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Security.Cryptography.X509Certificates;
-using System.Text;
-using System.Threading.Tasks;
+using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+
+namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
+{
+    internal class TextRenderer
+    {
+        private int textureId;
+        private VAO vao;
+        private ShaderProgram shader;
+        private int width, height;
+
+        public TextRenderer(int width, int height)
+        {
+            this.width = width;
+            this.height = height;
+
+            textureId = GL.GenTexture();
+
+            float scaleX = 0.5f;
+            float scaleY = 0.1f;
+
+            List<Vector3> verts = new List<Vector3>()
+            {
+                new Vector3(-scaleX,  scaleY, 0),
+                new Vector3( scaleX,  scaleY, 0),
+                new Vector3( scaleX, -scaleY, 0),
+                new Vector3(-scaleX, -scaleY, 0)
+            };
+
+            List<Vector2> uvs = new List<Vector2>()
+            {
+                new Vector2(0, 0),
+                new Vector2(1, 0),
+                new Vector2(1, 1),
+                new Vector2(0, 1)
+            };
+
+            List<uint> inds = new List<uint>() { 0, 1, 2, 2, 3, 0 };
+
+            vao = new VAO();
+            vao.Bind();
+
+            VBO vboPos = new VBO(verts);
+            vao.LinkToVAO(0, 3, vboPos);
+
+            VBO vboUv = new VBO(uvs);
+            vao.LinkToVAO(1, 2, vboUv);
+
+            IBO ibo = new IBO(inds);
+
+            shader = new ShaderProgram("UI.vert", "UI.frag");
+        }
+
+        public void UpdateText(string text)
+        {
+            using (Bitmap bmp = new Bitmap(512, 128))
+            using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
+            {
+                gfx.Clear(Color.Transparent);
+
+                using (Font font = new Font(FontFamily.GenericSansSerif, 40, FontStyle.Bold))
+                {
+                    gfx.DrawString(text, font, Brushes.Black, 2, 2);
+                    gfx.DrawString(text, font, Brushes.White, 0, 0);
+                }
+
+                BitmapData data = bmp.LockBits(
+                    new Rectangle(0, 0, bmp.Width, bmp.Height),
+                    ImageLockMode.ReadOnly,
+                    System.Drawing.Imaging.PixelFormat.Format32bppArgb
+                );
+
+                GL.BindTexture(TextureTarget.Texture2D, textureId);
+                GL.TexImage2D(
+                    TextureTarget.Texture2D,
+                    0,
+                    PixelInternalFormat.Rgba,
+                    bmp.Width,
+                    bmp.Height,
+                    0,
+                    OpenTK.Graphics.OpenGL4.PixelFormat.Bgra,
+                    PixelType.UnsignedByte,
+                    data.Scan0
+                );
+
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+
+                bmp.UnlockBits(data);
+            }
+        }
+
+        public void Render()
+        {
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            GL.Disable(EnableCap.DepthTest);
+
+            shader.Bind();
+            vao.Bind();
+
+            GL.ActiveTexture(TextureUnit.Texture0);
+            GL.BindTexture(TextureTarget.Texture2D, textureId);
+
+            Matrix4 model = Matrix4.Identity;
+
+            GL.UniformMatrix4(
+                GL.GetUniformLocation(shader.ID, "model"),
+                true,
+                ref model
+            );
+
+            GL.Uniform2(
+                GL.GetUniformLocation(shader.ID, "tiling"),
+                new Vector2(1, 1)
+            );
+
+            GL.Uniform3(
+                GL.GetUniformLocation(shader.ID, "colorTint"),
+                new Vector3(1, 1, 1)
+            );
+
+            GL.DrawElements(
+                PrimitiveType.Triangles,
+                6,
+                DrawElementsType.UnsignedInt,
+                0
+            );
+
+            GL.Enable(EnableCap.DepthTest);
+        }
+    }
+}
+
+
+UI\UIRenderer.cs
+﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System.Collections.Generic;
+
+namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
+{
+    internal class UIRenderer
+    {
+        private VAO vao;
+        private ShaderProgram uiShader;
+        private Texture uiAtlas;
+
+        public UIRenderer()
+        {
+            // Квадрат на весь экран (от -1 до 1)
+            List<Vector3> vertices = new List<Vector3>()
+            {
+                new Vector3(-1f, 1f, 0f), // TL
+                new Vector3(1f, 1f, 0f),  // TR
+                new Vector3(1f, -1f, 0f), // BR
+                new Vector3(-1f, -1f, 0f) // BL
+            };
+
+            List<Vector2> uvs = new List<Vector2>()
+            {
+                new Vector2(0, 1),
+                new Vector2(1, 1),
+                new Vector2(1, 0),
+                new Vector2(0, 0)
+            };
+
+            List<uint> indices = new List<uint> { 0, 1, 2, 2, 3, 0 };
+
+            uiShader = new ShaderProgram("UI.vert", "UI.frag");
+            uiAtlas = new Texture("atlas.png"); // Используем тот же атлас
+
+            vao = new VAO();
+            vao.Bind();
+
+            VBO vboPos = new VBO(vertices);
+            vao.LinkToVAO(0, 3, vboPos);
+
+            VBO vboUV = new VBO(uvs);
+            vao.LinkToVAO(1, 2, vboUV);
+
+            IBO ibo = new IBO(indices);
+            vao.Unbind();
+        }
+
+        public void RenderLoadingScreen(float progress)
+        {
+            GL.Disable(EnableCap.DepthTest); // UI рисуем поверх всего
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            uiShader.Bind();
+            vao.Bind();
+            uiAtlas.Bind();
+
+            // 1. ФОН (Тайлинг блоков грязи)
+            // Достаем uniform локации
+            int locModel = GL.GetUniformLocation(uiShader.ID, "model");
+            int locTiling = GL.GetUniformLocation(uiShader.ID, "tiling");
+            int locColor = GL.GetUniformLocation(uiShader.ID, "colorTint");
+
+            Matrix4 bgModel = Matrix4.Identity;
+
+            // Чтобы фон был из мелких блоков, ставим тайлинг, например, 16x10
+            GL.Uniform2(locTiling, new Vector2(16f, 9f));
+            GL.Uniform3(locColor, new Vector3(0.4f, 0.4f, 0.4f)); // Чуть затемним фон
+            GL.UniformMatrix4(locModel, true, ref bgModel);
+
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+
+            // 2. ПОДЛОЖКА ПОЛОСКИ (Черная)
+            Matrix4 barBgModel = Matrix4.CreateScale(0.6f, 0.05f, 1f) * Matrix4.CreateTranslation(0f, -0.2f, 0f);
+
+            GL.Uniform2(locTiling, new Vector2(1f, 1f)); // Без тайлинга
+            GL.Uniform3(locColor, new Vector3(0f, 0f, 0f)); // Черный цвет
+            GL.UniformMatrix4(locModel, true, ref barBgModel);
+
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+
+            // 3. САМА ПОЛОСКА (Зеленая)
+            // Скейлим по X в зависимости от прогресса
+            float width = 0.59f * progress; // Чуть меньше подложки
+            Matrix4 barFgModel = Matrix4.CreateScale(width, 0.04f, 1f) * Matrix4.CreateTranslation(-0.59f + width, -0.2f, 0f);
+
+            GL.Uniform3(locColor, new Vector3(0f, 1f, 0f)); // Зеленый
+            GL.UniformMatrix4(locModel, true, ref barFgModel);
+
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+
+            GL.Enable(EnableCap.DepthTest);
+        }
+    }
+}
+
+World\Block.cs
+﻿using OpenTK.Mathematics;
+using System.Collections.Generic;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
@@ -597,104 +800,63 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Vector3 position;
         public BlockType type;
 
-        public Dictionary<Faces, FaceData> faces;
-
-        public Dictionary<Faces, List<Vector2>> blockUV = new Dictionary<Faces, List<Vector2>>()
+        // Конструктор, как ты просил, но без тяжелого словаря, чтобы не крашнулось
+        public Block(Vector3 position, BlockType blockType = BlockType.AIR)
         {
-            {Faces.FRONT, new List<Vector2>() },
-            {Faces.BACK, new List<Vector2>() },
-            {Faces.LEFT, new List<Vector2>() },
-            {Faces.RIGHT, new List<Vector2>() },
-            {Faces.TOP, new List<Vector2>() },
-            {Faces.BOTTOM, new List<Vector2>() },
-        };
-
-        public Dictionary<Faces, List<Vector2>> GetUVsFromCoordinates(Dictionary<Faces, Vector2> coords)
-        {
-            Dictionary <Faces, List<Vector2>> faceData = new Dictionary<Faces, List<Vector2>>();
-
-            foreach (var faceCoord in coords)
-            {
-                faceData[faceCoord.Key] = new List<Vector2>()
-                {
-                    new Vector2((faceCoord.Value.X+1f)/16f, (faceCoord.Value.Y+1f)/16f),
-                    new Vector2(faceCoord.Value.X/16f, (faceCoord.Value.Y+1f)/16f),
-                    new Vector2(faceCoord.Value.X/16f, faceCoord.Value.Y/16f),
-                    new Vector2((faceCoord.Value.X+1f)/16f, faceCoord.Value.Y/16f),
-                };
-            }
-
-            return faceData;
-        }
-
-        public Block(Vector3 position, BlockType blockType = BlockType.AIR) { 
-            type = blockType;
+            this.type = blockType;
             this.position = position;
-
-            if (blockType != BlockType.AIR) 
-            {
-                blockUV = GetUVsFromCoordinates(TextureData.blockTypeUVCoord[blockType]);
-            }
-
-            faces = new Dictionary<Faces, FaceData>
-            {
-                {Faces.FRONT, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.FRONT]),
-                    uv = blockUV[Faces.FRONT]
-                } },
-                {Faces.BACK, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.BACK]),
-                    uv = blockUV[Faces.BACK]
-                } },
-                {Faces.LEFT, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.LEFT]),
-                    uv = blockUV[Faces.LEFT]
-                } },
-                {Faces.RIGHT, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.RIGHT]),
-                    uv = blockUV[Faces.RIGHT]
-                } },
-                {Faces.TOP, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.TOP]),
-                    uv = blockUV[Faces.TOP]
-                } },
-                {Faces.BOTTOM, new FaceData {
-                    vertices = AddTransformedVertices(FaceDataRaw.rawVertexData[Faces.BOTTOM]),
-                    uv = blockUV[Faces.BOTTOM]
-                } },
-
-            };
         }
-        public List<Vector3> AddTransformedVertices(List<Vector3> vertices) {
+
+        // ТВОЙ МЕТОД: Трансформация вершин
+        public List<Vector3> AddTransformedVertices(List<Vector3> vertices)
+        {
             List<Vector3> transformedVertices = new List<Vector3>();
-            foreach (var vert in vertices) {
+            foreach (var vert in vertices)
+            {
                 transformedVertices.Add(vert + position);
             }
             return transformedVertices;
         }
-        public FaceData GetFace(Faces face) {
-            return faces[face];
+
+        // ТВОЙ МЕТОД: Получение данных грани
+        // Я использую здесь твою логику, но беру данные из TextureData, чтобы было быстрее
+        public FaceData GetFace(Faces face)
+        {
+            if (type == BlockType.AIR) return new FaceData();
+
+            // 1. Берем сырые вершины и трансформируем твоим методом
+            List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
+            List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
+
+            // 2. Берем UV координаты (теперь они правильно загружены в TextureData)
+            List<Vector2> finalUVs = TextureData.blockTypeUVCoord[type][face];
+
+            return new FaceData
+            {
+                vertices = finalVerts,
+                uv = finalUVs
+            };
         }
     }
 }
 
-
 World\BlockData.cs
 ﻿using OpenTK.Mathematics;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
+    // ВЕРНУЛ ENUMS, ЧТОБЫ НЕ БЫЛО ОШИБОК
     public enum BlockType
     {
         DIRT,
         GRASS,
+        STONE, // Добавил камень
+        WATER, // Добавил воду на будущее
+        SAND,
         AIR
     }
+
     public enum Faces
     {
         FRONT,
@@ -717,342 +879,374 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             {Faces.FRONT, new List<Vector3>()
             {
-                new Vector3(-0.5f, 0.5f, 0.5f), // topleft vert
-                new Vector3(0.5f, 0.5f, 0.5f), // topright vert
-                new Vector3(0.5f, -0.5f, 0.5f), // bottomright vert
-                new Vector3(-0.5f, -0.5f, 0.5f), // bottomleft vert
-            } },
+                new Vector3(-0.5f, 0.5f, 0.5f),
+                new Vector3(0.5f, 0.5f, 0.5f),
+                new Vector3(0.5f, -0.5f, 0.5f),
+                new Vector3(-0.5f, -0.5f, 0.5f),
+            }},
             {Faces.BACK, new List<Vector3>()
             {
-                new Vector3(0.5f, 0.5f, -0.5f), // topleft vert
-                new Vector3(-0.5f, 0.5f, -0.5f), // topright vert
-                new Vector3(-0.5f, -0.5f, -0.5f), // bottomright vert
-                new Vector3(0.5f, -0.5f, -0.5f), // bottomleft vert
-            } },
+                new Vector3(0.5f, 0.5f, -0.5f),
+                new Vector3(-0.5f, 0.5f, -0.5f),
+                new Vector3(-0.5f, -0.5f, -0.5f),
+                new Vector3(0.5f, -0.5f, -0.5f),
+            }},
             {Faces.LEFT, new List<Vector3>()
             {
-                new Vector3(-0.5f, 0.5f, -0.5f), // topleft vert
-                new Vector3(-0.5f, 0.5f, 0.5f), // topright vert
-                new Vector3(-0.5f, -0.5f, 0.5f), // bottomright vert
-                new Vector3(-0.5f, -0.5f, -0.5f), // bottomleft vert
-            } },
+                new Vector3(-0.5f, 0.5f, -0.5f),
+                new Vector3(-0.5f, 0.5f, 0.5f),
+                new Vector3(-0.5f, -0.5f, 0.5f),
+                new Vector3(-0.5f, -0.5f, -0.5f),
+            }},
             {Faces.RIGHT, new List<Vector3>()
             {
-                new Vector3(0.5f, 0.5f, 0.5f), // topleft vert
-                new Vector3(0.5f, 0.5f, -0.5f), // topright vert
-                new Vector3(0.5f, -0.5f, -0.5f), // bottomright vert
-                new Vector3(0.5f, -0.5f, 0.5f), // bottomleft vert
-            } },
+                new Vector3(0.5f, 0.5f, 0.5f),
+                new Vector3(0.5f, 0.5f, -0.5f),
+                new Vector3(0.5f, -0.5f, -0.5f),
+                new Vector3(0.5f, -0.5f, 0.5f),
+            }},
             {Faces.TOP, new List<Vector3>()
             {
-                new Vector3(-0.5f, 0.5f, -0.5f), // topleft vert
-                new Vector3(0.5f, 0.5f, -0.5f), // topright vert
-                new Vector3(0.5f, 0.5f, 0.5f), // bottomright vert
-                new Vector3(-0.5f, 0.5f, 0.5f), // bottomleft vert
-            } },
+                new Vector3(-0.5f, 0.5f, -0.5f),
+                new Vector3(0.5f, 0.5f, -0.5f),
+                new Vector3(0.5f, 0.5f, 0.5f),
+                new Vector3(-0.5f, 0.5f, 0.5f),
+            }},
             {Faces.BOTTOM, new List<Vector3>()
             {
-                new Vector3(-0.5f, -0.5f, 0.5f), // topleft vert
-                new Vector3(0.5f, -0.5f, 0.5f), // topright vert
-                new Vector3(0.5f, -0.5f, -0.5f), // bottomright vert
-                new Vector3(-0.5f, -0.5f, -0.5f), // bottomleft vert
-            } },
+                new Vector3(-0.5f, -0.5f, 0.5f),
+                new Vector3(0.5f, -0.5f, 0.5f),
+                new Vector3(0.5f, -0.5f, -0.5f),
+                new Vector3(-0.5f, -0.5f, -0.5f),
+            }},
         };
     }
-
 }
-
 
 World\Chunk.cs
 ﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
 using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
-using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     internal class Chunk
     {
-        public List<Vector3> chunkVerts;
-        public List<Vector2> chunkUVs;
-        public List<uint> chunkIndices;
+        public const int SIZE = 16;
+        public const int HEIGHT = 128;
+        public Vector2i Coord;
+        public Vector3 Position;
+        public bool IsLoaded = false;
 
-        const sbyte SIZE = 16;
-        const short HEIGHT = 384;
-        public Vector3 position;
+        private List<Vector3> chunkVerts = new List<Vector3>();
+        private List<Vector2> chunkUVs = new List<Vector2>();
+        private List<uint> chunkIndices = new List<uint>();
+        private uint indexCount = 0;
 
-        public uint indexCount;
+        private VAO vao;
+        private VBO vboPos, vboUV;
+        private IBO ibo;
+        private static Texture texture; // Статик, чтобы память не текла
+        private Block[,,] chunkBlocks;
 
-        VAO chunkVAO;
-        VBO chunkVertexVBO;
-        VBO chunkUVVBO;
-        IBO chunkIBO;
-
-        Texture texture;
-        Block[,,] chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
-        public Chunk(Vector3 postition)
+        public Chunk(Vector2i coord)
         {
-            this.position = postition;
-
-            chunkVerts = new List<Vector3>();
-            chunkUVs = new List<Vector2>();
-            chunkIndices = new List<uint>();
-
-            float[,] heightmap = GenChunk();
-            GenBlocks(heightmap);
-            GenFaces(heightmap);
-            BuildChunk();
+            this.Coord = coord;
+            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
+            chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        public float[,] GenChunk() {
-            float[,] heightmap = new float[SIZE, SIZE];
-
-            SimplexNoise.Noise.Seed = 123456;
-            for (int x = 0; x < SIZE; x++) 
-            { 
-                for (int z = 0; z < SIZE; z++)
-                {
-                    heightmap[x, z] = SimplexNoise.Noise.CalcPixel2D(x, z, 0.01f);
-                }
-            }
-
-            return heightmap;
-        }
-        public void GenBlocks(float[,] heightmap) { 
+        public void GenerateBlocks()
+        {
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
                 {
-                    int columnHeight = (int)(heightmap[x, z] / 10);
-                    for (int y = 0; y < HEIGHT; y++) 
+                    // Шум берем из WorldClass (FastNoiseLite)
+                    float gx = Position.X + x;
+                    float gz = Position.Z + z;
+
+                    float wx = gx, wz = gz;
+                    WorldClass.WarpNoise.DomainWarp(ref wx, ref wz);
+
+                    float h = WorldClass.BaseNoise.GetNoise(wx, wz) * 20 + WorldClass.HillNoise.GetNoise(gx, gz) * 40 + 50;
+                    int yMax = (int)h;
+                    if (yMax >= HEIGHT) yMax = HEIGHT - 1;
+
+                    for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
-                        if (y < columnHeight - 1)
-                        {
-                            type = BlockType.DIRT;
-                        }
-                        if (y == columnHeight - 1) 
-                        { 
-                            type = BlockType.GRASS;
-                        }
+                        if (y == yMax) type = BlockType.GRASS;
+                        else if (y > yMax - 4 && y < yMax) type = BlockType.DIRT;
+                        else if (y <= yMax - 4) type = BlockType.STONE;
 
+                        // Создаем блок твоим конструктором
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
-
                     }
                 }
             }
+            IsLoaded = true;
         }
-        public void GenFaces(float[,] heightmap)
+
+        public void BuildMesh()
         {
-            for ( int x = 0; x < SIZE; x++)
+            chunkVerts.Clear(); chunkUVs.Clear(); chunkIndices.Clear(); indexCount = 0;
+
+            for (int x = 0; x < SIZE; x++)
             {
-                for ( int z = 0; z < SIZE; z++)
+                for (int y = 0; y < HEIGHT; y++)
                 {
-                    for ( int y = 0; y < HEIGHT; y++)
+                    for (int z = 0; z < SIZE; z++)
                     {
-                        int numFaces = 0;
+                        if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
 
-                        if (chunkBlocks[x, y, z].type != BlockType.AIR)
-                        {
-                            // Left Faces
-                            if (x > 0)
-                            {
-                                if (chunkBlocks[x - 1, y, z].type == BlockType.AIR)
-                                {
-                                    IntegrateFace(chunkBlocks[x, y, z], Faces.LEFT);
-                                    numFaces++;
-                                }
-                            }
-                            else
-                            {
-                                IntegrateFace(chunkBlocks[x, y, z], Faces.LEFT);
-                                numFaces++;
-                            }
+                        Vector3 wPos = Position + new Vector3(x, y, z);
 
-                            // Right Faces
-                            if (x < SIZE - 1)
-                            {
-                                if (chunkBlocks[x + 1, y, z].type == BlockType.AIR)
-                                {
-                                    IntegrateFace(chunkBlocks[x, y, z], Faces.RIGHT);
-                                    numFaces++;
-                                }
-                            }
-                            else
-                            {
-                                IntegrateFace(chunkBlocks[x, y, z], Faces.RIGHT);
-                                numFaces++;
-                            }
-
-                            // Top Faces
-                            if (y < HEIGHT - 1)
-                            {
-                                if (chunkBlocks[x, y + 1, z].type == BlockType.AIR)
-                                {
-                                    IntegrateFace(chunkBlocks[x, y, z], Faces.TOP);
-                                    numFaces++;
-                                }
-                            }
-                            else
-                            {
-                                IntegrateFace(chunkBlocks[x, y, z], Faces.TOP);
-                                numFaces++;
-                            }
-
-                            // Bottom Faces
-                            if (y > 0)
-                            {
-                                if (chunkBlocks[x, y - 1, z].type == BlockType.AIR)
-                                {
-                                    IntegrateFace(chunkBlocks[x, y, z], Faces.BOTTOM);
-                                    numFaces++;
-                                }
-                            }
-                            else
-                            {
-                                IntegrateFace(chunkBlocks[x, y, z], Faces.BOTTOM);
-                                numFaces++;
-                            }
-
-                            // Front Faces
-                            if (z < SIZE - 1)
-                            {
-                                if (chunkBlocks[x, y, z + 1].type == BlockType.AIR)
-                                {
-                                    IntegrateFace(chunkBlocks[x, y, z], Faces.FRONT);
-                                    numFaces++;
-                                }
-                            }
-                            else
-                            {
-                                IntegrateFace(chunkBlocks[x, y, z], Faces.FRONT);
-                                numFaces++;
-                            }
-
-                            // Back Faces
-                            if (z > 0)
-                            {
-                                if (chunkBlocks[x, y, z - 1].type == BlockType.AIR)
-                                {
-                                    IntegrateFace(chunkBlocks[x, y, z], Faces.BACK);
-                                    numFaces++;
-                                }
-                            }
-                            else
-                            {
-                                IntegrateFace(chunkBlocks[x, y, z], Faces.BACK);
-                                numFaces++;
-                            }
-
-                            AddIndices(numFaces);
-                        }
+                        CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1);
+                        CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1);
+                        CheckFace(x, y, z, wPos, Faces.LEFT, -1, 0, 0);
+                        CheckFace(x, y, z, wPos, Faces.RIGHT, 1, 0, 0);
+                        CheckFace(x, y, z, wPos, Faces.TOP, 0, 1, 0);
+                        CheckFace(x, y, z, wPos, Faces.BOTTOM, 0, -1, 0);
                     }
                 }
             }
         }
 
-        public void IntegrateFace(Block block, Faces face)
+        private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz)
         {
-            var faceData = block.GetFace(face);
-            chunkVerts.AddRange(faceData.vertices);
-            chunkUVs.AddRange(faceData.uv);
-        }
+            int nx = x + ox;
+            int ny = y + oy;
+            int nz = z + oz;
+            bool draw = true;
 
-        public void AddIndices(int amtFaces)
-        {
-            for(int i = 0; i < amtFaces; i++)
+            // Логика проверки соседа (чтобы не было полых гор)
+            if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
             {
-                chunkIndices.Add(0 + indexCount);
-                chunkIndices.Add(1 + indexCount);
-                chunkIndices.Add(2 + indexCount);
-                chunkIndices.Add(2 + indexCount);
-                chunkIndices.Add(3 + indexCount);
-                chunkIndices.Add(0 + indexCount);
+                if (chunkBlocks[nx, ny, nz].type != BlockType.AIR) draw = false;
+            }
+            else
+            {
+                BlockType neighbor = WorldClass.GetGlobalBlock(wPos + new Vector3(ox, oy, oz));
+                if (neighbor != BlockType.AIR) draw = false;
+            }
 
+            if (draw)
+            {
+                // ИСПОЛЬЗУЕМ ТВОЙ МЕТОД GETFACE
+                FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
+
+                // Добавляем позицию чанка, так как блок хранит локальную позицию внутри чанка (0..15)
+                foreach (var v in faceData.vertices)
+                    chunkVerts.Add(v + Position);
+
+                chunkUVs.AddRange(faceData.uv);
+
+                chunkIndices.Add(0 + indexCount); chunkIndices.Add(1 + indexCount); chunkIndices.Add(2 + indexCount);
+                chunkIndices.Add(2 + indexCount); chunkIndices.Add(3 + indexCount); chunkIndices.Add(0 + indexCount);
                 indexCount += 4;
             }
         }
-        public void BuildChunk() {
-            chunkVAO = new VAO();
-            chunkVAO.Bind();
 
-            chunkVertexVBO = new VBO(chunkVerts);
-            chunkVertexVBO.Bind();
-            chunkVAO.LinkToVAO(0, 3, chunkVertexVBO);
-
-            chunkUVVBO = new VBO(chunkUVs);
-            chunkUVVBO.Bind();
-            chunkVAO.LinkToVAO(1, 2, chunkUVVBO);
-
-            chunkIBO = new IBO(chunkIndices);
-
-            texture = new Texture("atlas.PNG");
-        } // take data and process it for rendering
-        public void Render(ShaderProgram program) // drawing the chunk
+        public void UploadBuffers()
         {
+            if (chunkVerts.Count == 0) return;
+            if (vao == null) vao = new VAO();
+
+            vao.Bind();
+            if (vboPos != null) vboPos.Delete();
+            vboPos = new VBO(chunkVerts); vao.LinkToVAO(0, 3, vboPos);
+
+            if (vboUV != null) vboUV.Delete();
+            vboUV = new VBO(chunkUVs); vao.LinkToVAO(1, 2, vboUV);
+
+            if (ibo != null) ibo.Delete();
+            ibo = new IBO(chunkIndices);
+
+            if (texture == null) texture = new Texture("atlas.png");
+            vao.Unbind();
+        }
+
+        public BlockType GetBlockType(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
+            return chunkBlocks[x, y, z].type;
+        }
+
+        public void Render(ShaderProgram program)
+        {
+            if (chunkIndices.Count == 0 || vao == null) return;
             program.Bind();
-            chunkVAO.Bind();
-            chunkIBO.Bind();
+            vao.Bind();
+            ibo.Bind();
             texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, chunkIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
+    }
+}
 
-        public void Delete()
+World\TextureData.cs
+﻿using OpenTK.Mathematics;
+using System.Collections.Generic;
+
+namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+{
+    public static class TextureData
+    {
+        // Храним координаты для каждого типа блока и грани
+        public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
+
+        // Хелпер для расчета UV координат из атласа (как у тебя в оригинале почти)
+        public static List<Vector2> GetUVs(int x, int y)
         {
-            chunkVAO.Delete();
-            chunkVertexVBO.Delete();
-            chunkUVVBO.Delete();
-            chunkIBO.Delete();
-            texture.Delete();
+            return new List<Vector2>()
+            {
+                new Vector2((x + 1f) / 16f, (y + 1f) / 16f), // Top Right
+                new Vector2(x / 16f, (y + 1f) / 16f),        // Top Left
+                new Vector2(x / 16f, y / 16f),               // Bottom Left
+                new Vector2((x + 1f) / 16f, y / 16f),        // Bottom Right
+            };
+        }
+
+        static TextureData()
+        {
+            // DIRT (Грязь: 2, 15)
+            var dirt = GetUVs(2, 15);
+            blockTypeUVCoord[BlockType.DIRT] = new Dictionary<Faces, List<Vector2>>()
+            {
+                { Faces.FRONT, dirt }, { Faces.BACK, dirt },
+                { Faces.LEFT, dirt }, { Faces.RIGHT, dirt },
+                { Faces.TOP, dirt }, { Faces.BOTTOM, dirt }
+            };
+
+            // STONE (Камень: 1, 15)
+            var stone = GetUVs(1, 15);
+            blockTypeUVCoord[BlockType.STONE] = new Dictionary<Faces, List<Vector2>>()
+            {
+                { Faces.FRONT, stone }, { Faces.BACK, stone },
+                { Faces.LEFT, stone }, { Faces.RIGHT, stone },
+                { Faces.TOP, stone }, { Faces.BOTTOM, stone }
+            };
+
+            // GRASS (Трава: Верх 0,15, Бок 3,15, Низ 2,15)
+            var grassTop = GetUVs(0, 15);
+            var grassSide = GetUVs(3, 15);
+            var grassBot = GetUVs(2, 15);
+
+            blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>()
+            {
+                { Faces.FRONT, grassSide }, { Faces.BACK, grassSide },
+                { Faces.LEFT, grassSide }, { Faces.RIGHT, grassSide },
+                { Faces.TOP, grassTop }, { Faces.BOTTOM, grassBot }
+            };
+
+            // WATER (Вода: 13, 3)
+            var water = GetUVs(13, 12);
+            blockTypeUVCoord[BlockType.WATER] = new Dictionary<Faces, List<Vector2>>()
+            {
+                { Faces.FRONT, water }, { Faces.BACK, water },
+                { Faces.LEFT, water }, { Faces.RIGHT, water },
+                { Faces.TOP, water }, { Faces.BOTTOM, water }
+            };
         }
     }
 }
 
-
-World\TextureData.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.World;
+World\WorldClass.cs
+﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 
-namespace MinecraftClone.World
+namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
-    internal static class TextureData
+    internal class WorldClass
     {
-        public static Dictionary<BlockType, Dictionary<Faces, Vector2>> blockTypeUVCoord = new Dictionary<BlockType, Dictionary<Faces, Vector2>>()
+        public static Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
+
+        public static FastNoiseLite BaseNoise;
+        public static FastNoiseLite HillNoise;
+        public static FastNoiseLite WarpNoise;
+
+        public const int WORLD_SIZE = 6;
+
+        private int genX = 0;
+        private int genZ = 0;
+        public int TotalChunks => WORLD_SIZE * WORLD_SIZE;
+        public int ChunksGenerated => genX * WORLD_SIZE + genZ;
+
+        static WorldClass()
         {
-            {BlockType.DIRT, new Dictionary<Faces, Vector2>()
-                {
-                    {Faces.FRONT, new Vector2(2f, 15f) },
-                    {Faces.LEFT, new Vector2(2f, 15f) },
-                    {Faces.RIGHT, new Vector2(2f, 15f) },
-                    {Faces.BACK, new Vector2(2f, 15f) },
-                    {Faces.TOP, new Vector2(2f, 15f) },
-                    {Faces.BOTTOM, new Vector2(2f, 15f) },
-                }
-            },
-            {BlockType.GRASS, new Dictionary<Faces, Vector2>()
-                {
-                    {Faces.FRONT, new Vector2(3f, 15f) },
-                    {Faces.LEFT, new Vector2(3f, 15f) },
-                    {Faces.RIGHT, new Vector2(3f, 15f) },
-                    {Faces.BACK, new Vector2(3f, 15f) },
-                    {Faces.TOP, new Vector2(7f, 13f) },
-                    {Faces.BOTTOM, new Vector2(3f, 15f) },
-                }
+            int seed = 1337;
+
+            BaseNoise = new FastNoiseLite(seed);
+            BaseNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            BaseNoise.SetFrequency(0.005f);
+
+            HillNoise = new FastNoiseLite(seed + 1);
+            HillNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            HillNoise.SetFrequency(0.015f);
+
+            WarpNoise = new FastNoiseLite(seed + 2);
+            WarpNoise.SetDomainWarpType(FastNoiseLite.DomainWarpType.OpenSimplex2);
+            WarpNoise.SetDomainWarpAmp(40);
+        }
+
+        public static BlockType GetGlobalBlock(Vector3 pos)
+        {
+            int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
+            int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
+            Vector2i chunkCoord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(chunkCoord) && Chunks[chunkCoord].IsLoaded)
+            {
+                int lx = (int)pos.X - (cx * Chunk.SIZE);
+                int lz = (int)pos.Z - (cz * Chunk.SIZE);
+                int ly = (int)pos.Y;
+
+                return Chunks[chunkCoord].GetBlockType(lx, ly, lz);
             }
-        };
+            return BlockType.AIR;
+        }
+
+        public bool GenerateStep()
+        {
+            if (genX >= WORLD_SIZE) return true;
+
+            Vector2i coord = new Vector2i(genX, genZ);
+            Chunk c = new Chunk(coord);
+            c.GenerateBlocks();
+            Chunks.Add(coord, c);
+
+            genZ++;
+            if (genZ >= WORLD_SIZE)
+            {
+                genZ = 0;
+                genX++;
+            }
+            return false;
+        }
+
+        public void BuildAllMeshes()
+        {
+            foreach (var c in Chunks.Values)
+            {
+                c.BuildMesh();
+                c.UploadBuffers(); // ИСПРАВЛЕНО ЗДЕСЬ
+            }
+        }
+
+        public void Render(ShaderProgram shader, Camera cam)
+        {
+            foreach (var c in Chunks.Values)
+            {
+                c.Render(shader);
+            }
+        }
     }
 }
 
-
 World\Noise\FastNoiseLite.cs
-//                FastNoiselite      
+ 
 

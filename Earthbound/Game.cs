@@ -1,5 +1,5 @@
 ﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
-using Minecraft_Clone_Tutorial_Series_videoproj.UI; // <-- Не забудь
+using Minecraft_Clone_Tutorial_Series_videoproj.UI;
 using Minecraft_Clone_Tutorial_Series_videoproj.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -8,23 +8,32 @@ using OpenTK.Windowing.Desktop;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj
 {
+    // Game States
+    enum GameState { Preparing, Generating, BuildingMeshes, Playing }
+
     internal class Game : GameWindow
     {
-        // Engine
         ShaderProgram shader;
         Camera camera;
         WorldClass world;
         UIRenderer uiRenderer;
+        TextRenderer textRenderer;
 
-        // Logic
-        bool isGenerating = true;
+        GameState currentState = GameState.Preparing;
         float loadProgress = 0f;
+        int chunksToGenTotal = 0;
+
+        // FPS Counter
+        double frameTimeAccumulator = 0;
+        int frameCount = 0;
+        string fpsText = "FPS: 0";
 
         public Game(int width, int height)
             : base(GameWindowSettings.Default, new NativeWindowSettings()
             {
                 Size = new Vector2i(width, height),
-                Title = "Earthbound" // <-- Имя окна
+                Title = "Earthbound",
+                NumberOfSamples = 0 // Disable MSAA for pixel art look
             })
         {
             CenterWindow(new Vector2i(width, height));
@@ -34,51 +43,72 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             base.OnLoad();
 
-            // Render Settings
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
             GL.CullFace(CullFaceMode.Back);
             GL.ClearColor(0.5f, 0.7f, 1f, 1f);
 
-            // Init Systems
             shader = new ShaderProgram("Default.vert", "Default.frag");
-            world = new WorldClass();
             uiRenderer = new UIRenderer();
+            textRenderer = new TextRenderer(Size.X, Size.Y);
 
-            // Центрируем камеру в середине мира (6*16 = 96, середина ~48)
-            camera = new Camera(Size.X, Size.Y, new Vector3(48, 80, 48));
+            // Initialize World (Empty)
+            world = new WorldClass();
+            chunksToGenTotal = world.TotalChunks;
+
+            // Spawn player high up in the middle
+            float mid = (world.TotalChunksRoot * Chunk.SIZE) / 2f;
+            camera = new Camera(Size.X, Size.Y, new Vector3(mid, 100, mid));
+
+            CursorState = CursorState.Grabbed;
         }
 
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
             base.OnUpdateFrame(args);
 
-            if (isGenerating)
+            // FPS Calculation
+            frameTimeAccumulator += args.Time;
+            frameCount++;
+            if (frameTimeAccumulator >= 1.0)
             {
-                // Шаг генерации
-                bool done = world.GenerateStep();
-
-                // Считаем прогресс (0.0 - 1.0)
-                // Первая половина (0-50%) - создание блоков
-                // Вторая половина (50-100%) - построение мешей (сделаем сразу)
-                loadProgress = (float)world.ChunksGenerated / world.TotalChunks;
-
-                // Обновляем заголовок с процентами (раз нет рендера текста)
-                Title = $"Earthbound - Generating World... {(int)(loadProgress * 100)}%";
-
-                if (done)
-                {
-                    Title = "Earthbound - Building Meshes...";
-                    world.BuildAllMeshes();
-
-                    isGenerating = false;
-                    CursorState = CursorState.Grabbed;
-                    Title = "Earthbound";
-                }
+                fpsText = $"FPS: {frameCount}";
+                frameCount = 0;
+                frameTimeAccumulator = 0;
             }
-            else
+
+            switch (currentState)
             {
-                camera.Update(KeyboardState, MouseState, args);
+                case GameState.Preparing:
+                    // Delay 1 frame to show loading screen start
+                    currentState = GameState.Generating;
+                    break;
+
+                case GameState.Generating:
+                    bool genDone = world.GenerateStep();
+                    loadProgress = (float)world.ChunksGenerated / chunksToGenTotal * 0.5f; // First 50%
+
+                    if (genDone)
+                    {
+                        currentState = GameState.BuildingMeshes;
+                        world.ResetGenIndex(); // Reset for mesh pass
+                    }
+                    break;
+
+                case GameState.BuildingMeshes:
+                    bool meshDone = world.BuildMeshStep();
+                    loadProgress = 0.5f + ((float)world.ChunksGenerated / chunksToGenTotal * 0.5f); // 50% to 100%
+
+                    if (meshDone)
+                    {
+                        currentState = GameState.Playing;
+                        camera.position.Y = 100; // Reset height to be safe
+                    }
+                    break;
+
+                case GameState.Playing:
+                    camera.Update(KeyboardState, MouseState, args, world); // Pass world for collision
+                    break;
             }
         }
 
@@ -86,28 +116,41 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
-            if (isGenerating)
+            if (currentState != GameState.Playing)
             {
-                // Рисуем загрузочный экран
+                // LOADING SCREEN
+                string status = currentState == GameState.Preparing ? "Preparing..." :
+                                currentState == GameState.Generating ? "Generating Terrain..." : "Building Meshes...";
+
                 uiRenderer.RenderLoadingScreen(loadProgress);
+
+                // Render Text
+                textRenderer.UpdateText($"{status} {(int)(loadProgress * 100)}%");
+                textRenderer.Render(new Vector2(0f, 0f), 1.0f); // Centered text
             }
             else
             {
-                // Рисуем мир
+                // GAME WORLD
                 Matrix4 model = Matrix4.Identity;
                 Matrix4 view = camera.GetViewMatrix();
-                Matrix4 proj = camera.GetProjectionMatrix();
+                Matrix4 projection = camera.GetProjectionMatrix();
 
                 shader.Bind();
-                int mLoc = GL.GetUniformLocation(shader.ID, "model");
-                int vLoc = GL.GetUniformLocation(shader.ID, "view");
-                int pLoc = GL.GetUniformLocation(shader.ID, "projection");
-
-                GL.UniformMatrix4(mLoc, true, ref model);
-                GL.UniformMatrix4(vLoc, true, ref view);
-                GL.UniformMatrix4(pLoc, true, ref proj);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
                 world.Render(shader, camera);
+
+                // HUD (FPS & Coords)
+                string coordText = $"X: {(int)camera.position.X} Y: {(int)camera.position.Y} Z: {(int)camera.position.Z}";
+
+                // Top Right (Simulated by positioning)
+                textRenderer.UpdateText(fpsText);
+                textRenderer.Render(new Vector2(0.7f, 0.8f), 0.5f);
+
+                textRenderer.UpdateText(coordText);
+                textRenderer.Render(new Vector2(0.6f, 0.7f), 0.4f);
             }
 
             Context.SwapBuffers();
@@ -117,6 +160,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             base.OnResize(e);
             GL.Viewport(0, 0, e.Width, e.Height);
+            camera.UpdateSize(e.Width, e.Height);
         }
     }
 }

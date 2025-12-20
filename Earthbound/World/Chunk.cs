@@ -21,7 +21,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         private VAO vao;
         private VBO vboPos, vboUV;
         private IBO ibo;
-        private static Texture texture; // Статик, чтобы память не текла
+        private static Texture texture;
         private Block[,,] chunkBlocks;
 
         public Chunk(Vector2i coord)
@@ -37,25 +37,34 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             {
                 for (int z = 0; z < SIZE; z++)
                 {
-                    // Шум берем из WorldClass (FastNoiseLite)
+                    // Global coordinates
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
+                    // 1. Apply Domain Warp
                     float wx = gx, wz = gz;
                     WorldClass.WarpNoise.DomainWarp(ref wx, ref wz);
 
-                    float h = WorldClass.BaseNoise.GetNoise(wx, wz) * 20 + WorldClass.HillNoise.GetNoise(gx, gz) * 40 + 50;
-                    int yMax = (int)h;
-                    if (yMax >= HEIGHT) yMax = HEIGHT - 1;
+                    // 2. Mix Noises
+                    float baseH = WorldClass.BaseNoise.GetNoise(wx, wz); // -1 to 1
+                    float mountH = WorldClass.MountainNoise.GetNoise(gx, gz); // Jagged
+
+                    // Combine: (Base * 30) + (Mountains * 50) + Offset
+                    float finalH = (baseH * 20) + (mountH * 40) + 50;
+                    int yMax = (int)Math.Clamp(finalH, 5, HEIGHT - 1);
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
-                        if (y == yMax) type = BlockType.GRASS;
-                        else if (y > yMax - 4 && y < yMax) type = BlockType.DIRT;
-                        else if (y <= yMax - 4) type = BlockType.STONE;
+                        if (y <= yMax)
+                        {
+                            if (y == yMax) type = BlockType.GRASS;
+                            else if (y > yMax - 4) type = BlockType.DIRT;
+                            else type = BlockType.STONE;
+                        }
+                        // Simple Bedrock at bottom
+                        if (y == 0) type = BlockType.STONE;
 
-                        // Создаем блок твоим конструктором
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
                     }
                 }
@@ -90,35 +99,34 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz)
         {
-            int nx = x + ox;
-            int ny = y + oy;
-            int nz = z + oz;
             bool draw = true;
+            int nx = x + ox; int ny = y + oy; int nz = z + oz;
 
-            // Логика проверки соседа (чтобы не было полых гор)
+            // Check neighbors
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
             {
                 if (chunkBlocks[nx, ny, nz].type != BlockType.AIR) draw = false;
             }
             else
             {
-                BlockType neighbor = WorldClass.GetGlobalBlock(wPos + new Vector3(ox, oy, oz));
-                if (neighbor != BlockType.AIR) draw = false;
+                // Check Global neighbor if at chunk edge
+                if (WorldClass.GetGlobalBlock(wPos + new Vector3(ox, oy, oz)) != BlockType.AIR) draw = false;
             }
 
             if (draw)
             {
-                // ИСПОЛЬЗУЕМ ТВОЙ МЕТОД GETFACE
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
 
-                // Добавляем позицию чанка, так как блок хранит локальную позицию внутри чанка (0..15)
-                foreach (var v in faceData.vertices)
-                    chunkVerts.Add(v + Position);
-
+                foreach (var v in faceData.vertices) chunkVerts.Add(v + Position);
                 chunkUVs.AddRange(faceData.uv);
 
-                chunkIndices.Add(0 + indexCount); chunkIndices.Add(1 + indexCount); chunkIndices.Add(2 + indexCount);
-                chunkIndices.Add(2 + indexCount); chunkIndices.Add(3 + indexCount); chunkIndices.Add(0 + indexCount);
+                // Add indices (0,1,2, 2,3,0)
+                chunkIndices.Add(indexCount + 0);
+                chunkIndices.Add(indexCount + 1);
+                chunkIndices.Add(indexCount + 2);
+                chunkIndices.Add(indexCount + 2);
+                chunkIndices.Add(indexCount + 3);
+                chunkIndices.Add(indexCount + 0);
                 indexCount += 4;
             }
         }
