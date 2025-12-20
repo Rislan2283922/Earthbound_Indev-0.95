@@ -19,7 +19,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         TextRenderer textRenderer;
 
         bool isGameLoaded = false;
-
         Stopwatch loadTimer = new Stopwatch();
         int seed;
 
@@ -43,6 +42,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             base.OnLoad();
 
+            // Инициализация
             seed = new Random().Next();
             Console.WriteLine($"[INIT] Starting game | Seed: {seed}");
             loadTimer.Start();
@@ -54,6 +54,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
+            // Цвет неба (будет меняться динамически)
             GL.ClearColor(0.5f, 0.7f, 1f, 1f);
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
@@ -82,6 +83,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (!isGameLoaded)
             {
+                // Генерация спавна (радиус 6 чанков)
                 if (world.GenerateSpawnArea(6))
                 {
                     FindSafeSpawn();
@@ -97,13 +99,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             else
             {
                 camera.Update(KeyboardState, MouseState, args, world);
-                world.UpdateChunksAroundPlayer(camera.position, 8);
+                world.UpdateChunksAroundPlayer(camera.position, 8); // Дистанция прорисовки
             }
         }
 
         private void FindSafeSpawn()
         {
             int x = 0, z = 0;
+            // Ищем землю сверху вниз
             for (int y = 200; y > 1; y--)
             {
                 if (world.IsBlockSolid(x, y, z))
@@ -112,7 +115,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     return;
                 }
             }
-
+            // Дефолт, если не нашли землю
             camera.position = new Vector3(0, 80, 0);
         }
 
@@ -122,6 +125,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (!isGameLoaded)
             {
+                // Загрузочный экран
                 float progress = world.GetLoadingProgress();
                 uiRenderer.RenderLoadingScreen(progress);
 
@@ -132,12 +136,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 return;
             }
 
+            // Проверка: под водой или нет
             bool isUnderwater = world.IsWater(
                 camera.position.X,
-                camera.position.Y + 1.6f,
+                camera.position.Y + 1.6f, // Уровень глаз
                 camera.position.Z
             );
 
+            // Меняем цвет фона (синий туман под водой)
             if (isUnderwater)
                 GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
             else
@@ -145,6 +151,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             shader.Bind();
 
+            // Параметры тумана для шейдера
             Vector3 fogColor = isUnderwater
                 ? new Vector3(0.0f, 0.1f, 0.4f)
                 : new Vector3(0.5f, 0.7f, 1.0f);
@@ -162,8 +169,22 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
-            world.Render(shader);
+            // ===== ОБНОВЛЁННЫЙ РЕНДЕР МИРА =====
 
+            // 1. Непрозрачные блоки (Земля, Камень)
+            GL.Disable(EnableCap.Blend); // Для оптимизации и корректного Z-буфера
+            world.RenderSolid(shader);
+
+            // 2. Прозрачные блоки (Вода) - рисуем поверх
+            GL.Enable(EnableCap.Blend);
+            world.RenderTransparent(shader);
+
+            // ===================================
+
+            // ===== РЕНДЕР UI (ПРИЦЕЛ) =====
+            uiRenderer.RenderCrosshair();
+
+            // Текст (FPS и координаты)
             string stats =
                 $"FPS: {fps}\n" +
                 $"XYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z}\n" +

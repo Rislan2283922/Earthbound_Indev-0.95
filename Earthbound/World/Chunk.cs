@@ -14,16 +14,26 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Vector2i Coord;
         public Vector3 Position;
 
-        // --- MESH DATA ---
-        private List<Vector3> chunkVerts = new List<Vector3>();
-        private List<Vector2> chunkUVs = new List<Vector2>();
-        private List<Vector3> chunkColors = new List<Vector3>(); // <--- NEW: Colors
-        private List<uint> chunkIndices = new List<uint>();
-        private uint indexCount = 0;
+        // --- MESH DATA (SOLID) ---
+        private List<Vector3> solidVerts = new List<Vector3>();
+        private List<Vector2> solidUVs = new List<Vector2>();
+        private List<Vector3> solidColors = new List<Vector3>();
+        private List<uint> solidIndices = new List<uint>();
+        private uint solidIndexCount = 0;
 
-        private VAO vao;
-        private VBO vboPos, vboUV, vboColor; // <--- NEW: vboColor
-        private IBO ibo;
+        // --- MESH DATA (WATER) ---
+        private List<Vector3> waterVerts = new List<Vector3>();
+        private List<Vector2> waterUVs = new List<Vector2>();
+        private List<Vector3> waterColors = new List<Vector3>();
+        private List<uint> waterIndices = new List<uint>();
+        private uint waterIndexCount = 0;
+
+        // --- OPENGL OBJECTS ---
+        private VAO vaoSolid, vaoWater;
+        private VBO vboSolidPos, vboSolidUV, vboSolidColor;
+        private VBO vboWaterPos, vboWaterUV, vboWaterColor;
+        private IBO iboSolid, iboWater;
+
         private static Texture texture;
         private Block[,,] chunkBlocks;
 
@@ -34,12 +44,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        // ... GenerateBlocks ОСТАВЛЯЕМ БЕЗ ИЗМЕНЕНИЙ (как в прошлом ответе) ...
-        // (Скопируй GenerateBlocks из предыдущего ответа, если надо, но он не менялся)
         public void GenerateBlocks()
         {
-            // COPY THE GENERATE BLOCKS CODE FROM PREVIOUS ANSWER
-            // Just to save space here. Logic: Sand under water, Grass on top.
+            // (ТВОЙ КОД ГЕНЕРАЦИИ ОСТАЕТСЯ БЕЗ ИЗМЕНЕНИЙ)
+            // Скопируй сюда генерацию из прошлого файла, она отличная.
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -77,12 +85,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void BuildMesh(WorldClass world)
         {
-            // Clear all lists
-            chunkVerts.Clear();
-            chunkUVs.Clear();
-            chunkColors.Clear(); // <--- Clear Colors
-            chunkIndices.Clear();
-            indexCount = 0;
+            // Clear SOLID lists
+            solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
+            solidIndexCount = 0;
+
+            // Clear WATER lists
+            waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear();
+            waterIndexCount = 0;
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -104,101 +113,122 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             BlockType current = chunkBlocks[x, y, z].type;
 
-            // Neighbor Check Logic
+            // Get Neighbor
             BlockType neighbor;
             int nx = x + ox, ny = y + oy, nz = z + oz;
 
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
                 neighbor = chunkBlocks[nx, ny, nz].type;
             else
-                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz)); // Global check
+                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
 
             bool draw = false;
 
-            // Rendering Rules
-            if (neighbor == BlockType.AIR) draw = true;
-            else if (current == BlockType.WATER)
+            // --- LOGIC FIX (Убираем полоски) ---
+            if (current == BlockType.WATER)
             {
-                // Water only draws against non-water (e.g. Air or Glass)
-                if (neighbor != BlockType.WATER) draw = false; // Fix: neighbor IS solid, so don't draw
-                if (neighbor == BlockType.AIR) draw = true; // Redundant but safe
+                // Если сосед вода - НЕ рисуем. Если воздух или что-то другое - рисуем.
+                if (neighbor == BlockType.WATER) draw = false;
+                else if (neighbor == BlockType.AIR) draw = true;
+                // Если сосед твердый блок (земля) - не рисуем грань воды, её не видно
+                else draw = false;
             }
-            else if (current != BlockType.WATER && neighbor == BlockType.WATER) draw = true; // See seabed
+            else // Твердый блок
+            {
+                // Если сосед воздух или ВОДА - рисуем (дно видно сквозь воду)
+                if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
+                else draw = false;
+            }
 
             if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
 
-                // Add Vertices & UVs
-                foreach (var v in faceData.vertices) chunkVerts.Add(v + Position);
-                chunkUVs.AddRange(faceData.uv);
-
-                // --- COLOR LOGIC (THE FIX) ---
-                Vector3 color = Vector3.One; // Default White
-
+                // Color Logic
+                Vector3 color = Vector3.One;
                 if (current == BlockType.GRASS)
                 {
-                    // Tint TOP face of grass Green. 
-                    // Usually side textures also have gray overlay, so let's tint everything EXCEPT Bottom
-                    if (face == Faces.TOP)
-                        color = new Vector3(0.35f, 0.85f, 0.25f); // Nice Green
-                    else if (face == Faces.BOTTOM)
-                        color = new Vector3(1f, 1f, 1f); // Dirt bottom (no tint)
-                    else
-                        color = Vector3.One; // Sides are usually pre-colored in atlas, or tint lightly
+                    if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
+                    else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
                 }
 
-                // Add color for EACH vertex of the face (4 vertices)
-                for (int i = 0; i < 4; i++) chunkColors.Add(color);
-                // -----------------------------
+                // Decide which list to add to
+                if (current == BlockType.WATER)
+                {
+                    foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
+                    waterUVs.AddRange(faceData.uv);
+                    for (int i = 0; i < 4; i++) waterColors.Add(color);
 
-                chunkIndices.Add(indexCount + 0); chunkIndices.Add(indexCount + 1); chunkIndices.Add(indexCount + 2);
-                chunkIndices.Add(indexCount + 2); chunkIndices.Add(indexCount + 3); chunkIndices.Add(indexCount + 0);
-                indexCount += 4;
+                    waterIndices.Add(waterIndexCount + 0); waterIndices.Add(waterIndexCount + 1); waterIndices.Add(waterIndexCount + 2);
+                    waterIndices.Add(waterIndexCount + 2); waterIndices.Add(waterIndexCount + 3); waterIndices.Add(waterIndexCount + 0);
+                    waterIndexCount += 4;
+                }
+                else
+                {
+                    foreach (var v in faceData.vertices) solidVerts.Add(v + Position);
+                    solidUVs.AddRange(faceData.uv);
+                    for (int i = 0; i < 4; i++) solidColors.Add(color);
+
+                    solidIndices.Add(solidIndexCount + 0); solidIndices.Add(solidIndexCount + 1); solidIndices.Add(solidIndexCount + 2);
+                    solidIndices.Add(solidIndexCount + 2); solidIndices.Add(solidIndexCount + 3); solidIndices.Add(solidIndexCount + 0);
+                    solidIndexCount += 4;
+                }
             }
         }
 
         public void UploadBuffers()
         {
-            if (chunkVerts.Count == 0) return;
-            if (vao == null) vao = new VAO();
+            // --- SOLID UPLOAD ---
+            if (solidVerts.Count > 0)
+            {
+                if (vaoSolid == null) vaoSolid = new VAO();
+                vaoSolid.Bind();
+                if (vboSolidPos != null) vboSolidPos.Delete(); vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
+                if (vboSolidUV != null) vboSolidUV.Delete(); vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 2, vboSolidUV);
+                if (vboSolidColor != null) vboSolidColor.Delete(); vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
+                if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
+                vaoSolid.Unbind();
+            }
 
-            vao.Bind();
-
-            // 0: Position
-            if (vboPos != null) vboPos.Delete();
-            vboPos = new VBO(chunkVerts); vao.LinkToVAO(0, 3, vboPos);
-
-            // 1: UV
-            if (vboUV != null) vboUV.Delete();
-            vboUV = new VBO(chunkUVs); vao.LinkToVAO(1, 2, vboUV);
-
-            // 2: Color (NEW)
-            if (vboColor != null) vboColor.Delete();
-            vboColor = new VBO(chunkColors); vao.LinkToVAO(2, 3, vboColor); // Layout 2
-
-            if (ibo != null) ibo.Delete();
-            ibo = new IBO(chunkIndices);
+            // --- WATER UPLOAD ---
+            if (waterVerts.Count > 0)
+            {
+                if (vaoWater == null) vaoWater = new VAO();
+                vaoWater.Bind();
+                if (vboWaterPos != null) vboWaterPos.Delete(); vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
+                if (vboWaterUV != null) vboWaterUV.Delete(); vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 2, vboWaterUV);
+                if (vboWaterColor != null) vboWaterColor.Delete(); vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
+                if (iboWater != null) iboWater.Delete(); iboWater = new IBO(waterIndices);
+                vaoWater.Unbind();
+            }
 
             if (texture == null) texture = new Texture("atlas.png");
-            vao.Unbind();
         }
 
-        // ... (Render and GetBlockType unchanged) ...
+        public void RenderSolid(ShaderProgram program)
+        {
+            if (solidIndices.Count == 0 || vaoSolid == null) return;
+            program.Bind();
+            vaoSolid.Bind();
+            iboSolid.Bind();
+            texture.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, solidIndices.Count, DrawElementsType.UnsignedInt, 0);
+        }
+
+        public void RenderWater(ShaderProgram program)
+        {
+            if (waterIndices.Count == 0 || vaoWater == null) return;
+            program.Bind();
+            vaoWater.Bind();
+            iboWater.Bind();
+            texture.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
+        }
+
         public BlockType GetBlockType(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
             return chunkBlocks[x, y, z].type;
-        }
-
-        public void Render(ShaderProgram program)
-        {
-            if (chunkIndices.Count == 0 || vao == null) return;
-            program.Bind();
-            vao.Bind();
-            ibo.Bind();
-            texture.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, chunkIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
     }
 }
