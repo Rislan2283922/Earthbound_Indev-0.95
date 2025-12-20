@@ -27,7 +27,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
 
             StbImage.stbi_set_flip_vertically_on_load(1);
             ImageResult dirtTexture = ImageResult.FromStream(File.OpenRead("../../../Textures/" + filepath), ColorComponents.RedGreenBlueAlpha);
-            print
+            
             GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, dirtTexture.Width, dirtTexture.Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, dirtTexture.Data);
             // unbind the texture
             Unbind();
