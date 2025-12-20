@@ -100,7 +100,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
 
-            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+            bool isSprinting = input.IsKeyDown(Keys.LeftShift);
             bool inWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
             bool onGround = IsGrounded(world);
 
