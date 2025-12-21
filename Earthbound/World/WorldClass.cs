@@ -11,24 +11,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        // Генераторы шума
-        public static FastNoiseLite TerrainNoise = new FastNoiseLite();
-        public static FastNoiseLite BiomeNoise = new FastNoiseLite();
-        public static FastNoiseLite RiverNoise = new FastNoiseLite();
+        // !!! ВАЖНО: УБРАНО СЛОВО static !!!
+        public FastNoiseLite TerrainNoise;
+        public FastNoiseLite BiomeNoise;
+        public FastNoiseLite RiverNoise;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
 
         public WorldClass(int seed)
         {
+            // Инициализируем генераторы ТУТ, чтобы они были уникальны для каждого мира
+            TerrainNoise = new FastNoiseLite();
+            BiomeNoise = new FastNoiseLite();
+            RiverNoise = new FastNoiseLite();
+
             // 1. Рельеф
-            TerrainNoise.SetSeed(seed);
+            TerrainNoise.SetSeed(seed); // <-- Сюда попадает твой сид
             TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             TerrainNoise.SetFrequency(0.005f);
             TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
             TerrainNoise.SetFractalOctaves(4);
 
-            // 2. Биомы (пока не используется активно, но пусть будет)
+            // 2. Биомы
             BiomeNoise.SetSeed(seed + 100);
             BiomeNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
             BiomeNoise.SetFrequency(0.002f);
@@ -59,7 +64,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     if (!Chunks.ContainsKey(coord))
                     {
                         Chunk c = new Chunk(coord);
-                        c.GenerateBlocks();
+                        // ИСПРАВЛЕНИЕ: Передаем текущий мир (this) в генератор
+                        c.GenerateBlocks(this);
                         Chunks.Add(coord, c);
                         startGenCurrent++;
                     }
@@ -105,14 +111,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     if (!Chunks.ContainsKey(coord))
                     {
                         Chunk c = new Chunk(coord);
-                        c.GenerateBlocks();
+                        // ИСПРАВЛЕНИЕ: Передаем текущий мир (this) в генератор
+                        c.GenerateBlocks(this);
                         Chunks[coord] = c;
 
                         // Добавляем этот чанк в очередь на постройку меша
                         chunksToBuildMesh.Enqueue(c);
 
-                        // ВАЖНО: Добавляем соседей в очередь на перестройку
-                        // Это убирает прозрачные стыки воды
+                        // Добавляем соседей в очередь на перестройку
                         QueueUpdate(new Vector2i(x + 1, z));
                         QueueUpdate(new Vector2i(x - 1, z));
                         QueueUpdate(new Vector2i(x, z + 1));
@@ -161,11 +167,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             return BlockType.AIR;
         }
 
-        // =========================================================
-        // МЕТОДЫ РЕНДЕРА (ВОТ ИХ НЕ ХВАТАЛО)
-        // =========================================================
-
-        // Рисует только твердые блоки
+        // РЕНДЕР
         public void RenderSolid(ShaderProgram shader)
         {
             foreach (var c in Chunks.Values)
@@ -174,7 +176,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // Рисует только воду (вызывается RenderTransparent в Game.cs)
         public void RenderTransparent(ShaderProgram shader)
         {
             foreach (var c in Chunks.Values)

@@ -133,16 +133,43 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             if (world.GenerateSpawnArea(6))
             {
-                int y = 150;
-                while (!world.IsBlockSolid(0, y, 0) && y > 0) y--;
-                camera.position = new Vector3(0.5f, y + 2.5f, 0.5f);
+                // --- НОВЫЙ АЛГОРИТМ СПАВНА ---
+                int spawnX = 0;
+                int spawnZ = 0;
+                int maxY = 0;
+
+                // Сканируем область 10x10 вокруг центра, чтобы найти самую высокую точку
+                // и не упасть в случайную яму или пещеру
+                for (int x = -5; x <= 5; x++)
+                {
+                    for (int z = -5; z <= 5; z++)
+                    {
+                        int y = 120;
+                        // Спускаемся, пока не найдем твердый блок ИЛИ ВОДУ
+                        // !IsWater гарантирует, что мы спавнимся НА поверхности воды, а не на дне
+                        while (y > 0 && !world.IsBlockSolid(x, y, z) && !world.IsWater(x, y, z))
+                        {
+                            y--;
+                        }
+
+                        if (y > maxY)
+                        {
+                            maxY = y;
+                            spawnX = x;
+                            spawnZ = z;
+                        }
+                    }
+                }
+
+                // Ставим игрока на 2 блока выше найденной точки
+                camera.position = new Vector3(spawnX + 0.5f, maxY + 2.0f, spawnZ + 0.5f);
+                // -----------------------------
 
                 world.BuildAllMeshes();
                 isGameLoaded = true;
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
 
-                // Фикс вылета: проверяем индекс перед сохранением
                 if (selectedWorldIndex >= 0 && selectedWorldIndex < savedWorlds.Count)
                 {
                     SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);

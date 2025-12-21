@@ -19,7 +19,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private const float MAX_SPEED_WALK = 4.3f;
         private const float MAX_SPEED_SPRINT = 7.5f;
-        private const float JUMP_FORCE = 9.0f;
+        private const float JUMP_FORCE = 39.0f;
         private const float GRAVITY = 28.0f;
 
         // -- CAMERA FEEL --
@@ -100,7 +100,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
 
-            bool isSprinting = input.IsKeyDown(Keys.LeftShift);
+            bool isSprinting = input.IsKeyDown(Keys.LeftAlt);
             bool inWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
             bool onGround = IsGrounded(world);
 

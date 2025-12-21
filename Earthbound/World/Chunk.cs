@@ -10,8 +10,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         // === СЕРИАЛИЗАЦИЯ (СОХРАНЕНИЕ) ===
         public byte[] Serialize()
         {
-            // Простой формат: [ID блока (1 байт)] * (16*128*16)
-            // В будущем можно добавить RLE сжатие
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
             int i = 0;
             for (int x = 0; x < SIZE; x++)
@@ -20,7 +18,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 {
                     for (int y = 0; y < HEIGHT; y++)
                     {
-                        // Приводим Enum к байту. Убедись, что BlockType < 255
                         data[i] = (byte)chunkBlocks[x, y, z].type;
                         i++;
                     }
@@ -83,19 +80,25 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        public void GenerateBlocks()
+        // Метод принимает world, чтобы взять настройки ИМЕННО ЭТОГО мира
+        public void GenerateBlocks(WorldClass world)
         {
-            // (ТВОЙ КОД ГЕНЕРАЦИИ ОСТАЕТСЯ БЕЗ ИЗМЕНЕНИЙ)
-            // Скопируй сюда генерацию из прошлого файла, она отличная.
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
                 {
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
-                    float terrainHeight = WorldClass.TerrainNoise.GetNoise(gx, gz);
+
+                    // !!! ВАЖНО: world.TerrainNoise (через маленькую букву world)
+                    // Если тут будет WorldClass.TerrainNoise - сиды работать НЕ БУДУТ
+                    float terrainHeight = world.TerrainNoise.GetNoise(gx, gz);
+
                     int h = (int)(50 + terrainHeight * 20);
-                    float river = WorldClass.RiverNoise.GetNoise(gx, gz);
+
+                    // То же самое для рек
+                    float river = world.RiverNoise.GetNoise(gx, gz);
+
                     if (river > 0.6f) h -= 8;
                     for (int y = 0; y < HEIGHT; y++)
                     {
@@ -163,18 +166,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             bool draw = false;
 
-            // --- LOGIC FIX (Убираем полоски) ---
             if (current == BlockType.WATER)
             {
-                // Если сосед вода - НЕ рисуем. Если воздух или что-то другое - рисуем.
                 if (neighbor == BlockType.WATER) draw = false;
                 else if (neighbor == BlockType.AIR) draw = true;
-                // Если сосед твердый блок (земля) - не рисуем грань воды, её не видно
                 else draw = false;
             }
             else // Твердый блок
             {
-                // Если сосед воздух или ВОДА - рисуем (дно видно сквозь воду)
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
                 else draw = false;
             }
@@ -183,7 +182,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
 
-                // Color Logic
                 Vector3 color = Vector3.One;
                 if (current == BlockType.GRASS)
                 {
@@ -191,7 +189,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
                 }
 
-                // Decide which list to add to
                 if (current == BlockType.WATER)
                 {
                     foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
@@ -217,7 +214,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void UploadBuffers()
         {
-            // --- SOLID UPLOAD ---
             if (solidVerts.Count > 0)
             {
                 if (vaoSolid == null) vaoSolid = new VAO();
@@ -229,7 +225,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 vaoSolid.Unbind();
             }
 
-            // --- WATER UPLOAD ---
             if (waterVerts.Count > 0)
             {
                 if (vaoWater == null) vaoWater = new VAO();
