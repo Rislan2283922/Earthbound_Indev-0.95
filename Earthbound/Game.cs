@@ -322,87 +322,78 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private void HandleInventoryInput()
         {
             float scale = 3.0f;
-            float panelW = 200 * scale;
+            float panelW = 176 * scale;
+            float panelH = 166 * scale;
             float panelX = (Size.X - panelW) / 2;
-            float panelH = 220 * scale;
             float panelY = (Size.Y - panelH) / 2;
-
-            float gridW = 176 * scale * 0.8f;
-            float gridX = panelX + (panelW - gridW) / 2;
-            float gridY = panelY + (20 * scale);
-            float cellSize = 18 * scale * 0.8f;
+            float cellSize = 18 * scale;
+            float gridStartX = panelX + (7 * scale);
+            float gridStartY = panelY + (17 * scale);
+            float hbY = panelY + (142 * scale);
 
             int hoveredSlot = -1;
             Vector2 m = MouseState.Position;
 
-            // 1. Проверяем основной инвентарь
+            // Проверка Хотбара (внизу панели)
+            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+            {
+                float ix = gridStartX + (i * cellSize);
+                float iy = hbY;
+                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize) hoveredSlot = i;
+            }
+
+            // Проверка Инвентаря (3 ряда по 9)
             for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
             {
                 int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                int row = gridIndex / 8;
-                int col = gridIndex % 8;
-                float ix = gridX + 18 + (col * cellSize);
-                float iy = gridY + 38 + (row * cellSize);
-
-                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize)
-                    hoveredSlot = i;
+                int row = gridIndex / 9;
+                int col = gridIndex % 9;
+                float ix = gridStartX + (col * cellSize);
+                float iy = gridStartY + (row * cellSize);
+                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize) hoveredSlot = i;
             }
 
-            // 2. Проверяем хотбар
-            float hbY = gridY + (166 * scale * 0.8f) + (10 * scale);
-            float hbStartX = gridX + (gridW / 2) - ((InventorySystem.HOTBAR_SIZE * cellSize) / 2);
+            // --- ЛОГИКА DRAG & DROP ---
 
-            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
-            {
-                float ix = hbStartX + (i * cellSize);
-                float iy = hbY;
-                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize)
-                    hoveredSlot = i;
-            }
-
-            // Обработка клика
-            if (MouseState.IsButtonPressed(MouseButton.Left))
+            // Если нажали ЛКМ и ничего не тащим -> Берем предмет
+            if (MouseState.IsButtonDown(MouseButton.Left) && inventory.DragStack == null)
             {
                 if (hoveredSlot != -1)
                 {
                     ItemStack clicked = inventory.GetStack(hoveredSlot);
-
-                    // Если ничего не тащим, пытаемся взять
-                    if (inventory.DragStack == null)
+                    if (clicked != null)
                     {
-                        if (clicked != null)
-                        {
-                            inventory.DragStack = clicked;
-                            inventory.SetStack(hoveredSlot, null);
-                        }
+                        inventory.DragStack = clicked;
+                        inventory.SetStack(hoveredSlot, null);
                     }
-                    // Если тащим, пытаемся положить
+                }
+            }
+
+            // Если отпустили ЛКМ и тащим предмет -> Кладем предмет
+            if (!MouseState.IsButtonDown(MouseButton.Left) && inventory.DragStack != null)
+            {
+                if (hoveredSlot != -1)
+                {
+                    ItemStack target = inventory.GetStack(hoveredSlot);
+
+                    if (target == null)
+                    {
+                        inventory.SetStack(hoveredSlot, inventory.DragStack);
+                        inventory.DragStack = null;
+                    }
+                    else if (target.Type == inventory.DragStack.Type)
+                    {
+                        int space = ItemStack.MAX_STACK - target.Count;
+                        int toAdd = Math.Min(space, inventory.DragStack.Count);
+                        target.Count += toAdd;
+                        inventory.DragStack.Count -= toAdd;
+                        if (inventory.DragStack.Count <= 0) inventory.DragStack = null;
+                    }
                     else
                     {
-                        if (clicked == null)
-                        {
-                            inventory.SetStack(hoveredSlot, inventory.DragStack);
-                            inventory.DragStack = null;
-                        }
-                        else
-                        {
-                            // Если одинаковые - складываем
-                            if (clicked.Type == inventory.DragStack.Type)
-                            {
-                                int space = ItemStack.MAX_STACK - clicked.Count;
-                                int toAdd = Math.Min(space, inventory.DragStack.Count);
-                                clicked.Count += toAdd;
-                                inventory.DragStack.Count -= toAdd;
-                                if (inventory.DragStack.Count <= 0) inventory.DragStack = null;
-                            }
-                            else
-                            {
-                                // Если разные - меняем местами
-                                ItemStack temp = clicked;
-                                inventory.SetStack(hoveredSlot, inventory.DragStack);
-                                inventory.DragStack = temp;
-                            }
-                        }
+                        ItemStack temp = target;
+                        inventory.SetStack(hoveredSlot, inventory.DragStack);
+                        inventory.DragStack = temp;
                     }
                 }
             }
@@ -420,20 +411,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
                 else
                 {
-                    int spawnX = 0;
-                    int spawnZ = 0;
-                    int spawnY = 100;
-
-                    for (int y = 128; y > 0; y--)
+                    int sX = 0;
+                    int sZ = 0;
+                    // Ищем землю сверху вниз
+                    for (int y = 120; y > 0; y--)
                     {
-                        if (world.IsBlockSolid(spawnX, y, spawnZ))
+                        BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
+
+                        // Если нашли твердый блок (не воздух, не воду, не листву и не бревно)
+                        // Спавнимся только на земле/камне/песке
+                        if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                         {
-                            spawnY = y + 2;
-                            break;
+                            // Проверяем, что над головой чисто
+                            BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
+                            BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
+
+                            if (up1 != BlockType.LOG && up2 != BlockType.LOG) // Чтобы головой в дерево не попасть
+                            {
+                                camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
+                                break;
+                            }
                         }
                     }
 
-                    camera.position = new Vector3(spawnX + 0.5f, spawnY, spawnZ + 0.5f);
                     PlayerData newData = new PlayerData();
                     newData.SetFromGame(camera, inventory);
                     SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
@@ -571,12 +571,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void RenderSelectionOutline(Vector3i pos)
         {
-            // Рисуем линии чуть больше блока (1.002f), чтобы не мерцали
-            float size = 1.002f;
+            float size = 1.005f; // Чуть больше 1
             float offset = (size - 1.0f) / 2.0f;
-            float x = pos.X - offset;
-            float y = pos.Y - offset;
-            float z = pos.Z - offset;
+
+            // ИСПРАВЛЕНИЕ: Блоки рендерятся от центра, поэтому их границы от (pos-0.5) до (pos+0.5).
+            // Чтобы обводка совпала, нужно сдвинуть начало на -0.5
+            float x = pos.X - 0.5f - offset;
+            float y = pos.Y - 0.5f - offset;
+            float z = pos.Z - 0.5f - offset;
             float w = size;
 
             List<Vector3> verts = new List<Vector3>() {
@@ -597,21 +599,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 new Vector3(x, y, z+w), new Vector3(x, y+w, z+w)
             };
 
+            // ... (остальной код рендера линий тот же) ...
             shader.Bind();
-            // Используем черный оверлей для отрисовки линий
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 1));
-
             outlineVAO.Bind();
             GL.BindBuffer(BufferTarget.ArrayBuffer, outlineVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
-
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
             GL.LineWidth(2.0f);
             GL.DrawArrays(PrimitiveType.Lines, 0, verts.Count);
             GL.LineWidth(1.0f);
-
             outlineVAO.Unbind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
         }
@@ -741,7 +739,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             var meta = savedWorlds[index];
             currentWorldFolder = meta.FolderName;
             currentSeed = meta.Seed;
+
+            // СБРОС СОСТОЯНИЯ
             world = new WorldClass(currentWorldFolder, currentSeed);
+            inventory = new InventorySystem(); // Очистить инвентарь от старого мира
+
+            camera.position = new Vector3(0, 100, 0); // Сбросить позицию
+            camera.velocity = Vector3.Zero;
+            camera.smoothRotation = new Vector3(0, -90, 0);
+            camera.rawRotation = new Vector3(0, -90, 0);
+
             isGameLoaded = false;
             CurrentState = GameState.Loading;
         }

@@ -74,11 +74,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             return false; // Еще грузим
         }
 
+        // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
             if (Chunks.ContainsKey(coord)) return;
 
-            // 1. Пытаемся загрузить регион, если еще не пробовали
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
             Vector2i regionCoord = new Vector2i(rx, rz);
@@ -89,14 +89,26 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 loadedRegions.Add(regionCoord);
             }
 
-            // 2. Если чанк загрузился из файла — отлично. Если нет — генерируем.
+            bool generated = false;
             if (!Chunks.ContainsKey(coord))
             {
                 Chunk c = new Chunk(coord);
                 c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
+                generated = true;
+            }
+
+            // === ФИКС ВОДЫ: Если чанк только что появился (загрузился или сгенерировался) ===
+            // Мы должны обновить его соседей, чтобы они увидели воду/землю на границе
+            if (generated || Chunks.ContainsKey(coord))
+            {
+                QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
+                QueueUpdate(new Vector2i(coord.X - 1, coord.Y));
+                QueueUpdate(new Vector2i(coord.X, coord.Y + 1));
+                QueueUpdate(new Vector2i(coord.X, coord.Y - 1));
             }
         }
+
 
         public void BuildAllMeshes()
         {

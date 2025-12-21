@@ -244,18 +244,20 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
-
                 Vector3 color = Vector3.One;
+
                 if (current == BlockType.GRASS)
                 {
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
                     else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
                 }
-                // === ОКРАШИВАНИЕ ЛИСТВЫ ===
+                // === ТЕМНАЯ ЛИСТВА ===
                 else if (current == BlockType.LEAVES)
                 {
-                    color = new Vector3(0.3f, 0.75f, 0.2f); // Зеленый оттенок
+                    // Делаем её темно-зеленой, чтобы не выглядела как неон
+                    color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
+
 
                 if (current == BlockType.WATER)
                 {

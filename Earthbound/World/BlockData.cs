@@ -3,8 +3,10 @@ using System.Collections.Generic;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
-    // Добавили LOG и LEAVES
-    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, LOG, LEAVES, AIR }
+    // ИСПРАВЛЕНИЕ: Вернули AIR на место (5-й индекс), новые блоки добавили В КОНЕЦ.
+    // DIRT=0, GRASS=1, STONE=2, WATER=3, SAND=4, AIR=5, LOG=6, LEAVES=7
+    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, AIR, LOG, LEAVES }
+
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 
     public struct FaceData { public List<Vector3> vertices; public List<Vector2> uv; }
@@ -32,16 +34,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 case BlockType.DIRT: return 0.5f;
                 case BlockType.SAND: return 0.5f;
                 case BlockType.STONE: return 1.5f;
-                case BlockType.LOG: return 2.0f;     // Дерево тверже
-                case BlockType.LEAVES: return 0.2f;  // Листва мягкая
-                default: return 0.1f;
+                case BlockType.LOG: return 2.0f;
+                case BlockType.LEAVES: return 0.2f;
+                default: return 0.0f; // AIR ломается мгновенно (но мы его не бьем)
             }
-        }
-
-        // Этот метод больше не нужен для 3D иконок, но оставим заглушку
-        public static Vector2 GetIconUV(BlockType type)
-        {
-            return TextureData.blockTypeUVCoord[type][Faces.FRONT][3];
         }
     }
 }

@@ -11,11 +11,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Vector3 Position;
         public Vector3 Velocity;
         public BlockType Type;
-        public int Count = 1; // <-- Добавили кол-во
+        public int Count = 1;
         public float Age = 0;
         public bool IsDead = false;
-
-        // Кулдаун на объединение, чтобы они не слипались мгновенно и не багали
         public float MergeTimer = 0.0f;
 
         private float rotationY = 0;
@@ -35,8 +33,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             Random rnd = new Random();
             float rx = (float)rnd.NextDouble() * 2f - 1f;
             float rz = (float)rnd.NextDouble() * 2f - 1f;
-            Velocity = new Vector3(rx * 1.5f, 4.0f, rz * 1.5f); // Чуть уменьшил разброс
-
+            Velocity = new Vector3(rx * 1.5f, 4.0f, rz * 1.5f);
             BuildMesh();
         }
 
@@ -60,13 +57,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             float scale = 0.25f;
 
+            // === ЦВЕТА ===
+            Vector3 baseColor = Vector3.One;
+            // Делаем листву темнее и зеленее
+            if (Type == BlockType.LEAVES) baseColor = new Vector3(0.2f, 0.6f, 0.1f);
+            // Трава (блок в руке)
+            if (Type == BlockType.GRASS) baseColor = new Vector3(0.8f, 0.8f, 0.8f);
+
             foreach (Faces face in Enum.GetValues(typeof(Faces)))
             {
                 var raw = FaceDataRaw.rawVertexData[face];
                 var tex = TextureData.blockTypeUVCoord[Type][face];
 
-                // === ФИКС ЦВЕТА ТРАВЫ ===
-                Vector3 faceColor = Vector3.One;
+                Vector3 faceColor = baseColor;
+
+                // Верх травы красим сочнее
                 if (Type == BlockType.GRASS && face == Faces.TOP)
                 {
                     faceColor = new Vector3(0.35f, 0.85f, 0.25f);
@@ -96,8 +101,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             Age += dt;
             MergeTimer += dt;
-
-            // Физика
             Velocity.Y -= GRAVITY * dt;
             Vector3 nextPos = Position + Velocity * dt;
 
@@ -116,27 +119,22 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             Position += Velocity * dt;
             rotationY += dt * 2.0f;
-
-            if (Age > 300) IsDead = true; // 5 минут жизни
+            if (Age > 300) IsDead = true;
         }
 
-        // Попытка слияния с другим предметом
         public bool TryMerge(ItemEntity other)
         {
             if (other == this) return false;
             if (other.Type != this.Type) return false;
             if (other.IsDead || this.IsDead) return false;
-            if (this.MergeTimer < 1.0f || other.MergeTimer < 1.0f) return false; // Задержка перед слиянием
+            if (this.MergeTimer < 1.0f || other.MergeTimer < 1.0f) return false;
             if (this.Count + other.Count > ItemStack.MAX_STACK) return false;
 
             float dist = Vector3.Distance(this.Position, other.Position);
             if (dist < 1.0f)
             {
-                // Сливаемся: этот предмет поглощает другой
                 this.Count += other.Count;
                 other.IsDead = true;
-
-                // Эффект "подпрыгивания" при слиянии
                 this.Velocity.Y = 3.0f;
                 return true;
             }
@@ -145,41 +143,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void Render(ShaderProgram shader)
         {
-            if (vao == null) return; // Защита
+            if (vao == null) return;
             Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-            vao.Bind();
-            ibo.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
-            vao.Unbind();
+            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
         }
 
         public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix)
         {
             if (vao == null) return;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
-
-            vao.Bind();
-            ibo.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
-            vao.Unbind();
+            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
         }
 
         public void Delete()
         {
-            // ОЧЕНЬ ВАЖНО: Отвязываем VAO перед удалением, чтобы не сломать рендер мира
-            GL.BindVertexArray(0);
-            GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
-            GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
-
+            GL.BindVertexArray(0); GL.BindBuffer(BufferTarget.ArrayBuffer, 0); GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
             if (vao != null) vao.Delete();
             if (vboPos != null) vboPos.Delete();
             if (vboUV != null) vboUV.Delete();
             if (vboColor != null) vboColor.Delete();
             if (ibo != null) ibo.Delete();
-
-            vao = null; // Чтобы не удалить дважды
+            vao = null;
         }
     }
 }
