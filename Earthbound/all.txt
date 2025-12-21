@@ -20,7 +20,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private const float MAX_SPEED_WALK = 4.3f;
         private const float MAX_SPEED_SPRINT = 7.5f;
-        private const float JUMP_FORCE = 9.0f;
+        private const float JUMP_FORCE = 39.0f;
         private const float GRAVITY = 28.0f;
 
         // -- CAMERA FEEL --
@@ -359,18 +359,47 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void UpdateLoading()
         {
+            // Ждем генерации спавна
             if (world.GenerateSpawnArea(6))
             {
-                int y = 150;
-                while (!world.IsBlockSolid(0, y, 0) && y > 0) y--;
-                camera.position = new Vector3(0.5f, y + 2.5f, 0.5f);
+                int bestX = 0;
+                int bestZ = 0;
+                int maxY = -100;
+
+                // Сканируем область вокруг 0,0, чтобы найти высокую точку
+                for (int x = -10; x <= 10; x++)
+                {
+                    for (int z = -10; z <= 10; z++)
+                    {
+                        // Начинаем поиск сверху вниз
+                        for (int y = 130; y > 0; y--)
+                        {
+                            // Если нашли твердый блок ИЛИ воду - это поверхность
+                            if (world.IsBlockSolid(x, y, z) || world.IsWater(x, y, z))
+                            {
+                                if (y > maxY)
+                                {
+                                    maxY = y;
+                                    bestX = x;
+                                    bestZ = z;
+                                }
+                                break; // Переходим к следующему столбцу
+                            }
+                        }
+                    }
+                }
+
+                // Если вдруг вообще ничего не нашли (баг), ставим на 80 высоту
+                if (maxY < 0) maxY = 80;
+
+                // Ставим игрока на 2 блока выше поверхности
+                camera.position = new Vector3(bestX + 0.5f, maxY + 2.5f, bestZ + 0.5f);
 
                 world.BuildAllMeshes();
                 isGameLoaded = true;
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
 
-                // Фикс вылета: проверяем индекс перед сохранением
                 if (selectedWorldIndex >= 0 && selectedWorldIndex < savedWorlds.Count)
                 {
                     SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
@@ -635,7 +664,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             float centerX = (Size.X - 400) / 2;
 
-            // Поля ввода (рисуем как черные прямоугольники)
+            // Поля ввода
             uiRenderer.DrawRect(centerX, 200, 400, 50, new Vector3(0, 0, 0), 0.7f);
             textRenderer.UpdateText(inputWorldName + (isTypingName ? "_" : ""));
             textRenderer.Render(centerX + 10, 210, 0.5f, uiRenderer.GetProjection());
@@ -644,7 +673,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             textRenderer.UpdateText("Seed: " + inputSeed + (isTypingSeed ? "_" : ""));
             textRenderer.Render(centerX + 10, 310, 0.5f, uiRenderer.GetProjection());
 
-            // Клик для фокуса
             Vector2 mouse = MouseState.Position;
             if (MouseState.IsButtonPressed(MouseButton.Left))
             {
@@ -654,7 +682,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (DrawButton("Create", centerX, 400, 400, 50))
             {
-                int seed = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : inputSeed.GetHashCode();
+                // ИСПРАВЛЕНИЕ: Сначала пробуем сделать из строки число.
+                // Если ввел "123" -> сид будет 123. Если ввел "жопа" -> сид будет хеш от "жопа".
+                int seed;
+                if (string.IsNullOrEmpty(inputSeed))
+                    seed = new Random().Next();
+                else if (int.TryParse(inputSeed, out int parsedSeed))
+                    seed = parsedSeed;
+                else
+                    seed = inputSeed.GetHashCode();
+
                 SaveManager.CreateWorld(inputWorldName, seed);
                 savedWorlds = SaveManager.GetWorlds();
                 LoadWorld(savedWorlds.Count - 1);
@@ -780,6 +817,50 @@ Program.cs
         }
     }
 }
+
+assets\game_icon.ico
+            ,     PNG
+
+   
+IHDR         \rf   IDATx)vdG'ƹaz
+
+
+
+0*\n*Yՙ2_f嘾/Be         = O_lrQk~*P
+-dпG`
+An6/IpH_x4Z;A
+ _<D-TەH k\eu
+ *2@PBSm>U( hLT: 4 ~KV_6
+ S t3 ) nku+voT
+ ?wa@ 
+`!>D0ġ?d=P 8o.) hLKp: 10ȱ[aPB86_1 4 pǺmOÀ.@@c
+ ce 6Xm)ޒU留@PnjBV%4UQ.{x:@ew'
+ la6ޮ@"YBe,tD=[?;H*-m<|ϡ@3@k e2zo
+º*wnnn>m1(4@t׸	1
+
+R{~2+ี֡?E2u 2Yc-R=)k
+`.ÿ/)I*e
+`"%Ze{	T
+V t-y
+ n%mQل*9|*5w%Z%^Z#+
+ 쯁$5p{lK$@3`B	D(rFv@Q,o?1(y 
+8OK j$!Hq+ ҈2WJP-Kq* ҉瓀Hg^ %tQƱ o k) Jٺ*~aہ_S Q=I@hL@c
+ S И 4 1 ) hL@c
+ S И 4 1 ) hL@c~$X1w[ٟ_V"@"?=)P9(A1Ģ &5ޚRG-x&
+a1_O! 6 ׵_p9pū|
+`ϫ`tK|7!ٿiw88x
+ɾ8 }x
+<b(aʾ+ ߺ o>O:yyyhY ]7u<-
+ xҮ :<v>Z@<I ) hMtzq.M ) hL@c
+ S И]K ^S X2IX^zG etkyN\,eټyh[ w9.e,AW]0bX7tqP	!/78$5,^	 pxr8+x
+!HgPq	:B`>?E0_n@lGbna|Y݀Ek@!p¿_g[!^Ѭ|Sֆ-;xKbƭ.۳]Q#?i@NcQ 9>c)	Y 4 &qs('a0Y}) hL:H@mQ)@<3P ИX}~(2S AU
+KT 1X[<*R eOW D@c
+ liv ,D=\! )޲Q@Rm<F$%tQz
+ S ;}g(`V??P0
+
+ S u(bע 
+*_@Q׾5)®ZKwix6 )ν)&ֆY{P jC@c
+cۿ{!~@S/.=) ng                                    ;Vք    IENDB`
 
 Graphics\IBO.cs
 ﻿using System;
@@ -1538,8 +1619,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         // === СЕРИАЛИЗАЦИЯ (СОХРАНЕНИЕ) ===
         public byte[] Serialize()
         {
-            // Простой формат: [ID блока (1 байт)] * (16*128*16)
-            // В будущем можно добавить RLE сжатие
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
             int i = 0;
             for (int x = 0; x < SIZE; x++)
@@ -1548,7 +1627,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 {
                     for (int y = 0; y < HEIGHT; y++)
                     {
-                        // Приводим Enum к байту. Убедись, что BlockType < 255
                         data[i] = (byte)chunkBlocks[x, y, z].type;
                         i++;
                     }
@@ -1611,19 +1689,25 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        public void GenerateBlocks()
+        // Метод принимает world, чтобы взять настройки ИМЕННО ЭТОГО мира
+        public void GenerateBlocks(WorldClass world)
         {
-            // (ТВОЙ КОД ГЕНЕРАЦИИ ОСТАЕТСЯ БЕЗ ИЗМЕНЕНИЙ)
-            // Скопируй сюда генерацию из прошлого файла, она отличная.
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
                 {
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
-                    float terrainHeight = WorldClass.TerrainNoise.GetNoise(gx, gz);
+
+                    // !!! ВАЖНО: world.TerrainNoise (через маленькую букву world)
+                    // Если тут будет WorldClass.TerrainNoise - сиды работать НЕ БУДУТ
+                    float terrainHeight = world.TerrainNoise.GetNoise(gx, gz);
+
                     int h = (int)(50 + terrainHeight * 20);
-                    float river = WorldClass.RiverNoise.GetNoise(gx, gz);
+
+                    // То же самое для рек
+                    float river = world.RiverNoise.GetNoise(gx, gz);
+
                     if (river > 0.6f) h -= 8;
                     for (int y = 0; y < HEIGHT; y++)
                     {
@@ -1691,18 +1775,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             bool draw = false;
 
-            // --- LOGIC FIX (Убираем полоски) ---
             if (current == BlockType.WATER)
             {
-                // Если сосед вода - НЕ рисуем. Если воздух или что-то другое - рисуем.
                 if (neighbor == BlockType.WATER) draw = false;
                 else if (neighbor == BlockType.AIR) draw = true;
-                // Если сосед твердый блок (земля) - не рисуем грань воды, её не видно
                 else draw = false;
             }
             else // Твердый блок
             {
-                // Если сосед воздух или ВОДА - рисуем (дно видно сквозь воду)
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
                 else draw = false;
             }
@@ -1711,7 +1791,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
 
-                // Color Logic
                 Vector3 color = Vector3.One;
                 if (current == BlockType.GRASS)
                 {
@@ -1719,7 +1798,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
                 }
 
-                // Decide which list to add to
                 if (current == BlockType.WATER)
                 {
                     foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
@@ -1745,7 +1823,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void UploadBuffers()
         {
-            // --- SOLID UPLOAD ---
             if (solidVerts.Count > 0)
             {
                 if (vaoSolid == null) vaoSolid = new VAO();
@@ -1757,7 +1834,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 vaoSolid.Unbind();
             }
 
-            // --- WATER UPLOAD ---
             if (waterVerts.Count > 0)
             {
                 if (vaoWater == null) vaoWater = new VAO();
@@ -2210,24 +2286,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        // Генераторы шума
-        public static FastNoiseLite TerrainNoise = new FastNoiseLite();
-        public static FastNoiseLite BiomeNoise = new FastNoiseLite();
-        public static FastNoiseLite RiverNoise = new FastNoiseLite();
+        // ВАЖНО: Тут НЕ должно быть слова static
+        public FastNoiseLite TerrainNoise;
+        public FastNoiseLite BiomeNoise;
+        public FastNoiseLite RiverNoise;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
 
         public WorldClass(int seed)
         {
-            // 1. Рельеф
+            // Создаем НОВЫЕ генераторы для КАЖДОГО нового мира
+            TerrainNoise = new FastNoiseLite();
+            BiomeNoise = new FastNoiseLite();
+            RiverNoise = new FastNoiseLite();
+
+            // 1. Применяем сид
             TerrainNoise.SetSeed(seed);
             TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             TerrainNoise.SetFrequency(0.005f);
             TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
             TerrainNoise.SetFractalOctaves(4);
 
-            // 2. Биомы (пока не используется активно, но пусть будет)
+            // 2. Биомы
             BiomeNoise.SetSeed(seed + 100);
             BiomeNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
             BiomeNoise.SetFrequency(0.002f);
@@ -2238,6 +2319,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             RiverNoise.SetFrequency(0.004f);
             RiverNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
         }
+
 
         public bool GenerateSpawnArea(int radius)
         {
@@ -2258,7 +2340,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     if (!Chunks.ContainsKey(coord))
                     {
                         Chunk c = new Chunk(coord);
-                        c.GenerateBlocks();
+                        // ИСПРАВЛЕНИЕ: Передаем текущий мир (this) в генератор
+                        c.GenerateBlocks(this);
                         Chunks.Add(coord, c);
                         startGenCurrent++;
                     }
@@ -2304,14 +2387,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     if (!Chunks.ContainsKey(coord))
                     {
                         Chunk c = new Chunk(coord);
-                        c.GenerateBlocks();
+                        // ИСПРАВЛЕНИЕ: Передаем текущий мир (this) в генератор
+                        c.GenerateBlocks(this);
                         Chunks[coord] = c;
 
                         // Добавляем этот чанк в очередь на постройку меша
                         chunksToBuildMesh.Enqueue(c);
 
-                        // ВАЖНО: Добавляем соседей в очередь на перестройку
-                        // Это убирает прозрачные стыки воды
+                        // Добавляем соседей в очередь на перестройку
                         QueueUpdate(new Vector2i(x + 1, z));
                         QueueUpdate(new Vector2i(x - 1, z));
                         QueueUpdate(new Vector2i(x, z + 1));
@@ -2360,11 +2443,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             return BlockType.AIR;
         }
 
-        // =========================================================
-        // МЕТОДЫ РЕНДЕРА (ВОТ ИХ НЕ ХВАТАЛО)
-        // =========================================================
-
-        // Рисует только твердые блоки
+        // РЕНДЕР
         public void RenderSolid(ShaderProgram shader)
         {
             foreach (var c in Chunks.Values)
@@ -2373,7 +2452,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // Рисует только воду (вызывается RenderTransparent в Game.cs)
         public void RenderTransparent(ShaderProgram shader)
         {
             foreach (var c in Chunks.Values)
@@ -2385,5 +2463,5 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 }
 
 World\Noise\FastNoiseLite.cs
-           
+                  
 

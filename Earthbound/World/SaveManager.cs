@@ -8,7 +8,6 @@ using System.Drawing.Imaging;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
-    // === СТРУКТУРА МЕТАДАННЫХ (Она должна быть тут) ===
     public struct WorldMetadata
     {
         public string Name;
@@ -22,7 +21,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         private static string SavesPath = "saves";
 
-        // === ИНИЦИАЛИЗАЦИЯ ===
         public static void Init()
         {
             if (!Directory.Exists(SavesPath))
@@ -31,7 +29,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // === ПОЛУЧЕНИЕ СПИСКА МИРОВ ===
         public static List<WorldMetadata> GetWorlds()
         {
             List<WorldMetadata> worlds = new List<WorldMetadata>();
@@ -63,7 +60,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             return worlds;
         }
 
-        // === СОЗДАНИЕ МИРА ===
         public static void CreateWorld(string name, int seed)
         {
             string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
@@ -81,9 +77,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             Directory.CreateDirectory(Path.Combine(worldPath, "regions"));
             Directory.CreateDirectory(Path.Combine(worldPath, "playerdata"));
 
-            SaveLevelData(worldPath, name, seed, "Creative");
+            SaveLevelData(worldPath, name, seed, "Survival");
 
-            // Создаем заглушку иконки, чтобы не крашнулось при первой загрузке списка
             using (Bitmap bmp = new Bitmap(64, 64))
             {
                 using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bmp)) { g.Clear(Color.Gray); }
@@ -91,13 +86,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // === ОБНОВЛЕНИЕ ДАТЫ ВХОДА ===
         public static void UpdateWorldData(string folderName, string prettyName, int seed)
         {
             string path = Path.Combine(SavesPath, folderName);
             if (Directory.Exists(path))
             {
-                SaveLevelData(path, prettyName, seed, "Creative");
+                SaveLevelData(path, prettyName, seed, "Survival");
             }
         }
 
@@ -112,7 +106,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // === УДАЛЕНИЕ МИРА ===
         public static void DeleteWorld(string folderName)
         {
             string path = Path.Combine(SavesPath, folderName);
@@ -122,7 +115,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // === СОХРАНЕНИЕ ИГРОКА (JSON) ===
         public static void SavePlayer(string worldFolder, string playerName, PlayerData data)
         {
             string path = Path.Combine(SavesPath, worldFolder, "playerdata");
@@ -135,6 +127,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             File.WriteAllText(file, json);
         }
 
+        public static PlayerData LoadPlayer(string worldFolder, string playerName)
+        {
+            string path = Path.Combine(SavesPath, worldFolder, "playerdata");
+            string uuid = GenerateUUID(playerName);
+            string file = Path.Combine(path, uuid + ".dat");
+
+            if (File.Exists(file))
+            {
+                try
+                {
+                    string json = File.ReadAllText(file);
+                    return JsonSerializer.Deserialize<PlayerData>(json);
+                }
+                catch { return null; }
+            }
+            return null;
+        }
+
         private static string GenerateUUID(string input)
         {
             using (System.Security.Cryptography.MD5 md5 = System.Security.Cryptography.MD5.Create())
@@ -145,7 +155,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
         }
 
-        // === СОХРАНЕНИЕ ИКОНКИ (СКРИНШОТ) ===
         public static void CaptureIcon(string worldFolder, int width, int height)
         {
             try
@@ -160,7 +169,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 bmp.UnlockBits(data);
                 bmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
 
-                // Ресайз до 64x64
                 Bitmap icon = new Bitmap(bmp, new Size(64, 64));
                 icon.Save(path, ImageFormat.Png);
 

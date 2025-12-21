@@ -1,6 +1,8 @@
 ﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+using Minecraft_Clone_Tutorial_Series_videoproj.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
+using System;
 using System.Collections.Generic;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
@@ -18,6 +20,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         public Texture TexButtonHover;
         public Texture TexBackground;
         public Texture TexCrosshair;
+
+        public Texture TexHotbar;
+        public Texture TexInventoryGrid;
+        public Texture TexAtlas;
+
         private int whiteTextureID;
 
         public UIRenderer(int width, int height)
@@ -29,6 +36,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             TexButtonHover = new Texture("UI/Buttons/btn_hover.png");
             TexBackground = new Texture("UI/Backgrounds/menu_bg.png");
             TexCrosshair = new Texture("UI/HUD/crosshair.png");
+
+            TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
+            TexInventoryGrid = new Texture("UI/HUD/inventory/inventory_grid_8x6.png");
+            TexAtlas = new Texture("atlas.png");
 
             whiteTextureID = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
@@ -62,7 +73,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         public void UpdateSize(int width, int height)
         {
             if (width == 0 || height == 0) return;
-            // Создаем матрицу. Левый-Верхний угол = (0,0)
             projectionMatrix = Matrix4.CreateOrthographicOffCenter(0, width, height, 0, -1f, 1f);
         }
 
@@ -70,9 +80,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         {
             uiShader.Bind();
 
-            // !!! ВАЖНО: false !!!
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
-
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
             GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), tiling);
@@ -81,12 +89,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             if (texture != null) texture.Bind();
             else GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
 
-            // UV координаты для перевернутой (Top-Left) системы
             float[] verts = {
-                x,     y,       0.0f * tiling.X, 1.0f * tiling.Y, // TL
-                x + w, y,       1.0f * tiling.X, 1.0f * tiling.Y, // TR
-                x + w, y + h,   1.0f * tiling.X, 0.0f * tiling.Y, // BR
-                x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y  // BL
+                x,     y,       0.0f * tiling.X, 1.0f * tiling.Y,
+                x + w, y,       1.0f * tiling.X, 1.0f * tiling.Y,
+                x + w, y + h,   1.0f * tiling.X, 0.0f * tiling.Y,
+                x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y
             };
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
@@ -143,6 +150,114 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
+        }
+
+        public void RenderIcon(float x, float y, float size, BlockType type)
+        {
+            Prepare();
+            Vector2 uv = BlockStats.GetIconUV(type);
+            float step = 1f / 16f;
+
+            uiShader.Bind();
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
+            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
+
+            TexAtlas.Bind();
+
+            float u0 = uv.X;
+            float v0 = uv.Y;
+            float u1 = uv.X + step;
+            float v1 = uv.Y + step;
+
+            float[] verts = {
+                x,        y,        u0, v1,
+                x + size, y,        u1, v1,
+                x + size, y + size, u1, v0,
+                x,        y + size, u0, v0
+            };
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
+            GL.BindVertexArray(vao);
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+        }
+
+        public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH)
+        {
+            float scale = 3.0f;
+
+            float hbW = 182 * scale * 0.5f;
+            float hbH = 22 * scale * 0.5f;
+            float hbX = (screenW - hbW) / 2;
+            float hbY = screenH - hbH - 10;
+
+            RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
+
+            float slotSize = 20 * scale * 0.5f;
+            float selX = hbX + (selectedSlot * slotSize) - 3;
+            DrawRect(selX, hbY, slotSize + 2, hbH, new Vector3(1, 1, 1), 0.3f);
+
+            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+            {
+                ItemStack stack = inv.GetStack(i);
+                if (stack != null)
+                {
+                    float ix = hbX + 3 + (i * 20 * scale * 0.5f);
+                    float iy = hbY + 3;
+                    RenderIcon(ix, iy, 16 * scale * 0.5f, stack.Type);
+
+                    if (stack.Count > 1)
+                    {
+                        textRenderer.UpdateText(stack.Count.ToString());
+                        textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                    }
+                }
+            }
+
+            if (showBigInv)
+            {
+                DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.5f);
+
+                float invW = 176 * scale * 0.7f;
+                float invH = 166 * scale * 0.7f;
+                float invX = (screenW - invW) / 2;
+                float invY = (screenH - invH) / 2;
+
+                RenderQuad(invX, invY, invW, invH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+
+                float startGridX = invX + 15;
+                float startGridY = invY + 35;
+                float cellSize = 18 * scale * 0.7f;
+
+                for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
+                {
+                    int gridIndex = i - InventorySystem.HOTBAR_SIZE;
+                    int row = gridIndex / 9; // Grid is 9 wide in standard MC, texture is 8x6?
+                                             // Assuming grid texture is standard MC layout which is 9 columns.
+                                             // If texture is actually 8x6 slots visually, logic changes.
+                                             // Sticking to 8 columns based on filename 8x6.
+
+                    int col = gridIndex % 8;
+                    row = gridIndex / 8;
+
+                    float ix = startGridX + (col * cellSize);
+                    float iy = startGridY + (row * cellSize);
+
+                    ItemStack stack = inv.GetStack(i);
+                    if (stack != null)
+                    {
+                        RenderIcon(ix, iy, cellSize * 0.8f, stack.Type);
+                        if (stack.Count > 1)
+                        {
+                            textRenderer.UpdateText(stack.Count.ToString());
+                            textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                        }
+                    }
+                }
+            }
         }
 
         public Matrix4 GetProjection() { return projectionMatrix; }

@@ -7,7 +7,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
     internal class Chunk
     {
-        // === СЕРИАЛИЗАЦИЯ (СОХРАНЕНИЕ) ===
         public byte[] Serialize()
         {
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
@@ -26,7 +25,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             return data;
         }
 
-        // === ДЕСЕРИАЛИЗАЦИЯ (ЗАГРУЗКА) ===
         public void Deserialize(byte[] data)
         {
             int i = 0;
@@ -43,6 +41,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 }
             }
         }
+
         public const int SIZE = 16;
         public const int HEIGHT = 128;
         public const int SEA_LEVEL = 40;
@@ -50,21 +49,18 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Vector2i Coord;
         public Vector3 Position;
 
-        // --- MESH DATA (SOLID) ---
         private List<Vector3> solidVerts = new List<Vector3>();
         private List<Vector2> solidUVs = new List<Vector2>();
         private List<Vector3> solidColors = new List<Vector3>();
         private List<uint> solidIndices = new List<uint>();
         private uint solidIndexCount = 0;
 
-        // --- MESH DATA (WATER) ---
         private List<Vector3> waterVerts = new List<Vector3>();
         private List<Vector2> waterUVs = new List<Vector2>();
         private List<Vector3> waterColors = new List<Vector3>();
         private List<uint> waterIndices = new List<uint>();
         private uint waterIndexCount = 0;
 
-        // --- OPENGL OBJECTS ---
         private VAO vaoSolid, vaoWater;
         private VBO vboSolidPos, vboSolidUV, vboSolidColor;
         private VBO vboWaterPos, vboWaterUV, vboWaterColor;
@@ -80,7 +76,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        // Метод принимает world, чтобы взять настройки ИМЕННО ЭТОГО мира
+        public void SetBlock(int x, int y, int z, BlockType type)
+        {
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+            {
+                chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+            }
+        }
+
         public void GenerateBlocks(WorldClass world)
         {
             for (int x = 0; x < SIZE; x++)
@@ -90,16 +93,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    // !!! ВАЖНО: world.TerrainNoise (через маленькую букву world)
-                    // Если тут будет WorldClass.TerrainNoise - сиды работать НЕ БУДУТ
                     float terrainHeight = world.TerrainNoise.GetNoise(gx, gz);
-
                     int h = (int)(50 + terrainHeight * 20);
 
-                    // То же самое для рек
                     float river = world.RiverNoise.GetNoise(gx, gz);
-
                     if (river > 0.6f) h -= 8;
+
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
@@ -127,11 +126,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void BuildMesh(WorldClass world)
         {
-            // Clear SOLID lists
             solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
             solidIndexCount = 0;
 
-            // Clear WATER lists
             waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear();
             waterIndexCount = 0;
 
@@ -155,7 +152,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             BlockType current = chunkBlocks[x, y, z].type;
 
-            // Get Neighbor
             BlockType neighbor;
             int nx = x + ox, ny = y + oy, nz = z + oz;
 
@@ -172,7 +168,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 else if (neighbor == BlockType.AIR) draw = true;
                 else draw = false;
             }
-            else // Твердый блок
+            else
             {
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
                 else draw = false;

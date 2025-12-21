@@ -4,11 +4,13 @@ using Minecraft_Clone_Tutorial_Series_videoproj.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
+using OpenTK.Windowing.Common.Input;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
+using StbImageSharp;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using System.IO;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj
 {
@@ -20,7 +22,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         Settings,
         Loading,
         Playing,
-        Paused
+        Paused,
+        InventoryOpen
     }
 
     internal class Game : GameWindow
@@ -34,7 +37,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         public GameState CurrentState = GameState.MainMenu;
         bool isGameLoaded = false;
 
-        // Меню
         List<WorldMetadata> savedWorlds = new List<WorldMetadata>();
         int selectedWorldIndex = -1;
         string inputWorldName = "New World";
@@ -43,13 +45,18 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         bool isTypingSeed = false;
 
         double lastClickTime = 0;
-
         string currentWorldFolder = "";
         int currentSeed = 0;
 
         int fps = 0;
         int frames = 0;
         double frameTime = 0;
+
+        InventorySystem inventory;
+        int selectedHotbarSlot = 0;
+        bool isBreaking = false;
+        float breakingTimer = 0.0f;
+        Vector3i breakingTarget;
 
         public Game(int width, int height)
             : base(GameWindowSettings.Default, new NativeWindowSettings()
@@ -62,6 +69,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
+
+            try
+            {
+                using (var stream = File.OpenRead("assets/game_icon.ico"))
+                {
+                    var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+                    Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
+                }
+            }
+            catch { }
         }
 
         protected override void OnLoad()
@@ -77,11 +94,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
 
-            // ИСПРАВЛЕНИЕ: Передаем размеры окна в конструкторы
             uiRenderer = new UIRenderer(Size.X, Size.Y);
             textRenderer = new TextRenderer(Size.X, Size.Y);
 
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
+            inventory = new InventorySystem();
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -100,6 +117,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 frameTime = 0;
             }
 
+            float dt = (float)args.Time;
+
             switch (CurrentState)
             {
                 case GameState.Loading:
@@ -112,10 +131,89 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         camera.Update(KeyboardState, MouseState, args, world);
                         world.UpdateChunksAroundPlayer(camera.position, 8);
                     }
+
+                    world.UpdateEntities(dt, camera.position, inventory);
+
+                    // Hotbar Scroll
+                    if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
+                    if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
+                    if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
+                    if (selectedHotbarSlot > 8) selectedHotbarSlot = 0;
+
+                    for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
+
+                    if (KeyboardState.IsKeyPressed(Keys.G))
+                    {
+                        ItemStack current = inventory.GetStack(selectedHotbarSlot);
+                        if (current != null)
+                        {
+                            inventory.ConsumeItem(selectedHotbarSlot, 1);
+                            world.SpawnItem(camera.position + camera.GetViewMatrix().Inverted().Row2.Xyz * -1.0f, current.Type);
+                        }
+                    }
+
+                    if (KeyboardState.IsKeyPressed(Keys.E))
+                    {
+                        CurrentState = GameState.InventoryOpen;
+                        CursorState = CursorState.Normal;
+                    }
+
                     if (KeyboardState.IsKeyPressed(Keys.Escape))
                     {
                         CurrentState = GameState.Paused;
                         CursorState = CursorState.Normal;
+                    }
+
+                    // Interaction
+                    RaycastResult hit = Physics.Raycast(camera.position + new Vector3(0, 1.62f, 0), camera.GetViewMatrix().Inverted().Row2.Xyz * -1, 5.0f, world);
+
+                    // Break
+                    if (MouseState.IsButtonDown(MouseButton.Left) && hit.Hit)
+                    {
+                        if (!isBreaking || breakingTarget != hit.BlockPos)
+                        {
+                            isBreaking = true;
+                            breakingTarget = hit.BlockPos;
+                            breakingTimer = 0;
+                        }
+
+                        BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                        float hardness = BlockStats.GetHardness(targetType);
+
+                        breakingTimer += dt;
+
+                        if (breakingTimer >= hardness)
+                        {
+                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+                            isBreaking = false;
+                            breakingTimer = 0;
+                        }
+                    }
+                    else
+                    {
+                        isBreaking = false;
+                        breakingTimer = 0;
+                    }
+
+                    // Place
+                    if (MouseState.IsButtonPressed(MouseButton.Right) && hit.Hit)
+                    {
+                        ItemStack current = inventory.GetStack(selectedHotbarSlot);
+                        if (current != null)
+                        {
+                            Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                            inventory.ConsumeItem(selectedHotbarSlot, 1);
+                        }
+                    }
+                    break;
+
+                case GameState.InventoryOpen:
+                    if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
+                    {
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
                     }
                     break;
 
@@ -131,41 +229,44 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void UpdateLoading()
         {
-            // Ждем генерации спавна
             if (world.GenerateSpawnArea(6))
             {
-                int bestX = 0;
-                int bestZ = 0;
-                int maxY = -100;
-
-                // Сканируем область вокруг 0,0, чтобы найти высокую точку
-                for (int x = -10; x <= 10; x++)
+                // Try Load Player
+                PlayerData loadedData = SaveManager.LoadPlayer(currentWorldFolder, "Player");
+                if (loadedData != null)
                 {
-                    for (int z = -10; z <= 10; z++)
+                    loadedData.ApplyToGame(camera, inventory);
+                }
+                else
+                {
+                    // New Player
+                    int bestX = 0;
+                    int bestZ = 0;
+                    int maxY = -100;
+                    for (int x = -10; x <= 10; x++)
                     {
-                        // Начинаем поиск сверху вниз
-                        for (int y = 130; y > 0; y--)
+                        for (int z = -10; z <= 10; z++)
                         {
-                            // Если нашли твердый блок ИЛИ воду - это поверхность
-                            if (world.IsBlockSolid(x, y, z) || world.IsWater(x, y, z))
+                            for (int y = 130; y > 0; y--)
                             {
-                                if (y > maxY)
+                                if (world.IsBlockSolid(x, y, z) || world.IsWater(x, y, z))
                                 {
-                                    maxY = y;
-                                    bestX = x;
-                                    bestZ = z;
+                                    if (y > maxY)
+                                    {
+                                        maxY = y;
+                                        bestX = x;
+                                        bestZ = z;
+                                    }
+                                    break;
                                 }
-                                break; // Переходим к следующему столбцу
                             }
                         }
                     }
+                    if (maxY < 0) maxY = 80;
+                    camera.position = new Vector3(bestX + 0.5f, maxY + 2.5f, bestZ + 0.5f);
+                    // Starter Kit
+                    inventory.AddItem(BlockType.DIRT, 64);
                 }
-
-                // Если вдруг вообще ничего не нашли (баг), ставим на 80 высоту
-                if (maxY < 0) maxY = 80;
-
-                // Ставим игрока на 2 блока выше поверхности
-                camera.position = new Vector3(bestX + 0.5f, maxY + 2.5f, bestZ + 0.5f);
 
                 world.BuildAllMeshes();
                 isGameLoaded = true;
@@ -201,11 +302,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     RenderLoading();
                     break;
                 case GameState.Playing:
-                    RenderGame();
-                    break;
+                case GameState.InventoryOpen:
                 case GameState.Paused:
                     RenderGame();
-                    RenderPauseMenu();
+                    if (CurrentState == GameState.Paused) RenderPauseMenu();
                     break;
             }
 
@@ -214,7 +314,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void RenderGame()
         {
-            // 1. Рендер 3D Мира
             bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
             if (isUnderwater) GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
             else GL.ClearColor(0.5f, 0.7f, 1.0f, 1.0f);
@@ -222,6 +321,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             shader.Bind();
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
 
             Matrix4 model = Matrix4.Identity;
             Matrix4 view = camera.GetViewMatrix();
@@ -236,28 +336,38 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 GL.Disable(EnableCap.Blend);
                 world.RenderSolid(shader);
                 GL.Enable(EnableCap.Blend);
+                world.RenderEntities(shader);
                 world.RenderTransparent(shader);
             }
 
-            // 2. Рендер UI (FPS и Прицел)
-            // Рисуем ТОЛЬКО если играем (не в паузе), либо рисуем поверх паузы (как хочешь)
-            // Но ты просил, чтобы было видно.
-            if (CurrentState == GameState.Playing)
+            // Draw Hand (Simplified)
+            ItemStack held = inventory.GetStack(selectedHotbarSlot);
+            if (held != null && CurrentState == GameState.Playing)
             {
-                // Прицел (по центру)
-                uiRenderer.RenderCrosshair(Size.X, Size.Y);
+                GL.Clear(ClearBufferMask.DepthBufferBit);
+                Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
+                Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
+                Matrix4 handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45))
+                                  * Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10))
+                                  * Matrix4.CreateTranslation(0.5f, -0.6f, -1.0f);
 
-                // Текст FPS (Слева сверху)
-                string info = $"FPS: {fps}\nXYZ: {(int)camera.position.X} {(int)camera.position.Y} {(int)camera.position.Z}";
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref handModel);
 
-                // ВАЖНО: Обновляем текст
-                textRenderer.UpdateText(info);
-
-                // ВАЖНО: Координаты 10, 10. Скейл 0.5. Проекция из UIRenderer
-                textRenderer.Render(10, 10, 0.5f, uiRenderer.GetProjection());
+                // Hack: Render a single item entity in hand position
+                ItemEntity handEnt = new ItemEntity(Vector3.Zero, held.Type);
+                handEnt.Age = 0; // stop bounce
+                handEnt.Render(shader);
+                handEnt.Delete();
             }
+
+            uiRenderer.Prepare();
+            if (CurrentState == GameState.Playing) uiRenderer.RenderCrosshair(Size.X, Size.Y);
+
+            uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
         }
-        // ======================= UI ХЕЛПЕР (ПИКСЕЛЬНЫЙ) =======================
+
         private bool DrawButton(string text, float x, float y, float w, float h)
         {
             Vector2 mouse = MouseState.Position;
@@ -267,14 +377,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             textRenderer.UpdateText(text);
 
-            // Центрирование (Более точная формула)
-            // Ширина текста ~ (кол-во символов * 20 пикселей) * масштаб
-            // Но проще на глаз:
-            float charWidth = 14f; // Примерная ширина буквы при скейле 0.5
+            float charWidth = 14f;
             float textWidth = text.Length * charWidth;
 
             float tX = x + (w / 2) - (textWidth / 2);
-            float tY = y + (h / 2) - 12; // -12 чтобы поднять текст по вертикали
+            float tY = y + (h / 2) - 12;
 
             textRenderer.Render(tX, tY, 0.5f, uiRenderer.GetProjection());
 
@@ -285,15 +392,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             return false;
         }
 
-        // ======================= ЭКРАНЫ (ПИКСЕЛЬНЫЕ) =======================
-
         private void RenderMainMenu()
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
 
             textRenderer.UpdateText("EARTHBOUND");
-            // Центр экрана по X
             textRenderer.Render((Size.X / 2) - 200, 100, 1.5f, uiRenderer.GetProjection());
 
             float btnW = 400;
@@ -352,20 +456,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 WorldMetadata w = savedWorlds[i];
                 bool isSelected = (i == selectedWorldIndex);
 
-                // Цвет: серый или чуть светлее если выделен
                 Vector3 color = isSelected ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f);
-
-                // Рисуем подложку слота
-                // ИСПРАВЛЕНИЕ: DrawRect теперь принимает alpha
                 uiRenderer.DrawRect(listX, y, itemW, itemH, color, 1.0f);
-
-                // Обводка (просто прямоугольник побольше черного цвета сзади, но тут упростим)
 
                 string info = $"{w.Name} ({w.GameMode})\n{w.LastPlayed}";
                 textRenderer.UpdateText(info);
                 textRenderer.Render(listX + 20, y + 20, 0.4f, uiRenderer.GetProjection());
 
-                // Клик
                 Vector2 mouse = MouseState.Position;
                 if (mouse.X >= listX && mouse.X <= listX + itemW && mouse.Y >= y && mouse.Y <= y + itemH)
                 {
@@ -384,7 +481,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
             }
 
-            // Кнопки снизу
             float btnY = Size.Y - 80;
             if (DrawButton("Create New", listX, btnY, 200, 50))
             {
@@ -416,7 +512,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void LoadWorld(int index)
         {
-            selectedWorldIndex = index; // Фикс краша
+            selectedWorldIndex = index;
             var meta = savedWorlds[index];
             currentWorldFolder = meta.FolderName;
             currentSeed = meta.Seed;
@@ -436,7 +532,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             float centerX = (Size.X - 400) / 2;
 
-            // Поля ввода
             uiRenderer.DrawRect(centerX, 200, 400, 50, new Vector3(0, 0, 0), 0.7f);
             textRenderer.UpdateText(inputWorldName + (isTypingName ? "_" : ""));
             textRenderer.Render(centerX + 10, 210, 0.5f, uiRenderer.GetProjection());
@@ -454,8 +549,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (DrawButton("Create", centerX, 400, 400, 50))
             {
-                // ИСПРАВЛЕНИЕ: Сначала пробуем сделать из строки число.
-                // Если ввел "123" -> сид будет 123. Если ввел "жопа" -> сид будет хеш от "жопа".
                 int seed;
                 if (string.IsNullOrEmpty(inputSeed))
                     seed = new Random().Next();
@@ -507,15 +600,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             textRenderer.UpdateText($"Loading... {(int)(progress * 100)}%");
             textRenderer.Render((Size.X / 2) - 150, (Size.Y / 2) - 50, 0.8f, uiRenderer.GetProjection());
 
-            // ИСПРАВЛЕНИЕ: Передаем размеры
             uiRenderer.RenderLoadingBar(Size.X, Size.Y, progress);
         }
 
         private void RenderPauseMenu()
         {
-            // Полупрозрачный фон
             uiRenderer.Prepare();
-            // ИСПРАВЛЕНИЕ: DrawRect на весь экран с альфой
             uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0, 0, 0), 0.6f);
 
             textRenderer.UpdateText("PAUSED");
@@ -534,27 +624,19 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             {
                 if (selectedWorldIndex >= 0)
                 {
-                    // === СОХРАНЕНИЕ ===
-                    // 1. Сохраняем иконку (скриншот)
                     SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
 
-                    // 2. Сохраняем игрока
                     PlayerData pd = new PlayerData();
-                    pd.SetFromCamera(camera);
-                    // Тут можно заполнить инвентарь тестовыми данными
-                    pd.Inventory.Add(new InventorySlot { ItemID = "minecraft:dirt", Count = 64, Slot = 0 });
+                    pd.SetFromGame(camera, inventory);
                     SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
 
-                    // 3. Сохраняем чанки (Регионы)
                     world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
-
-                    // 4. Обновляем метаданные
                     SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
                 }
 
                 world = null;
                 CurrentState = GameState.MainMenu;
-                savedWorlds = SaveManager.GetWorlds(); // Обновляем список, чтобы увидеть новую иконку
+                savedWorlds = SaveManager.GetWorlds();
             }
         }
 
@@ -565,8 +647,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             base.OnResize(e);
             GL.Viewport(0, 0, e.Width, e.Height);
             camera.UpdateSize(e.Width, e.Height);
-
-            // ИСПРАВЛЕНИЕ: Обновляем ортографию при ресайзе
             if (uiRenderer != null) uiRenderer.UpdateSize(e.Width, e.Height);
         }
     }
