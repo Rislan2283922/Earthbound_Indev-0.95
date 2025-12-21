@@ -6,7 +6,6 @@ using System;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj
 {
-    // ИЗМЕНЕНО: public class, чтобы был доступен везде
     public class Camera
     {
         private float SCREENWIDTH;
@@ -34,13 +33,20 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         public Vector3 smoothRotation;
         public Vector3 velocity;
 
+        // Добавили публичное свойство для вектора взгляда
+        public Vector3 Front { get; private set; }
+
         // -- COLLISION --
-        private const float PLAYER_WIDTH = 0.8f;
+        // ИСПРАВЛЕНИЕ 1: Уменьшили ширину с 0.8 до 0.6 (стандарт Minecraft)
+        // Это решит проблему, когда ты упираешься в воздух или камера входит в блоки
+        private const float PLAYER_WIDTH = 0.6f;
         private const float PLAYER_HEIGHT = 1.8f;
         private const float EYE_LEVEL = 1.62f;
 
         private float currentFov = 75.0f;
         private float bobTimer = 0.0f;
+        // Сохраняем текущее смещение от качания, чтобы использовать в Raycast
+        private float currentBobOffset = 0.0f;
 
         private bool firstMove = true;
         private Vector2 lastPos;
@@ -52,6 +58,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             this.position = position;
             this.rawRotation = new Vector3(0, -90, 0);
             this.smoothRotation = rawRotation;
+            UpdateVectors(); // Инициализируем вектор Front
         }
 
         public void UpdateSize(float width, float height)
@@ -60,28 +67,43 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             SCREENHEIGHT = height;
         }
 
-        public Matrix4 GetViewMatrix()
+        // Метод для получения точной позиции глаз (для Raycast)
+        public Vector3 GetEyePosition()
+        {
+            return position + new Vector3(0, EYE_LEVEL + currentBobOffset, 0);
+        }
+
+        private void UpdateVectors()
         {
             float pitchRad = MathHelper.DegreesToRadians(smoothRotation.X);
             float yawRad = MathHelper.DegreesToRadians(smoothRotation.Y);
 
-            Vector3 front = new Vector3(
+            Front = new Vector3(
                 MathF.Cos(pitchRad) * MathF.Cos(yawRad),
                 MathF.Sin(pitchRad),
                 MathF.Cos(pitchRad) * MathF.Sin(yawRad)
             ).Normalized();
+        }
 
-            float bobOffsetY = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
-            if (velocity.Length < 0.5f) bobOffsetY = 0;
+        public Matrix4 GetViewMatrix()
+        {
+            // Обновляем векторы перед созданием матрицы
+            UpdateVectors();
 
-            Vector3 eyePos = position + new Vector3(0, EYE_LEVEL + bobOffsetY, 0);
+            // Рассчитываем качание камеры
+            currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
+            if (velocity.Length < 0.5f) currentBobOffset = 0;
 
-            return Matrix4.LookAt(eyePos, eyePos + front, Vector3.UnitY);
+            Vector3 eyePos = GetEyePosition();
+
+            return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY);
         }
 
         public Matrix4 GetProjectionMatrix()
         {
-            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.05f, 300.0f);
+            // ИСПРАВЛЕНИЕ 2: Увеличили ближнюю плоскость с 0.05f до 0.1f
+            // Это помогает уменьшить эффект X-Ray при втыкании в стену
+            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
         }
 
         internal void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world)
@@ -146,12 +168,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
             }
 
+            // Коллизия X
             position.X += velocity.X * dt;
             if (CheckCollision(position, world)) position.X -= velocity.X * dt;
 
+            // Коллизия Z
             position.Z += velocity.Z * dt;
             if (CheckCollision(position, world)) position.Z -= velocity.Z * dt;
 
+            // Коллизия Y
             position.Y += velocity.Y * dt;
             if (CheckCollision(position, world))
             {
@@ -175,20 +200,27 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private bool IsGrounded(WorldClass world)
         {
             if (world == null) return false;
+            // Проверяем чуть ниже ног
             return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
         }
 
         private bool CheckCollision(Vector3 pos, WorldClass world)
         {
             if (world == null) return false;
-            float w = PLAYER_WIDTH / 2.0f;
 
-            int minX = (int)MathF.Floor(pos.X - w);
-            int maxX = (int)MathF.Floor(pos.X + w);
+            // Радиус игрока (половина ширины)
+            float r = PLAYER_WIDTH / 2.0f;
+            float h = PLAYER_HEIGHT;
+
+            // Проверяем углы bounding box'а игрока
+            // Floor важен, чтобы корректно работать с отрицательными координатами
+            int minX = (int)MathF.Floor(pos.X - r);
+            int maxX = (int)MathF.Floor(pos.X + r);
+            int minZ = (int)MathF.Floor(pos.Z - r);
+            int maxZ = (int)MathF.Floor(pos.Z + r);
+
             int minY = (int)MathF.Floor(pos.Y);
-            int maxY = (int)MathF.Floor(pos.Y + PLAYER_HEIGHT);
-            int minZ = (int)MathF.Floor(pos.Z - w);
-            int maxZ = (int)MathF.Floor(pos.Z + w);
+            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f); // Чуть меньше высоты, чтобы головой не цеплять верхний блок при прыжке
 
             for (int x = minX; x <= maxX; x++)
             {

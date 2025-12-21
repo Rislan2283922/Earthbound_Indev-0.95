@@ -215,8 +215,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     }
 
                     // Интерактив
-                    RaycastResult hit = Physics.Raycast(camera.position + new Vector3(0, 1.62f, 0), camera.GetViewMatrix().Inverted().Row2.Xyz * -1, 5.0f, world);
-
+                    RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                     // Ломание (ЛКМ)
                     if (MouseState.IsButtonDown(MouseButton.Left))
                     {
