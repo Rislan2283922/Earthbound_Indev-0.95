@@ -88,10 +88,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
 
-            string iconPath = "assets/game_icon.ico";
-            if (File.Exists(iconPath))
+            // ... внутри конструктора Game ...
+
+            // --- ФИКС ИКОНКИ: Оборачиваем в try-catch и ищем PNG, если ICO не читается ---
+            try
             {
-                try
+                // StbImageSharp плохо читает .ico. Лучше использовать .png для iconPath
+                string iconPath = "assets/game_icon.png";
+                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.ico";
+
+                if (File.Exists(iconPath))
                 {
                     using (var stream = File.OpenRead(iconPath))
                     {
@@ -99,12 +105,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
                     }
                 }
-                catch (Exception e)
-                {
-                    Console.WriteLine($"Icon error: {e.Message}");
-                }
+            }
+            catch
+            {
+                // Игнорируем ошибку иконки, чтобы не спамило в консоль
+                Console.WriteLine("[Warning] Could not load window icon (format not supported by StbImage?).");
             }
         }
+
 
         protected override void OnLoad()
         {
@@ -410,26 +418,35 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 {
                     loadedData.ApplyToGame(camera, inventory);
                     playerHealth = loadedData.Health;
-                }
 
+                    // --- ФИКС: Сбрасываем физику падения, чтобы не умереть при входе ---
+                    camera.ResetFallState();
+
+                    // --- ФИКС: Если загрузились мертвыми ---
+                    if (playerHealth <= 0)
+                    {
+                        playerHealth = 0;
+                        // Говорим камере, где кружиться (вокруг загруженной позиции)
+                        camera.SetDeathState(camera.position);
+                        CurrentState = GameState.Dead;
+                        CursorState = CursorState.Normal;
+                        return; // Прерываем загрузку игры, идем в экран смерти
+                    }
+                }
                 else
                 {
+                    // Логика поиска спавна для нового игрока
                     int sX = 0;
                     int sZ = 0;
-                    // Ищем землю сверху вниз
                     for (int y = 120; y > 0; y--)
                     {
                         BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
-
-                        // Если нашли твердый блок (не воздух, не воду, не листву и не бревно)
-                        // Спавнимся только на земле/камне/песке
                         if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                         {
-                            // Проверяем, что над головой чисто
                             BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
                             BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
 
-                            if (up1 != BlockType.LOG && up2 != BlockType.LOG) // Чтобы головой в дерево не попасть
+                            if (up1 != BlockType.LOG && up2 != BlockType.LOG)
                             {
                                 camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
                                 break;
@@ -437,10 +454,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         }
                     }
 
+                    // --- ФИКС: Сбрасываем физику для нового игрока ---
+                    camera.ResetFallState();
+                    playerHealth = 20.0f;
+
                     PlayerData newData = new PlayerData();
                     newData.SetFromGame(camera, inventory);
+                    newData.Health = playerHealth;
                     SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
                 }
+
 
                 world.BuildAllMeshes();
                 isGameLoaded = true;
@@ -845,17 +868,23 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private void RenderDeathScreen()
         {
             uiRenderer.Prepare();
-            // Semi-transparent red background
+            // Красный полупрозрачный фон
             uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0.5f, 0, 0), 0.6f);
 
+            // Текст "YOU DIED"
+            // (Size.X / 2) - 140 (примерно половина ширины текста при масштабе 2.0)
             textRenderer.UpdateText("YOU DIED");
-            textRenderer.Render((Size.X / 2) - 130, 100, 1.5f, uiRenderer.GetProjection());
+            textRenderer.Render((Size.X / 2) - 140, Size.Y / 3, 2.0f, uiRenderer.GetProjection());
 
-            if (DrawButton("Respawn", (Size.X - 300) / 2, 300, 300, 50))
+            float btnW = 300;
+            float btnX = (Size.X - btnW) / 2;
+            float btnStart = Size.Y / 2;
+
+            if (DrawButton("Respawn", btnX, btnStart, btnW, 50))
             {
                 RespawnPlayer();
             }
-            if (DrawButton("Back to Menu", (Size.X - 300) / 2, 370, 300, 50))
+            if (DrawButton("Back to Menu", btnX, btnStart + 70, btnW, 50))
             {
                 PerformSaveAndExit();
             }
@@ -879,6 +908,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
 
             camera.Reset();
+
+            camera.ResetFallState();
             CurrentState = GameState.Playing;
             CursorState = CursorState.Grabbed;
         }
@@ -907,10 +938,18 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                 PlayerData pd = new PlayerData();
                 pd.SetFromGame(camera, inventory);
-                pd.Health = playerHealth; // <--- СОХРАНЯЕМ ХП
+
+                // --- ФИКС: Если мертв, берем координаты тела, а не летающей камеры ---
+                if (CurrentState == GameState.Dead)
+                {
+                    Vector3 bodyPos = camera.GetPositionForSave(true);
+                    pd.X = bodyPos.X;
+                    pd.Y = bodyPos.Y;
+                    pd.Z = bodyPos.Z;
+                }
+
+                pd.Health = playerHealth;
                 SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
-                world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
-                SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
             }
             world = null;
             CurrentState = GameState.MainMenu;

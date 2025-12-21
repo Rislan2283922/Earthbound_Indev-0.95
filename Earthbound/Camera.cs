@@ -69,7 +69,31 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             this.airPeakY = position.Y;
             UpdateVectors();
         }
+        // Вызывать сразу после телепортации или загрузки!
+        public void ResetFallState()
+        {
+            airPeakY = position.Y;
+            velocity = Vector3.Zero;
+            PendingDamage = 0;
+            wasGrounded = true; // Считаем, что мы на земле, чтобы не считать урон
+        }
 
+        // Если мы мертвы, камера летает где попало. 
+        // Сохранять эту позицию нельзя, иначе при загрузке мы будем в небе.
+        // Возвращаем позицию тела (центра смерти).
+        public Vector3 GetPositionForSave(bool isDead)
+        {
+            return isDead ? deathCenter : position;
+        }
+
+        // Чтобы при загрузке мертвого сохранения камера сразу начинала крутиться
+        public void SetDeathState(Vector3 bodyPos)
+        {
+            deathCenter = bodyPos;
+            deathTimer = 0.0f;
+            // Ставим камеру чуть выше, чтобы сразу начать облет
+            position = bodyPos + new Vector3(0, 5, 0);
+        }
         public void UpdateSize(float width, float height)
         {
             SCREENWIDTH = width;

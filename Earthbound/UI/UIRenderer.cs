@@ -165,38 +165,42 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
         }
 
-        // --- RENDER HEARTS ---
+        // --- RENDER HEARTS (UPDATED) ---
         public void RenderHearts(float currentHP, float maxHP, float screenW, float screenH)
         {
             float scale = 3.0f;
-            float heartSize = 9 * scale; // Heart texture is approx 9x9 pixels usually
-            float padding = 2 * scale; // spacing between hearts
+            float heartSize = 9 * scale;
+            float padding = 2 * scale;
+
+            // Размеры хотбара (182 пикселя * скейл)
+            float hotbarWidth = 182 * scale;
+
+            // Начало хотбара по X (он центрирован)
+            float hotbarStartX = (screenW - hotbarWidth) / 2.0f;
 
             float hbH = 22 * scale;
-            float hbY = screenH - hbH - 50; // Hotbar Y position
+            float hbY = screenH - hbH - 50;
 
-            // Position hearts above hotbar
+            // Рисуем сердечки НАД хотбаром
             float heartsY = hbY - heartSize - (5 * scale);
 
-            // Center the 10 hearts
-            float totalWidth = (10 * heartSize) + (9 * padding);
-            float startX = (screenW - totalWidth) / 2.0f;
+            // Теперь startX равен началу хотбара (слева)
+            float startX = hotbarStartX;
 
             for (int i = 0; i < 10; i++)
             {
-                // Each heart represents 2 HP
                 // i=0 (0-2 hp), i=1 (2-4 hp)...
-                float hpThreshold = (i * 2) + 1; // 1, 3, 5...
+                float hpThreshold = (i * 2) + 1;
 
                 Texture texToDraw = TexHeartEmpty;
 
                 if (currentHP >= hpThreshold + 1)
                 {
-                    texToDraw = TexHeartFull; // e.g. HP 20 >= 1+1 -> Full
+                    texToDraw = TexHeartFull;
                 }
                 else if (currentHP >= hpThreshold)
                 {
-                    texToDraw = TexHeartHalf; // e.g. HP 1 >= 1 -> Half
+                    texToDraw = TexHeartHalf;
                 }
 
                 RenderQuad(startX + (i * (heartSize + padding)), heartsY, heartSize, heartSize, texToDraw, Vector3.One, 1.0f, new Vector2(1, 1));
@@ -222,15 +226,20 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                 topUV = uvs[Faces.TOP];
             }
 
+            // Центр иконки
             float cx = x + size / 2.0f;
-            float cy = y + size / 2.0f + (size * 0.1f);
+            // ФИКС: Убрали лишнее смещение вниз (+ size*0.1f), теперь блок выше
+            float cy = y + size / 2.0f;
 
+            // Размеры для изометрии
             float w = size * 0.43f;
             float h = size * 0.22f;
             float drop = size * 0.45f;
 
-            cy += h * 0.5f;
+            // Смещаем центр чуть ниже, чтобы верхняя грань была видна полностью внутри слота
+            cy += h * 0.2f;
 
+            // 1. ВЕРХНЯЯ ГРАНЬ (Top)
             Vector3 topTint = tint;
             if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
 
@@ -242,6 +251,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             };
             RenderQuadCustomVerts(topVerts, TexAtlas, topTint, 1.0f);
 
+            // 2. ПРАВАЯ ГРАНЬ
             float[] rightVerts = {
                 cx,      cy + h + drop, sideUV[0].X, sideUV[0].Y, // BotLeft
                 cx + w,  cy + drop,     sideUV[1].X, sideUV[1].Y, // BotRight
@@ -250,6 +260,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             };
             RenderQuadCustomVerts(rightVerts, TexAtlas, tint * 0.5f, 1.0f);
 
+            // 3. ЛЕВАЯ ГРАНЬ
             float[] leftVerts = {
                 cx - w,  cy + drop,     sideUV[0].X, sideUV[0].Y,
                 cx,      cy + h + drop, sideUV[1].X, sideUV[1].Y,
@@ -265,21 +276,27 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
             if (showBigInv)
             {
+                // Затимнение фона
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
 
                 float panelW = 176 * scale;
                 float panelH = 166 * scale;
 
+                // Центрируем панель
                 float panelX = (screenW - panelW) / 2;
                 float panelY = (screenH - panelH) / 2;
 
-                RenderQuad(panelX, panelY, panelW, panelH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+                // --- ФИКС: РИСУЕМ PANEL_BIG (Фон) ---
+                // Используем TexPanelBig вместо TexInventoryGrid
+                RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
 
                 float cellSize = 18 * scale;
 
+                // Координаты сетки внутри панели (7, 17 - стандарт MC)
                 float gridStartX = panelX + (7 * scale);
                 float gridStartY = panelY + (17 * scale);
 
+                // 1. ОСНОВНОЙ ИНВЕНТАРЬ
                 for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
                 {
                     int gridIndex = i - InventorySystem.HOTBAR_SIZE;
@@ -292,7 +309,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(ix + (2 * scale), iy + (2 * scale), 16 * scale, stack.Type);
+                        RenderIcon3D(ix + (1 * scale), iy + (1 * scale), 16 * scale, stack.Type);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -301,6 +318,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     }
                 }
 
+                // 2. ХОТБАР В ИНВЕНТАРЕ (внизу панели)
                 float hbY = panelY + (142 * scale);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
@@ -308,12 +326,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     float ix = gridStartX + (i * cellSize);
                     float iy = hbY;
 
+                    // Подсветка выбранного слота в инвентаре (опционально)
                     if (i == selectedSlot) DrawRect(ix, iy, cellSize, cellSize, new Vector3(1, 1, 1), 0.2f);
 
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(ix + (2 * scale), iy + (2 * scale), 16 * scale, stack.Type);
+                        RenderIcon3D(ix + (1 * scale), iy + (1 * scale), 16 * scale, stack.Type);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -324,6 +343,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             }
             else
             {
+                // --- HUD (Хотбар во время игры) ---
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
                 float hbX = (screenW - hbW) / 2;
@@ -333,7 +353,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
                 float slotStep = 20 * scale;
                 float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
-                DrawRect(selX + (2 * scale), hbY, 20 * scale, 22 * scale, new Vector3(1, 1, 1), 0.25f);
+
+                // Курсор выбора (белый квадрат)
+                DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
