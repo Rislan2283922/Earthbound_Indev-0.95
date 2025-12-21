@@ -597,87 +597,78 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private void HandleInventoryInput()
         {
             float scale = 3.0f;
-            float panelW = 200 * scale;
+            float panelW = 176 * scale;
+            float panelH = 166 * scale;
             float panelX = (Size.X - panelW) / 2;
-            float panelH = 220 * scale;
             float panelY = (Size.Y - panelH) / 2;
-
-            float gridW = 176 * scale * 0.8f;
-            float gridX = panelX + (panelW - gridW) / 2;
-            float gridY = panelY + (20 * scale);
-            float cellSize = 18 * scale * 0.8f;
+            float cellSize = 18 * scale;
+            float gridStartX = panelX + (7 * scale);
+            float gridStartY = panelY + (17 * scale);
+            float hbY = panelY + (142 * scale);
 
             int hoveredSlot = -1;
             Vector2 m = MouseState.Position;
 
-            // 1. Проверяем основной инвентарь
+            // Проверка Хотбара (внизу панели)
+            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+            {
+                float ix = gridStartX + (i * cellSize);
+                float iy = hbY;
+                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize) hoveredSlot = i;
+            }
+
+            // Проверка Инвентаря (3 ряда по 9)
             for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
             {
                 int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                int row = gridIndex / 8;
-                int col = gridIndex % 8;
-                float ix = gridX + 18 + (col * cellSize);
-                float iy = gridY + 38 + (row * cellSize);
-
-                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize)
-                    hoveredSlot = i;
+                int row = gridIndex / 9;
+                int col = gridIndex % 9;
+                float ix = gridStartX + (col * cellSize);
+                float iy = gridStartY + (row * cellSize);
+                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize) hoveredSlot = i;
             }
 
-            // 2. Проверяем хотбар
-            float hbY = gridY + (166 * scale * 0.8f) + (10 * scale);
-            float hbStartX = gridX + (gridW / 2) - ((InventorySystem.HOTBAR_SIZE * cellSize) / 2);
+            // --- ЛОГИКА DRAG & DROP ---
 
-            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
-            {
-                float ix = hbStartX + (i * cellSize);
-                float iy = hbY;
-                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize)
-                    hoveredSlot = i;
-            }
-
-            // Обработка клика
-            if (MouseState.IsButtonPressed(MouseButton.Left))
+            // Если нажали ЛКМ и ничего не тащим -> Берем предмет
+            if (MouseState.IsButtonDown(MouseButton.Left) && inventory.DragStack == null)
             {
                 if (hoveredSlot != -1)
                 {
                     ItemStack clicked = inventory.GetStack(hoveredSlot);
-
-                    // Если ничего не тащим, пытаемся взять
-                    if (inventory.DragStack == null)
+                    if (clicked != null)
                     {
-                        if (clicked != null)
-                        {
-                            inventory.DragStack = clicked;
-                            inventory.SetStack(hoveredSlot, null);
-                        }
+                        inventory.DragStack = clicked;
+                        inventory.SetStack(hoveredSlot, null);
                     }
-                    // Если тащим, пытаемся положить
+                }
+            }
+
+            // Если отпустили ЛКМ и тащим предмет -> Кладем предмет
+            if (!MouseState.IsButtonDown(MouseButton.Left) && inventory.DragStack != null)
+            {
+                if (hoveredSlot != -1)
+                {
+                    ItemStack target = inventory.GetStack(hoveredSlot);
+
+                    if (target == null)
+                    {
+                        inventory.SetStack(hoveredSlot, inventory.DragStack);
+                        inventory.DragStack = null;
+                    }
+                    else if (target.Type == inventory.DragStack.Type)
+                    {
+                        int space = ItemStack.MAX_STACK - target.Count;
+                        int toAdd = Math.Min(space, inventory.DragStack.Count);
+                        target.Count += toAdd;
+                        inventory.DragStack.Count -= toAdd;
+                        if (inventory.DragStack.Count <= 0) inventory.DragStack = null;
+                    }
                     else
                     {
-                        if (clicked == null)
-                        {
-                            inventory.SetStack(hoveredSlot, inventory.DragStack);
-                            inventory.DragStack = null;
-                        }
-                        else
-                        {
-                            // Если одинаковые - складываем
-                            if (clicked.Type == inventory.DragStack.Type)
-                            {
-                                int space = ItemStack.MAX_STACK - clicked.Count;
-                                int toAdd = Math.Min(space, inventory.DragStack.Count);
-                                clicked.Count += toAdd;
-                                inventory.DragStack.Count -= toAdd;
-                                if (inventory.DragStack.Count <= 0) inventory.DragStack = null;
-                            }
-                            else
-                            {
-                                // Если разные - меняем местами
-                                ItemStack temp = clicked;
-                                inventory.SetStack(hoveredSlot, inventory.DragStack);
-                                inventory.DragStack = temp;
-                            }
-                        }
+                        ItemStack temp = target;
+                        inventory.SetStack(hoveredSlot, inventory.DragStack);
+                        inventory.DragStack = temp;
                     }
                 }
             }
@@ -695,20 +686,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
                 else
                 {
-                    int spawnX = 0;
-                    int spawnZ = 0;
-                    int spawnY = 100;
-
-                    for (int y = 128; y > 0; y--)
+                    int sX = 0;
+                    int sZ = 0;
+                    // Ищем землю сверху вниз
+                    for (int y = 120; y > 0; y--)
                     {
-                        if (world.IsBlockSolid(spawnX, y, spawnZ))
+                        BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
+
+                        // Если нашли твердый блок (не воздух, не воду, не листву и не бревно)
+                        // Спавнимся только на земле/камне/песке
+                        if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                         {
-                            spawnY = y + 2;
-                            break;
+                            // Проверяем, что над головой чисто
+                            BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
+                            BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
+
+                            if (up1 != BlockType.LOG && up2 != BlockType.LOG) // Чтобы головой в дерево не попасть
+                            {
+                                camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
+                                break;
+                            }
                         }
                     }
 
-                    camera.position = new Vector3(spawnX + 0.5f, spawnY, spawnZ + 0.5f);
                     PlayerData newData = new PlayerData();
                     newData.SetFromGame(camera, inventory);
                     SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
@@ -846,12 +846,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void RenderSelectionOutline(Vector3i pos)
         {
-            // Рисуем линии чуть больше блока (1.002f), чтобы не мерцали
-            float size = 1.002f;
+            float size = 1.005f; // Чуть больше 1
             float offset = (size - 1.0f) / 2.0f;
-            float x = pos.X - offset;
-            float y = pos.Y - offset;
-            float z = pos.Z - offset;
+
+            // ИСПРАВЛЕНИЕ: Блоки рендерятся от центра, поэтому их границы от (pos-0.5) до (pos+0.5).
+            // Чтобы обводка совпала, нужно сдвинуть начало на -0.5
+            float x = pos.X - 0.5f - offset;
+            float y = pos.Y - 0.5f - offset;
+            float z = pos.Z - 0.5f - offset;
             float w = size;
 
             List<Vector3> verts = new List<Vector3>() {
@@ -872,21 +874,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 new Vector3(x, y, z+w), new Vector3(x, y+w, z+w)
             };
 
+            // ... (остальной код рендера линий тот же) ...
             shader.Bind();
-            // Используем черный оверлей для отрисовки линий
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 1));
-
             outlineVAO.Bind();
             GL.BindBuffer(BufferTarget.ArrayBuffer, outlineVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
-
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
             GL.LineWidth(2.0f);
             GL.DrawArrays(PrimitiveType.Lines, 0, verts.Count);
             GL.LineWidth(1.0f);
-
             outlineVAO.Unbind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
         }
@@ -1016,7 +1014,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             var meta = savedWorlds[index];
             currentWorldFolder = meta.FolderName;
             currentSeed = meta.Seed;
+
+            // СБРОС СОСТОЯНИЯ
             world = new WorldClass(currentWorldFolder, currentSeed);
+            inventory = new InventorySystem(); // Очистить инвентарь от старого мира
+
+            camera.position = new Vector3(0, 100, 0); // Сбросить позицию
+            camera.velocity = Vector3.Zero;
+            camera.smoothRotation = new Vector3(0, -90, 0);
+            camera.rawRotation = new Vector3(0, -90, 0);
+
             isGameLoaded = false;
             CurrentState = GameState.Loading;
         }
@@ -1888,72 +1895,86 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         }
 
         // === 3D ИКОНКА БЛОКА ===
+        // === 3D ИКОНКА БЛОКА (ИСПРАВЛЕННАЯ) ===
         public void RenderIcon3D(float x, float y, float size, BlockType type)
         {
             Prepare();
             TexAtlas.Bind();
 
-            // Цвет листвы для иконки
             Vector3 tint = Vector3.One;
             if (type == BlockType.LEAVES) tint = new Vector3(0.3f, 0.75f, 0.2f);
-            if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f); // Чуть темнее, т.к. освещение
+            if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f);
 
-            // Получаем UV граней
             Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
             List<Vector2> topUV = uvs[Faces.TOP];
-            List<Vector2> sideUV = uvs[Faces.FRONT]; // Или RIGHT
+            List<Vector2> sideUV = uvs[Faces.FRONT];
 
-            // Если трава, используем бок для боковых граней
             if (type == BlockType.GRASS)
             {
                 sideUV = uvs[Faces.FRONT];
-                topUV = uvs[Faces.TOP]; // Зеленый верх
+                topUV = uvs[Faces.TOP];
             }
 
-            // Математика изометрии (примерная)
-            float halfS = size / 2.0f;
-
             // Центр иконки
-            float cx = x + halfS;
-            float cy = y + halfS * 1.2f;
+            float cx = x + size / 2.0f;
+            // Чуть опускаем центр, чтобы иконка была ровно в слоте
+            float cy = y + size / 2.0f + (size * 0.1f);
 
-            float w = halfS * 0.86f; // cos(30)
-            float h = halfS * 0.5f;  // sin(30)
 
-            // 1. Верхняя грань (Top) - Самая светлая
-            // Точки ромба: Top, Right, Bottom, Left (относительно центра грани)
-            float topY = cy - size * 0.4f;
+            // Размеры для изометрии
+            // w = ширина половинки, h = высота "ромба" сверху
+            float w = size * 0.43f; // ~cos(30) * 0.5
+            float h = size * 0.22f; // ~sin(30) * 0.5
+            float drop = size * 0.45f; // Высота боковых граней
 
+            // Сдвинем чуть вниз, чтобы влезло
+            cy += h * 0.5f;
+
+            // 1. ВЕРХНЯЯ ГРАНЬ (Top)
             Vector3 topTint = tint;
-            if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f); // Зеленая трава сверху
+            if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
 
-            DrawQuadIso(cx, topY, w, h, topUV, topTint);
+            // Вершины ромба: Top, Right, Bot, Left (относительно центра cx, cy)
+            // Top: (cx, cy - h)
+            // Right: (cx + w, cy)
+            // Bot: (cx, cy + h)
+            // Left: (cx - w, cy)
 
-            // 2. Левая грань (Left/Front) - Средняя
-            float leftX = cx - w;
-            float sideTopY = topY + h;
-            float sideH = size * 0.5f;
-
-            // Искажаем UV для боков
-            DrawQuadSide(cx, topY + h, -w, h, 0, sideH, sideUV, tint * 0.6f); // Темнее
-
-            // 3. Правая грань (Right) - Самая темная
-            DrawQuadSide(cx, topY + h, w, h, 0, sideH, sideUV, tint * 0.4f);
-        }
-
-        // Рисует ромб сверху
-        private void DrawQuadIso(float cx, float cy, float w, float h, List<Vector2> uv, Vector3 color)
-        {
-            // V0(BotLeft), V1(BotRight), V2(TopRight), V3(TopLeft) в текстуре
-            // Но мы рисуем ромб: Top(cx, cy-h), Right(cx+w, cy), Bot(cx, cy+h), Left(cx-w, cy)
-
-            float[] verts = {
-               cx - w, cy,      uv[0].X, uv[0].Y, // Left
-               cx,     cy + h,  uv[1].X, uv[1].Y, // Bottom
-               cx + w, cy,      uv[2].X, uv[2].Y, // Right
-               cx,     cy - h,  uv[3].X, uv[3].Y  // Top
+            float[] topVerts = {
+                cx - w, cy,      topUV[0].X, topUV[0].Y, // Left
+                cx,     cy + h,  topUV[1].X, topUV[1].Y, // Bot
+                cx + w, cy,      topUV[2].X, topUV[2].Y, // Right
+                cx,     cy - h,  topUV[3].X, topUV[3].Y  // Top
             };
-            RenderQuadCustomVerts(verts, TexAtlas, color, 1.0f);
+            RenderQuadCustomVerts(topVerts, TexAtlas, topTint, 1.0f);
+
+            // 2. ПРАВАЯ ГРАНЬ (Right Face) - Темнее
+            // TopLeft: (cx, cy + h) - это Bot верхней грани
+            // TopRight: (cx + w, cy) - это Right верхней грани
+            // BotRight: (cx + w, cy + drop)
+            // BotLeft: (cx, cy + h + drop)
+
+            float[] rightVerts = {
+                cx,      cy + h + drop, sideUV[0].X, sideUV[0].Y, // BotLeft
+                cx + w,  cy + drop,     sideUV[1].X, sideUV[1].Y, // BotRight
+                cx + w,  cy,            sideUV[2].X, sideUV[2].Y, // TopRight
+                cx,      cy + h,        sideUV[3].X, sideUV[3].Y  // TopLeft
+            };
+            RenderQuadCustomVerts(rightVerts, TexAtlas, tint * 0.5f, 1.0f);
+
+            // 3. ЛЕВАЯ ГРАНЬ (Left Face) - Средняя
+            // TopLeft: (cx - w, cy)
+            // TopRight: (cx, cy + h)
+            // BotRight: (cx, cy + h + drop)
+            // BotLeft: (cx - w, cy + drop)
+
+            float[] leftVerts = {
+                cx - w,  cy + drop,     sideUV[0].X, sideUV[0].Y,
+                cx,      cy + h + drop, sideUV[1].X, sideUV[1].Y,
+                cx,      cy + h,        sideUV[2].X, sideUV[2].Y,
+                cx - w,  cy,            sideUV[3].X, sideUV[3].Y
+            };
+            RenderQuadCustomVerts(leftVerts, TexAtlas, tint * 0.75f, 1.0f);
         }
 
         // Рисует боковую грань (параллелограмм)
@@ -1982,6 +2003,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         }
 
 
+        // ВНИМАНИЕ: Тут правим координаты сетки, чтобы они совпали с картинкой
         public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH)
         {
             float scale = 3.0f;
@@ -1990,34 +2012,37 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             {
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
 
-                float panelW = 200 * scale;
-                float panelH = 220 * scale;
+                float panelW = 176 * scale; // Ширина текстуры инвентаря
+                float panelH = 166 * scale; // Высота текстуры
+
+                // Центрируем панель
                 float panelX = (screenW - panelW) / 2;
                 float panelY = (screenH - panelH) / 2;
 
-                RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1.0f, new Vector2(1, 1));
+                // Рисуем сам фон (Grid)
+                RenderQuad(panelX, panelY, panelW, panelH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
 
-                float gridW = 176 * scale * 0.8f;
-                float gridX = panelX + (panelW - gridW) / 2;
-                float gridY = panelY + (20 * scale);
-                float cellSize = 18 * scale * 0.8f;
+                float cellSize = 18 * scale; // Размер слота 18x18 пикселей
 
-                RenderQuad(gridX, gridY, gridW, 166 * scale * 0.8f, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+                // Отступы внутри текстуры (стандарт Minecraft)
+                float gridStartX = panelX + (7 * scale); // Отступ слева ~7px
+                float gridStartY = panelY + (17 * scale); // Отступ сверху ~17px (для основного инвентаря)
 
+                // 1. ОСНОВНОЙ ИНВЕНТАРЬ (3 ряда по 9)
                 for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
                 {
                     int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                    int row = gridIndex / 8;
-                    int col = gridIndex % 8;
+                    int row = gridIndex / 9; // В ряду 9 слотов! (у тебя было 8, это ошибка для MC текстур)
+                    int col = gridIndex % 9;
 
-                    float ix = gridX + 18 + (col * cellSize);
-                    float iy = gridY + 38 + (row * cellSize);
+                    float ix = gridStartX + (col * cellSize);
+                    float iy = gridStartY + (row * cellSize);
 
                     ItemStack stack = inv.GetStack(i);
-                    // Пропускаем отрисовку, если этот предмет сейчас перетаскивается
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(ix, iy, cellSize * 0.7f, stack.Type); // 3D ICONS
+                        // Рисуем иконку чуть меньше слота
+                        RenderIcon3D(ix + (2 * scale), iy + (2 * scale), 16 * scale, stack.Type);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -2026,21 +2051,22 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     }
                 }
 
-                float hbY = gridY + (166 * scale * 0.8f) + (10 * scale);
-                float hbStartX = gridX + (gridW / 2) - ((InventorySystem.HOTBAR_SIZE * cellSize) / 2);
+                // 2. ХОТБАР В ИНВЕНТАРЕ (внизу)
+                // Отступ сверху для хотбара ~142px
+                float hbY = panelY + (142 * scale);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
-                    float ix = hbStartX + (i * cellSize);
+                    float ix = gridStartX + (i * cellSize);
                     float iy = hbY;
 
-                    DrawRect(ix, iy, cellSize, cellSize, new Vector3(0, 0, 0), 0.3f);
-                    if (i == selectedSlot) DrawRect(ix - 2, iy - 2, cellSize + 4, cellSize + 4, Vector3.One, 0.5f);
+                    // Подсветка хотбара в инвентаре не нужна, или можно добавить
+                    if (i == selectedSlot) DrawRect(ix, iy, cellSize, cellSize, new Vector3(1, 1, 1), 0.2f);
 
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(ix + 2, iy + 2, cellSize * 0.7f, stack.Type); // 3D ICONS
+                        RenderIcon3D(ix + (2 * scale), iy + (2 * scale), 16 * scale, stack.Type);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -2049,6 +2075,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     }
                 }
             }
+
             else
             {
                 float hbW = 182 * scale;
@@ -2155,8 +2182,10 @@ using System.Collections.Generic;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
-    // Добавили LOG и LEAVES
-    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, LOG, LEAVES, AIR }
+    // ИСПРАВЛЕНИЕ: Вернули AIR на место (5-й индекс), новые блоки добавили В КОНЕЦ.
+    // DIRT=0, GRASS=1, STONE=2, WATER=3, SAND=4, AIR=5, LOG=6, LEAVES=7
+    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, AIR, LOG, LEAVES }
+
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 
     public struct FaceData { public List<Vector3> vertices; public List<Vector2> uv; }
@@ -2184,16 +2213,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 case BlockType.DIRT: return 0.5f;
                 case BlockType.SAND: return 0.5f;
                 case BlockType.STONE: return 1.5f;
-                case BlockType.LOG: return 2.0f;     // Дерево тверже
-                case BlockType.LEAVES: return 0.2f;  // Листва мягкая
-                default: return 0.1f;
+                case BlockType.LOG: return 2.0f;
+                case BlockType.LEAVES: return 0.2f;
+                default: return 0.0f; // AIR ломается мгновенно (но мы его не бьем)
             }
-        }
-
-        // Этот метод больше не нужен для 3D иконок, но оставим заглушку
-        public static Vector2 GetIconUV(BlockType type)
-        {
-            return TextureData.blockTypeUVCoord[type][Faces.FRONT][3];
         }
     }
 }
@@ -2445,18 +2468,20 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
-
                 Vector3 color = Vector3.One;
+
                 if (current == BlockType.GRASS)
                 {
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
                     else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
                 }
-                // === ОКРАШИВАНИЕ ЛИСТВЫ ===
+                // === ТЕМНАЯ ЛИСТВА ===
                 else if (current == BlockType.LEAVES)
                 {
-                    color = new Vector3(0.3f, 0.75f, 0.2f); // Зеленый оттенок
+                    // Делаем её темно-зеленой, чтобы не выглядела как неон
+                    color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
+
 
                 if (current == BlockType.WATER)
                 {
@@ -2638,11 +2663,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Vector3 Position;
         public Vector3 Velocity;
         public BlockType Type;
-        public int Count = 1; // <-- Добавили кол-во
+        public int Count = 1;
         public float Age = 0;
         public bool IsDead = false;
-
-        // Кулдаун на объединение, чтобы они не слипались мгновенно и не багали
         public float MergeTimer = 0.0f;
 
         private float rotationY = 0;
@@ -2662,8 +2685,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             Random rnd = new Random();
             float rx = (float)rnd.NextDouble() * 2f - 1f;
             float rz = (float)rnd.NextDouble() * 2f - 1f;
-            Velocity = new Vector3(rx * 1.5f, 4.0f, rz * 1.5f); // Чуть уменьшил разброс
-
+            Velocity = new Vector3(rx * 1.5f, 4.0f, rz * 1.5f);
             BuildMesh();
         }
 
@@ -2687,13 +2709,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             float scale = 0.25f;
 
+            // === ЦВЕТА ===
+            Vector3 baseColor = Vector3.One;
+            // Делаем листву темнее и зеленее
+            if (Type == BlockType.LEAVES) baseColor = new Vector3(0.2f, 0.6f, 0.1f);
+            // Трава (блок в руке)
+            if (Type == BlockType.GRASS) baseColor = new Vector3(0.8f, 0.8f, 0.8f);
+
             foreach (Faces face in Enum.GetValues(typeof(Faces)))
             {
                 var raw = FaceDataRaw.rawVertexData[face];
                 var tex = TextureData.blockTypeUVCoord[Type][face];
 
-                // === ФИКС ЦВЕТА ТРАВЫ ===
-                Vector3 faceColor = Vector3.One;
+                Vector3 faceColor = baseColor;
+
+                // Верх травы красим сочнее
                 if (Type == BlockType.GRASS && face == Faces.TOP)
                 {
                     faceColor = new Vector3(0.35f, 0.85f, 0.25f);
@@ -2723,8 +2753,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         {
             Age += dt;
             MergeTimer += dt;
-
-            // Физика
             Velocity.Y -= GRAVITY * dt;
             Vector3 nextPos = Position + Velocity * dt;
 
@@ -2743,27 +2771,22 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             Position += Velocity * dt;
             rotationY += dt * 2.0f;
-
-            if (Age > 300) IsDead = true; // 5 минут жизни
+            if (Age > 300) IsDead = true;
         }
 
-        // Попытка слияния с другим предметом
         public bool TryMerge(ItemEntity other)
         {
             if (other == this) return false;
             if (other.Type != this.Type) return false;
             if (other.IsDead || this.IsDead) return false;
-            if (this.MergeTimer < 1.0f || other.MergeTimer < 1.0f) return false; // Задержка перед слиянием
+            if (this.MergeTimer < 1.0f || other.MergeTimer < 1.0f) return false;
             if (this.Count + other.Count > ItemStack.MAX_STACK) return false;
 
             float dist = Vector3.Distance(this.Position, other.Position);
             if (dist < 1.0f)
             {
-                // Сливаемся: этот предмет поглощает другой
                 this.Count += other.Count;
                 other.IsDead = true;
-
-                // Эффект "подпрыгивания" при слиянии
                 this.Velocity.Y = 3.0f;
                 return true;
             }
@@ -2772,41 +2795,28 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void Render(ShaderProgram shader)
         {
-            if (vao == null) return; // Защита
+            if (vao == null) return;
             Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-            vao.Bind();
-            ibo.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
-            vao.Unbind();
+            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
         }
 
         public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix)
         {
             if (vao == null) return;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
-
-            vao.Bind();
-            ibo.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
-            vao.Unbind();
+            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
         }
 
         public void Delete()
         {
-            // ОЧЕНЬ ВАЖНО: Отвязываем VAO перед удалением, чтобы не сломать рендер мира
-            GL.BindVertexArray(0);
-            GL.BindBuffer(BufferTarget.ArrayBuffer, 0);
-            GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
-
+            GL.BindVertexArray(0); GL.BindBuffer(BufferTarget.ArrayBuffer, 0); GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0);
             if (vao != null) vao.Delete();
             if (vboPos != null) vboPos.Delete();
             if (vboUV != null) vboUV.Delete();
             if (vboColor != null) vboColor.Delete();
             if (ibo != null) ibo.Delete();
-
-            vao = null; // Чтобы не удалить дважды
+            vao = null;
         }
     }
 }
@@ -3128,8 +3138,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             List<WorldMetadata> worlds = new List<WorldMetadata>();
             if (!Directory.Exists(SavesPath)) return worlds;
 
-            foreach (string dir in Directory.GetDirectories(SavesPath))
+            // ИСПРАВЛЕНИЕ: Сортируем папки по времени последнего изменения (от старых к новым)
+            // Тогда последний элемент списка (Count - 1) ВСЕГДА будет тем миром, который мы только что создали или играли.
+            var directories = new DirectoryInfo(SavesPath).GetDirectories()
+                                .OrderBy(d => d.LastWriteTime)
+                                .ToList();
+
+            foreach (var dirInfo in directories)
             {
+                string dir = dirInfo.FullName;
                 string levelDat = Path.Combine(dir, "level.dat");
                 if (File.Exists(levelDat))
                 {
@@ -3140,7 +3157,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         {
                             worlds.Add(new WorldMetadata
                             {
-                                FolderName = new DirectoryInfo(dir).Name,
+                                FolderName = dirInfo.Name,
                                 Name = lines[0],
                                 Seed = int.Parse(lines[1]),
                                 LastPlayed = lines[2],
@@ -3432,11 +3449,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             return false; // Еще грузим
         }
 
+        // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
             if (Chunks.ContainsKey(coord)) return;
 
-            // 1. Пытаемся загрузить регион, если еще не пробовали
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
             Vector2i regionCoord = new Vector2i(rx, rz);
@@ -3447,14 +3464,26 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 loadedRegions.Add(regionCoord);
             }
 
-            // 2. Если чанк загрузился из файла — отлично. Если нет — генерируем.
+            bool generated = false;
             if (!Chunks.ContainsKey(coord))
             {
                 Chunk c = new Chunk(coord);
                 c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
+                generated = true;
+            }
+
+            // === ФИКС ВОДЫ: Если чанк только что появился (загрузился или сгенерировался) ===
+            // Мы должны обновить его соседей, чтобы они увидели воду/землю на границе
+            if (generated || Chunks.ContainsKey(coord))
+            {
+                QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
+                QueueUpdate(new Vector2i(coord.X - 1, coord.Y));
+                QueueUpdate(new Vector2i(coord.X, coord.Y + 1));
+                QueueUpdate(new Vector2i(coord.X, coord.Y - 1));
             }
         }
+
 
         public void BuildAllMeshes()
         {
