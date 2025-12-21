@@ -23,7 +23,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         Loading,
         Playing,
         Paused,
-        InventoryOpen
+        InventoryOpen,
+        Dead
     }
 
     internal class Game : GameWindow
@@ -63,7 +64,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
         float handSwing = 0.0f;
-
+        float playerHealth = 20.0f;
         // --- ДЛЯ ТРЕЩИН ---
         VAO crackVAO;
         VBO crackVBO, crackUV;
@@ -176,7 +177,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 if (handSwing < 0) handSwing = 0;
             }
 
-            // Обработка перетаскивания предметов
+            // Inventory logic
             if (CurrentState == GameState.InventoryOpen)
             {
                 HandleInventoryInput();
@@ -191,13 +192,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 case GameState.Playing:
                     if (IsFocused && CursorState == CursorState.Grabbed)
                     {
-                        camera.Update(KeyboardState, MouseState, args, world);
+                        // Check Fall Damage from Camera
+                        if (camera.PendingDamage > 0)
+                        {
+                            playerHealth -= camera.PendingDamage;
+                            camera.PendingDamage = 0;
+                            camera.TriggerDamageEffect(); // Red flash & Tilt
+
+                            if (playerHealth <= 0)
+                            {
+                                playerHealth = 0;
+                                CurrentState = GameState.Dead;
+                                CursorState = CursorState.Normal;
+                            }
+                        }
+
+                        // Pass 'false' for isDead
+                        camera.Update(KeyboardState, MouseState, args, world, false);
                         world.UpdateChunksAroundPlayer(camera.position, 8);
                     }
 
                     world.UpdateEntities(dt, camera.position, inventory);
 
-                    // Скролл хотбара
+                    // --- Scroll, Inputs, Breaking/Placing Logic (Same as before) ---
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
                     if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
@@ -205,7 +222,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                     for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
 
-                    // Выкинуть предмет (G)
                     if (KeyboardState.IsKeyPressed(Keys.G))
                     {
                         ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -228,14 +244,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         CursorState = CursorState.Normal;
                     }
 
-                    // --- ФИКС КАМЕРЫ: Используем GetEyePosition и Front ---
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
 
-                    // Ломание (ЛКМ)
                     if (MouseState.IsButtonDown(MouseButton.Left))
                     {
                         if (handSwing == 0) handSwing = 1.0f;
-
                         if (hit.Hit)
                         {
                             if (!isBreaking || breakingTarget != hit.BlockPos)
@@ -244,12 +257,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                                 breakingTarget = hit.BlockPos;
                                 breakingTimer = 0;
                             }
-
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
-
                             breakingTimer += dt;
-
                             if (breakingTimer >= hardness)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
@@ -258,23 +268,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                                 breakingTimer = 0;
                             }
                         }
-                        else
-                        {
-                            isBreaking = false;
-                            breakingTimer = 0;
-                        }
+                        else { isBreaking = false; breakingTimer = 0; }
                     }
-                    else
-                    {
-                        isBreaking = false;
-                        breakingTimer = 0;
-                    }
+                    else { isBreaking = false; breakingTimer = 0; }
 
-                    // Установка (ПКМ)
                     if (MouseState.IsButtonPressed(MouseButton.Right))
                     {
                         if (handSwing == 0) handSwing = 1.0f;
-
                         if (hit.Hit)
                         {
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -282,8 +282,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                             {
                                 Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                 Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-
-                                // Уменьшил дистанцию проверки коллизии, чтобы не ставить блок в себя
                                 if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
@@ -294,16 +292,19 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     }
                     break;
 
+                case GameState.Dead:
+                    // Camera updates in Dead mode (Orbiting)
+                    camera.Update(KeyboardState, MouseState, args, world, true);
+                    break;
+
                 case GameState.InventoryOpen:
                     if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
                     {
-                        // Если предмет "в руке" (перетаскивается), возвращаем его в инвентарь
                         if (inventory.DragStack != null)
                         {
                             inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
                             inventory.DragStack = null;
                         }
-
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
                     }
@@ -408,7 +409,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 if (loadedData != null && loadedData.Y > -50)
                 {
                     loadedData.ApplyToGame(camera, inventory);
+                    playerHealth = loadedData.Health;
                 }
+
                 else
                 {
                     int sX = 0;
@@ -475,8 +478,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 case GameState.Playing:
                 case GameState.InventoryOpen:
                 case GameState.Paused:
+                case GameState.Dead: // <--- ADDED
                     RenderGame();
                     if (CurrentState == GameState.Paused) RenderPauseMenu();
+                    if (CurrentState == GameState.Dead) RenderDeathScreen(); // <--- ADDED
                     break;
             }
 
@@ -495,7 +500,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             shader.Bind();
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));    
 
             Matrix4 model = Matrix4.Identity;
             Matrix4 view = camera.GetViewMatrix();
@@ -556,11 +561,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
 
             uiRenderer.Prepare();
-            if (CurrentState == GameState.Playing) uiRenderer.RenderCrosshair(Size.X, Size.Y);
+            if (CurrentState == GameState.Playing)
+            {
+                uiRenderer.RenderCrosshair(Size.X, Size.Y);
+                // --- DRAW HP HEARTS ---
+                uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
+            }
 
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
 
-            // Если тащим предмет, рисуем его поверх всего под курсором
             if (CurrentState == GameState.InventoryOpen && inventory.DragStack != null)
             {
                 uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer);
@@ -833,7 +842,46 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
             if (DrawButton("Quit", (Size.X - 300) / 2, 370, 300, 50)) PerformSaveAndExit();
         }
+        private void RenderDeathScreen()
+        {
+            uiRenderer.Prepare();
+            // Semi-transparent red background
+            uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0.5f, 0, 0), 0.6f);
 
+            textRenderer.UpdateText("YOU DIED");
+            textRenderer.Render((Size.X / 2) - 130, 100, 1.5f, uiRenderer.GetProjection());
+
+            if (DrawButton("Respawn", (Size.X - 300) / 2, 300, 300, 50))
+            {
+                RespawnPlayer();
+            }
+            if (DrawButton("Back to Menu", (Size.X - 300) / 2, 370, 300, 50))
+            {
+                PerformSaveAndExit();
+            }
+        }
+
+        private void RespawnPlayer()
+        {
+            // Reset logic
+            playerHealth = 20.0f;
+
+            // Find world spawn (same logic as Loading)
+            int sX = 0; int sZ = 0;
+            for (int y = 120; y > 0; y--)
+            {
+                BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
+                if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
+                {
+                    camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
+                    break;
+                }
+            }
+
+            camera.Reset();
+            CurrentState = GameState.Playing;
+            CursorState = CursorState.Grabbed;
+        }
         private void PerformSaveAndExit()
         {
             if (selectedWorldIndex >= 0 && world != null)
@@ -859,6 +907,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                 PlayerData pd = new PlayerData();
                 pd.SetFromGame(camera, inventory);
+                pd.Health = playerHealth; // <--- СОХРАНЯЕМ ХП
                 SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
                 world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
                 SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);

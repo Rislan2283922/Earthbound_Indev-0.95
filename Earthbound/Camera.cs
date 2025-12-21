@@ -33,23 +33,31 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         public Vector3 smoothRotation;
         public Vector3 velocity;
 
-        // Добавили публичное свойство для вектора взгляда
         public Vector3 Front { get; private set; }
 
         // -- COLLISION --
-        // ИСПРАВЛЕНИЕ 1: Уменьшили ширину с 0.8 до 0.6 (стандарт Minecraft)
-        // Это решит проблему, когда ты упираешься в воздух или камера входит в блоки
         private const float PLAYER_WIDTH = 0.6f;
         private const float PLAYER_HEIGHT = 1.8f;
         private const float EYE_LEVEL = 1.62f;
 
         private float currentFov = 75.0f;
         private float bobTimer = 0.0f;
-        // Сохраняем текущее смещение от качания, чтобы использовать в Raycast
         private float currentBobOffset = 0.0f;
 
         private bool firstMove = true;
         private Vector2 lastPos;
+
+        // --- DAMAGE & FALLING ---
+        public float DamageFlash = 0.0f; // 0 to 1 (Red overlay alpha)
+        public float DamageTilt = 0.0f;  // Angle in degrees
+
+        private bool wasGrounded = false;
+        private float airPeakY = 0.0f;
+        public int PendingDamage = 0; // Read by Game.cs
+
+        // --- DEATH CAM ---
+        private float deathTimer = 0.0f;
+        private Vector3 deathCenter = Vector3.Zero;
 
         public Camera(float width, float height, Vector3 position)
         {
@@ -58,7 +66,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             this.position = position;
             this.rawRotation = new Vector3(0, -90, 0);
             this.smoothRotation = rawRotation;
-            UpdateVectors(); // Инициализируем вектор Front
+            this.airPeakY = position.Y;
+            UpdateVectors();
         }
 
         public void UpdateSize(float width, float height)
@@ -67,7 +76,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             SCREENHEIGHT = height;
         }
 
-        // Метод для получения точной позиции глаз (для Raycast)
         public Vector3 GetEyePosition()
         {
             return position + new Vector3(0, EYE_LEVEL + currentBobOffset, 0);
@@ -87,29 +95,85 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         public Matrix4 GetViewMatrix()
         {
-            // Обновляем векторы перед созданием матрицы
             UpdateVectors();
 
-            // Рассчитываем качание камеры
             currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
             if (velocity.Length < 0.5f) currentBobOffset = 0;
 
             Vector3 eyePos = GetEyePosition();
 
-            return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY);
+            // Apply Damage Tilt (Rotate Z)
+            Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt));
+
+            return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY) * tiltMat;
         }
 
         public Matrix4 GetProjectionMatrix()
         {
-            // ИСПРАВЛЕНИЕ 2: Увеличили ближнюю плоскость с 0.05f до 0.1f
-            // Это помогает уменьшить эффект X-Ray при втыкании в стену
             return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
         }
 
-        internal void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world)
+        public void TriggerDamageEffect()
+        {
+            DamageFlash = 0.8f; // Bright red flash
+            DamageTilt = 10.0f; // Tilt left
+        }
+
+        public void Reset()
+        {
+            velocity = Vector3.Zero;
+            DamageFlash = 0;
+            DamageTilt = 0;
+            PendingDamage = 0;
+            airPeakY = position.Y;
+            smoothRotation = rawRotation;
+            deathTimer = 0;
+        }
+
+        internal void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world, bool isDead)
         {
             float dt = (float)e.Time;
             if (dt > 0.1f) dt = 0.1f;
+
+            // --- DAMAGE EFFECTS DECAY ---
+            if (DamageFlash > 0)
+            {
+                DamageFlash -= dt * 2.0f; // Fade out red
+                if (DamageFlash < 0) DamageFlash = 0;
+            }
+
+            if (MathF.Abs(DamageTilt) > 0.1f)
+            {
+                // Smoothly return tilt to 0
+                DamageTilt = MathHelper.Lerp(DamageTilt, 0, dt * 5.0f);
+            }
+
+            // --- DEATH CAMERA LOGIC ---
+            if (isDead)
+            {
+                if (deathTimer == 0) deathCenter = position; // Capture death spot
+                deathTimer += dt;
+
+                // Spiral up and around
+                float radius = 5.0f;
+                float speed = 0.5f;
+                float height = Math.Min(deathTimer * 2.0f, 10.0f);
+
+                position.X = deathCenter.X + MathF.Cos(deathTimer * speed) * radius;
+                position.Z = deathCenter.Z + MathF.Sin(deathTimer * speed) * radius;
+                position.Y = deathCenter.Y + height;
+
+                // Look at death body (center)
+                Vector3 direction = (deathCenter - position).Normalized();
+                rawRotation.Y = MathHelper.RadiansToDegrees(MathF.Atan2(direction.Z, direction.X));
+                rawRotation.X = MathHelper.RadiansToDegrees(MathF.Asin(direction.Y));
+
+                smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * 5.0f);
+                return; // Stop processing movement
+            }
+
+
+            // --- NORMAL MOVEMENT ---
 
             if (firstMove) { lastPos = new Vector2(mouse.X, mouse.Y); firstMove = false; }
             float deltaX = mouse.X - lastPos.X;
@@ -125,6 +189,35 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             bool isSprinting = input.IsKeyDown(Keys.LeftAlt);
             bool inWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
             bool onGround = IsGrounded(world);
+
+            // --- FALL DAMAGE LOGIC ---
+            if (!onGround && !inWater)
+            {
+                // In air: track highest point
+                if (position.Y > airPeakY) airPeakY = position.Y;
+            }
+
+            if (onGround && !wasGrounded && !inWater)
+            {
+                // Just landed
+                float fallDistance = airPeakY - position.Y;
+                if (fallDistance > 4.0f)
+                {
+                    // Damage calculation: 1 dmg per block after 3 blocks? 
+                    // Let's do: (Distance - 3)
+                    int dmg = (int)(fallDistance - 3.0f);
+                    if (dmg > 0) PendingDamage += dmg;
+                }
+                airPeakY = position.Y;
+            }
+            else if (onGround || inWater)
+            {
+                // Reset peak if on ground/water to prevent accumulation
+                airPeakY = position.Y;
+            }
+
+            wasGrounded = onGround;
+            // -------------------------
 
             float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
             Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
@@ -168,15 +261,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
             }
 
-            // Коллизия X
+            // Collisions
             position.X += velocity.X * dt;
             if (CheckCollision(position, world)) position.X -= velocity.X * dt;
 
-            // Коллизия Z
             position.Z += velocity.Z * dt;
             if (CheckCollision(position, world)) position.Z -= velocity.Z * dt;
 
-            // Коллизия Y
             position.Y += velocity.Y * dt;
             if (CheckCollision(position, world))
             {
@@ -200,7 +291,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private bool IsGrounded(WorldClass world)
         {
             if (world == null) return false;
-            // Проверяем чуть ниже ног
             return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
         }
 
@@ -208,19 +298,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             if (world == null) return false;
 
-            // Радиус игрока (половина ширины)
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
-            // Проверяем углы bounding box'а игрока
-            // Floor важен, чтобы корректно работать с отрицательными координатами
             int minX = (int)MathF.Floor(pos.X - r);
             int maxX = (int)MathF.Floor(pos.X + r);
             int minZ = (int)MathF.Floor(pos.Z - r);
             int maxZ = (int)MathF.Floor(pos.Z + r);
 
             int minY = (int)MathF.Floor(pos.Y);
-            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f); // Чуть меньше высоты, чтобы головой не цеплять верхний блок при прыжке
+            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f);
 
             for (int x = minX; x <= maxX; x++)
             {
