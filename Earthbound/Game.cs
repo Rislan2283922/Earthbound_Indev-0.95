@@ -868,13 +868,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private void RenderDeathScreen()
         {
             uiRenderer.Prepare();
-            // Красный полупрозрачный фон
+            // Фон
             uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0.5f, 0, 0), 0.6f);
 
             // Текст "YOU DIED"
-            // (Size.X / 2) - 140 (примерно половина ширины текста при масштабе 2.0)
+            // Смещаем сильнее влево. (Size.X / 2) - 220
             textRenderer.UpdateText("YOU DIED");
-            textRenderer.Render((Size.X / 2) - 140, Size.Y / 3, 2.0f, uiRenderer.GetProjection());
+            textRenderer.Render((Size.X / 2) - 220, Size.Y / 3, 2.0f, uiRenderer.GetProjection());
 
             float btnW = 300;
             float btnX = (Size.X - btnW) / 2;
