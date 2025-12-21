@@ -58,6 +58,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         float breakingTimer = 0.0f;
         Vector3i breakingTarget;
 
+        // --- ДЛЯ РУКИ ---
+        ItemEntity handItemEntity;
+
         public Game(int width, int height)
             : base(GameWindowSettings.Default, new NativeWindowSettings()
             {
@@ -70,15 +73,27 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
 
-            try
+            // ЗАГРУЗКА ИКОНКИ
+            string iconPath = "assets/game_icon.ico";
+            if (File.Exists(iconPath))
             {
-                using (var stream = File.OpenRead("assets/game_icon.ico"))
+                try
                 {
-                    var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
-                    Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
+                    using (var stream = File.OpenRead(iconPath))
+                    {
+                        var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+                        Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
+                    }
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"Icon error: {e.Message}");
                 }
             }
-            catch { }
+            else
+            {
+                Console.WriteLine($"Icon not found at: {Path.GetFullPath(iconPath)}");
+            }
         }
 
         protected override void OnLoad()
@@ -99,6 +114,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
+
+            // Инициализация пустышки для руки
+            handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -134,7 +152,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                     world.UpdateEntities(dt, camera.position, inventory);
 
-                    // Hotbar Scroll
+                    // Скролл
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
                     if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
@@ -142,6 +160,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                     for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
 
+                    // Выкинуть (G)
                     if (KeyboardState.IsKeyPressed(Keys.G))
                     {
                         ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -164,10 +183,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         CursorState = CursorState.Normal;
                     }
 
-                    // Interaction
+                    // Интерактив
                     RaycastResult hit = Physics.Raycast(camera.position + new Vector3(0, 1.62f, 0), camera.GetViewMatrix().Inverted().Row2.Xyz * -1, 5.0f, world);
 
-                    // Break
+                    // Ломание (ЛКМ)
                     if (MouseState.IsButtonDown(MouseButton.Left) && hit.Hit)
                     {
                         if (!isBreaking || breakingTarget != hit.BlockPos)
@@ -196,15 +215,19 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         breakingTimer = 0;
                     }
 
-                    // Place
+                    // Установка (ПКМ)
                     if (MouseState.IsButtonPressed(MouseButton.Right) && hit.Hit)
                     {
                         ItemStack current = inventory.GetStack(selectedHotbarSlot);
                         if (current != null)
                         {
                             Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-                            inventory.ConsumeItem(selectedHotbarSlot, 1);
+                            // Простейшая проверка, чтобы не ставить в себя
+                            if (Vector3.Distance(camera.position, new Vector3(placePos.X + 0.5f, placePos.Y, placePos.Z + 0.5f)) > 1.5f)
+                            {
+                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                            }
                         }
                     }
                     break;
@@ -231,7 +254,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             if (world.GenerateSpawnArea(6))
             {
-                // Try Load Player
+                // Попытка загрузки игрока
                 PlayerData loadedData = SaveManager.LoadPlayer(currentWorldFolder, "Player");
                 if (loadedData != null)
                 {
@@ -239,7 +262,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
                 else
                 {
-                    // New Player
+                    // Новый игрок - ищем спавн
                     int bestX = 0;
                     int bestZ = 0;
                     int maxY = -100;
@@ -264,8 +287,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     }
                     if (maxY < 0) maxY = 80;
                     camera.position = new Vector3(bestX + 0.5f, maxY + 2.5f, bestZ + 0.5f);
-                    // Starter Kit
+
+                    // Стартовый набор
                     inventory.AddItem(BlockType.DIRT, 64);
+                    inventory.AddItem(BlockType.STONE, 32);
                 }
 
                 world.BuildAllMeshes();
@@ -340,26 +365,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 world.RenderTransparent(shader);
             }
 
-            // Draw Hand (Simplified)
+            // --- РЕНДЕР РУКИ ---
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
             if (held != null && CurrentState == GameState.Playing)
             {
+                // Очищаем Depth Buffer, чтобы рука рисовалась поверх всего (опционально, но помогает избежать клиппинга об стены)
                 GL.Clear(ClearBufferMask.DepthBufferBit);
+
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
-                Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
+                Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY); // Камера в 0, смотрит в -Z
+
+                // Сдвигаем блок вправо и вниз, чуть вперед от камеры
+                // 0.5 (право), -0.5 (низ), -1.0 (вперед)
                 Matrix4 handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45))
                                   * Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10))
                                   * Matrix4.CreateTranslation(0.5f, -0.6f, -1.0f);
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref handModel);
+                // Model матрица будет передана внутри RenderWithModel
 
-                // Hack: Render a single item entity in hand position
-                ItemEntity handEnt = new ItemEntity(Vector3.Zero, held.Type);
-                handEnt.Age = 0; // stop bounce
-                handEnt.Render(shader);
-                handEnt.Delete();
+                // Обновляем тип и рисуем
+                handItemEntity.SetType(held.Type);
+                handItemEntity.RenderWithModel(shader, handModel);
             }
 
             uiRenderer.Prepare();

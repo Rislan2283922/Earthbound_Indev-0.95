@@ -34,6 +34,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             BuildMesh();
         }
 
+        // --- НОВЫЙ МЕТОД: Обновление типа для руки ---
+        public void SetType(BlockType newType)
+        {
+            if (Type != newType)
+            {
+                Type = newType;
+                Delete(); // Удаляем старый меш
+                BuildMesh(); // Строим новый
+            }
+        }
+
         private void BuildMesh()
         {
             List<Vector3> verts = new List<Vector3>();
@@ -97,6 +108,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void Render(ShaderProgram shader)
         {
+            // Рендер для мира (с физикой)
             Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
@@ -106,9 +118,25 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             vao.Unbind();
         }
 
+        // --- НОВЫЙ МЕТОД: Рендер для руки (без физики) ---
+        public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix)
+        {
+            // Используем переданную матрицу (HandModel), а не вычисляем свою
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
+
+            vao.Bind();
+            ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+        }
+
         public void Delete()
         {
-            vao.Delete(); vboPos.Delete(); vboUV.Delete(); vboColor.Delete(); ibo.Delete();
+            if (vao != null) vao.Delete();
+            if (vboPos != null) vboPos.Delete();
+            if (vboUV != null) vboUV.Delete();
+            if (vboColor != null) vboColor.Delete();
+            if (ibo != null) ibo.Delete();
         }
     }
 }
