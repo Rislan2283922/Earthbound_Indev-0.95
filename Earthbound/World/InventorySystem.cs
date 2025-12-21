@@ -25,6 +25,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public const int HOTBAR_SIZE = 9;
         public const int TOTAL_SIZE = 9 + (8 * 6);
 
+        // --- НОВОЕ: Предмет, который мы "держим" мышкой ---
+        public ItemStack DragStack;
+
         public InventorySystem()
         {
             Slots = new ItemStack[TOTAL_SIZE];

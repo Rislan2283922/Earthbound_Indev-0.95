@@ -25,9 +25,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         public Texture TexInventoryGrid;
 
         public Texture TexPanelBig;
-        public Texture TexPanelMedium;
-        public Texture TexPanelSmall;
-
         public Texture TexAtlas;
 
         private int whiteTextureID;
@@ -44,10 +41,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
             TexInventoryGrid = new Texture("UI/HUD/inventory/inventory_grid_8x6.png");
-
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
-            TexPanelMedium = new Texture("UI/HUD/panels/panel_medium.png");
-            TexPanelSmall = new Texture("UI/HUD/panels/panel_small.png");
 
             TexAtlas = new Texture("atlas.png");
 
@@ -86,25 +80,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             projectionMatrix = Matrix4.CreateOrthographicOffCenter(0, width, height, 0, -1f, 1f);
         }
 
-        private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
+        public void RenderQuadCustomVerts(float[] verts, Texture texture, Vector3 color, float alpha)
         {
             uiShader.Bind();
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
-            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), tiling);
 
             GL.ActiveTexture(TextureUnit.Texture0);
             if (texture != null) texture.Bind();
             else GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
-
-            float[] verts = {
-                x,     y,       0.0f * tiling.X, 1.0f * tiling.Y,
-                x + w, y,       1.0f * tiling.X, 1.0f * tiling.Y,
-                x + w, y + h,   1.0f * tiling.X, 0.0f * tiling.Y,
-                x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y
-            };
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
             GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
@@ -112,6 +98,17 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             GL.BindVertexArray(vao);
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
             GL.BindVertexArray(0);
+        }
+
+        private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
+        {
+            float[] verts = {
+                x,     y,       0.0f * tiling.X, 1.0f * tiling.Y,
+                x + w, y,       1.0f * tiling.X, 1.0f * tiling.Y,
+                x + w, y + h,   1.0f * tiling.X, 0.0f * tiling.Y,
+                x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y
+            };
+            RenderQuadCustomVerts(verts, texture, color, alpha);
         }
 
         public void Prepare()
@@ -158,45 +155,105 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
         }
 
-        public void RenderIcon(float x, float y, float size, BlockType type)
+        // === 3D ИКОНКА БЛОКА ===
+        public void RenderIcon3D(float x, float y, float size, BlockType type)
         {
             Prepare();
-            Vector2 uv = BlockStats.GetIconUV(type);
-            float step = 1f / 16f;
-
-            uiShader.Bind();
-            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
-            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
-            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
-            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
-            GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
-
             TexAtlas.Bind();
 
-            float u0 = uv.X;
-            float v0 = uv.Y;
-            float u1 = uv.X + step;
-            float v1 = uv.Y + step;
+            // Цвет листвы для иконки
+            Vector3 tint = Vector3.One;
+            if (type == BlockType.LEAVES) tint = new Vector3(0.3f, 0.75f, 0.2f);
+            if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f); // Чуть темнее, т.к. освещение
+
+            // Получаем UV граней
+            Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
+            List<Vector2> topUV = uvs[Faces.TOP];
+            List<Vector2> sideUV = uvs[Faces.FRONT]; // Или RIGHT
+
+            // Если трава, используем бок для боковых граней
+            if (type == BlockType.GRASS)
+            {
+                sideUV = uvs[Faces.FRONT];
+                topUV = uvs[Faces.TOP]; // Зеленый верх
+            }
+
+            // Математика изометрии (примерная)
+            float halfS = size / 2.0f;
+
+            // Центр иконки
+            float cx = x + halfS;
+            float cy = y + halfS * 1.2f;
+
+            float w = halfS * 0.86f; // cos(30)
+            float h = halfS * 0.5f;  // sin(30)
+
+            // 1. Верхняя грань (Top) - Самая светлая
+            // Точки ромба: Top, Right, Bottom, Left (относительно центра грани)
+            float topY = cy - size * 0.4f;
+
+            Vector3 topTint = tint;
+            if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f); // Зеленая трава сверху
+
+            DrawQuadIso(cx, topY, w, h, topUV, topTint);
+
+            // 2. Левая грань (Left/Front) - Средняя
+            float leftX = cx - w;
+            float sideTopY = topY + h;
+            float sideH = size * 0.5f;
+
+            // Искажаем UV для боков
+            DrawQuadSide(cx, topY + h, -w, h, 0, sideH, sideUV, tint * 0.6f); // Темнее
+
+            // 3. Правая грань (Right) - Самая темная
+            DrawQuadSide(cx, topY + h, w, h, 0, sideH, sideUV, tint * 0.4f);
+        }
+
+        // Рисует ромб сверху
+        private void DrawQuadIso(float cx, float cy, float w, float h, List<Vector2> uv, Vector3 color)
+        {
+            // V0(BotLeft), V1(BotRight), V2(TopRight), V3(TopLeft) в текстуре
+            // Но мы рисуем ромб: Top(cx, cy-h), Right(cx+w, cy), Bot(cx, cy+h), Left(cx-w, cy)
 
             float[] verts = {
-                x,        y,        u0, v1,
-                x + size, y,        u1, v1,
-                x + size, y + size, u1, v0,
-                x,        y + size, u0, v0
+               cx - w, cy,      uv[0].X, uv[0].Y, // Left
+               cx,     cy + h,  uv[1].X, uv[1].Y, // Bottom
+               cx + w, cy,      uv[2].X, uv[2].Y, // Right
+               cx,     cy - h,  uv[3].X, uv[3].Y  // Top
             };
-
-            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
-            GL.BindVertexArray(vao);
-            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
-            GL.BindVertexArray(0);
+            RenderQuadCustomVerts(verts, TexAtlas, color, 1.0f);
         }
+
+        // Рисует боковую грань (параллелограмм)
+        private void DrawQuadSide(float cx, float cy, float dx, float dy, float sx, float sy, List<Vector2> uv, Vector3 color)
+        {
+            // Центр - это верхняя точка шва
+            // dx, dy - смещение к краю (влево-вверх или вправо-вверх)
+            // sx, sy - смещение вниз (высота)
+
+            // Для правой грани: dx>0, dy>0. 
+            // TopLeft = cx, cy
+            // TopRight = cx+dx, cy-dy (на самом деле cy+dy так как Y вниз растет? Нет, в UI Y вниз.
+            // Давай проще: 
+            // V0: Center (Top Left/Right local) -> cx, cy
+            // V1: Outer Top -> cx+dx, cy+dy
+            // V2: Outer Bot -> cx+dx, cy+dy+sy
+            // V3: Center Bot -> cx, cy+sy
+
+            float[] verts = {
+               cx,      cy + sy,      uv[0].X, uv[0].Y, // Bot-Inner
+               cx + dx, cy + dy + sy, uv[1].X, uv[1].Y, // Bot-Outer
+               cx + dx, cy + dy,      uv[2].X, uv[2].Y, // Top-Outer
+               cx,      cy,           uv[3].X, uv[3].Y  // Top-Inner
+            };
+            RenderQuadCustomVerts(verts, TexAtlas, color, 1.0f);
+        }
+
 
         public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH)
         {
             float scale = 3.0f;
 
-            // Если открыт БОЛЬШОЙ инвентарь (на E)
             if (showBigInv)
             {
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
@@ -209,15 +266,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                 RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1.0f, new Vector2(1, 1));
 
                 float gridW = 176 * scale * 0.8f;
-                float gridH = 166 * scale * 0.8f;
                 float gridX = panelX + (panelW - gridW) / 2;
                 float gridY = panelY + (20 * scale);
-
-                RenderQuad(gridX, gridY, gridW, gridH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
-
-                float startGridX = gridX + (15 * scale * 0.8f / 0.7f);
-                float startGridY = gridY + (35 * scale * 0.8f / 0.7f);
                 float cellSize = 18 * scale * 0.8f;
+
+                RenderQuad(gridX, gridY, gridW, 166 * scale * 0.8f, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
 
                 for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
                 {
@@ -229,9 +282,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     float iy = gridY + 38 + (row * cellSize);
 
                     ItemStack stack = inv.GetStack(i);
-                    if (stack != null)
+                    // Пропускаем отрисовку, если этот предмет сейчас перетаскивается
+                    if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon(ix, iy, cellSize * 0.8f, stack.Type);
+                        RenderIcon3D(ix, iy, cellSize * 0.7f, stack.Type); // 3D ICONS
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -240,8 +294,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     }
                 }
 
-                // Хотбар внутри панели
-                float hbY = gridY + gridH + (10 * scale);
+                float hbY = gridY + (166 * scale * 0.8f) + (10 * scale);
                 float hbStartX = gridX + (gridW / 2) - ((InventorySystem.HOTBAR_SIZE * cellSize) / 2);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
@@ -250,16 +303,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     float iy = hbY;
 
                     DrawRect(ix, iy, cellSize, cellSize, new Vector3(0, 0, 0), 0.3f);
-
-                    if (i == selectedSlot)
-                    {
-                        DrawRect(ix - 2, iy - 2, cellSize + 4, cellSize + 4, Vector3.One, 0.5f);
-                    }
+                    if (i == selectedSlot) DrawRect(ix - 2, iy - 2, cellSize + 4, cellSize + 4, Vector3.One, 0.5f);
 
                     ItemStack stack = inv.GetStack(i);
-                    if (stack != null)
+                    if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon(ix + 2, iy + 2, cellSize * 0.8f, stack.Type);
+                        RenderIcon3D(ix + 2, iy + 2, cellSize * 0.7f, stack.Type); // 3D ICONS
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -268,16 +317,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                     }
                 }
             }
-            // ОБЫЧНЫЙ ХУД
             else
             {
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
-
                 float hbX = (screenW - hbW) / 2;
-
-                // === ИСПРАВЛЕНИЕ ПОЛОЖЕНИЯ ХОТБАРА ===
-                // Делаем отступ 50 пикселей от низа, чтобы точно было видно
                 float hbY = screenH - hbH - 50;
 
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
@@ -294,7 +338,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                         float ix = hbX + (3 * scale) + (i * 20 * scale);
                         float iy = hbY + (3 * scale);
 
-                        RenderIcon(ix, iy, 16 * scale, stack.Type);
+                        RenderIcon3D(ix, iy, 16 * scale, stack.Type); // 3D ICONS
 
                         if (stack.Count > 1)
                         {
@@ -303,6 +347,18 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                         }
                     }
                 }
+            }
+        }
+
+        // Рисует предмет, который мы тащим мышкой
+        public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr)
+        {
+            if (stack == null) return;
+            RenderIcon3D(mx - 20, my - 20, 40, stack.Type);
+            if (stack.Count > 1)
+            {
+                tr.UpdateText(stack.Count.ToString());
+                tr.Render(mx, my, 0.4f, projectionMatrix);
             }
         }
 

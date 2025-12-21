@@ -2,6 +2,7 @@
 using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using System.Collections.Generic;
+using System;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
@@ -86,6 +87,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void GenerateBlocks(WorldClass world)
         {
+            // 1. Ландшафт
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -119,6 +121,64 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         }
                         else if (y <= SEA_LEVEL) type = BlockType.WATER;
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+                    }
+                }
+            }
+
+            // 2. Деревья (Простая генерация)
+            Random rnd = new Random(Coord.GetHashCode()); // Детерминированный рандом для чанка
+            int treeCount = rnd.Next(2, 6); // 2-5 деревьев на чанк
+
+            for (int t = 0; t < treeCount; t++)
+            {
+                int tx = rnd.Next(2, SIZE - 2); // Отступ от края, чтобы листва не обрезалась жестко
+                int tz = rnd.Next(2, SIZE - 2);
+
+                // Ищем высоту земли
+                int groundY = -1;
+                for (int y = HEIGHT - 1; y > 0; y--)
+                {
+                    BlockType bt = chunkBlocks[tx, y, tz].type;
+                    if (bt == BlockType.GRASS)
+                    {
+                        groundY = y;
+                        break;
+                    }
+                    if (bt == BlockType.WATER || bt == BlockType.SAND) break; // Не сажаем на воду/песок
+                }
+
+                if (groundY != -1)
+                {
+                    // Сажаем дерево
+                    int treeH = rnd.Next(4, 6);
+
+                    // Ствол
+                    for (int i = 1; i <= treeH; i++)
+                        SetBlock(tx, groundY + i, tz, BlockType.LOG);
+
+                    // Листва
+                    for (int ly = groundY + treeH - 2; ly <= groundY + treeH + 1; ly++)
+                    {
+                        for (int lx = tx - 2; lx <= tx + 2; lx++)
+                        {
+                            for (int lz = tz - 2; lz <= tz + 2; lz++)
+                            {
+                                if (lx == tx && lz == tz && ly < groundY + treeH) continue; // Не заменяем ствол
+
+                                // Проверка границ чанка для листвы (обрежется, но для туториала сойдет)
+                                if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
+                                {
+                                    if (chunkBlocks[lx, ly, lz].type == BlockType.AIR)
+                                    {
+                                        // Шанс убрать углы для округлости
+                                        if (Math.Abs(lx - tx) == 2 && Math.Abs(lz - tz) == 2 && rnd.NextDouble() > 0.4) continue;
+                                        if (ly == groundY + treeH + 1 && (Math.Abs(lx - tx) > 1 || Math.Abs(lz - tz) > 1)) continue;
+
+                                        SetBlock(lx, ly, lz, BlockType.LEAVES);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -165,12 +225,19 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             if (current == BlockType.WATER)
             {
                 if (neighbor == BlockType.WATER) draw = false;
-                else if (neighbor == BlockType.AIR) draw = true;
+                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true; // Видно через листву
                 else draw = false;
+            }
+            else if (current == BlockType.LEAVES)
+            {
+                // Листву рисуем, если сосед воздух, вода или другая листва (для объема)
+                // Но чтобы сэкономить FPS, часто не рисуют грани между листвой. 
+                // Для простоты: рисуем, если сосед не солидный.
+                if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
             }
             else
             {
-                if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
+                if (neighbor == BlockType.AIR || neighbor == BlockType.WATER || neighbor == BlockType.LEAVES) draw = true;
                 else draw = false;
             }
 
@@ -183,6 +250,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 {
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
                     else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
+                }
+                // === ОКРАШИВАНИЕ ЛИСТВЫ ===
+                else if (current == BlockType.LEAVES)
+                {
+                    color = new Vector3(0.3f, 0.75f, 0.2f); // Зеленый оттенок
                 }
 
                 if (current == BlockType.WATER)

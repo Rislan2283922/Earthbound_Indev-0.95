@@ -52,7 +52,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         int frames = 0;
         double frameTime = 0;
 
-        // Словарь для иконок миров
         Dictionary<string, Texture> worldIcons = new Dictionary<string, Texture>();
 
         InventorySystem inventory;
@@ -63,8 +62,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
-
-        // --- ДЛЯ АНИМАЦИИ ---
         float handSwing = 0.0f;
 
         // --- ДЛЯ ТРЕЩИН ---
@@ -72,6 +69,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         VBO crackVBO, crackUV;
         IBO crackIBO;
         bool crackInit = false;
+
+        // --- ДЛЯ ОБВОДКИ (OUTLINE) ---
+        VAO outlineVAO;
+        VBO outlineVBO;
+        bool outlineInit = false;
 
         public Game(int width, int height)
             : base(GameWindowSettings.Default, new NativeWindowSettings()
@@ -85,7 +87,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
 
-            // ЗАГРУЗКА ИКОНКИ
             string iconPath = "assets/game_icon.ico";
             if (File.Exists(iconPath))
             {
@@ -123,10 +124,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
 
-            // Инициализация пустышки для руки
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
-            // Инициализация системы трещин
+            // Инициализация трещин
             crackVAO = new VAO();
             crackVAO.Bind();
             crackVBO = new VBO(new List<Vector3>());
@@ -135,12 +135,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             crackVAO.LinkToVAO(0, 3, crackVBO);
             crackVAO.LinkToVAO(1, 2, crackUV);
-            // Заглушка для цвета, чтобы шейдер не ругался
             VBO dummyColor = new VBO(new List<Vector3>());
             crackVAO.LinkToVAO(2, 3, dummyColor);
-
             crackVAO.Unbind();
             crackInit = true;
+
+            // Инициализация обводки (Outline)
+            outlineVAO = new VAO();
+            outlineVAO.Bind();
+            outlineVBO = new VBO(new List<Vector3>());
+            outlineVAO.LinkToVAO(0, 3, outlineVBO);
+            // Заглушки, так как шейдер требует эти атрибуты
+            outlineVAO.LinkToVAO(1, 2, new VBO(new List<Vector2>()));
+            outlineVAO.LinkToVAO(2, 3, new VBO(new List<Vector3>()));
+            outlineVAO.Unbind();
+            outlineInit = true;
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -161,11 +170,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             float dt = (float)args.Time;
 
-            // Анимация руки
             if (handSwing > 0)
             {
                 handSwing -= dt * 5.0f;
                 if (handSwing < 0) handSwing = 0;
+            }
+
+            // Обработка перетаскивания предметов
+            if (CurrentState == GameState.InventoryOpen)
+            {
+                HandleInventoryInput();
             }
 
             switch (CurrentState)
@@ -183,7 +197,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                     world.UpdateEntities(dt, camera.position, inventory);
 
-                    // Скролл
+                    // Скролл хотбара
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
                     if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
@@ -191,7 +205,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                     for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
 
-                    // Выкинуть (G)
+                    // Выкинуть предмет (G)
                     if (KeyboardState.IsKeyPressed(Keys.G))
                     {
                         ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -214,8 +228,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         CursorState = CursorState.Normal;
                     }
 
-                    // Интерактив
+                    // --- ФИКС КАМЕРЫ: Используем GetEyePosition и Front ---
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
+
                     // Ломание (ЛКМ)
                     if (MouseState.IsButtonDown(MouseButton.Left))
                     {
@@ -267,7 +282,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                             {
                                 Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                 Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-                                if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 1.3f)
+
+                                // Уменьшил дистанцию проверки коллизии, чтобы не ставить блок в себя
+                                if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
                                     inventory.ConsumeItem(selectedHotbarSlot, 1);
@@ -280,6 +297,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 case GameState.InventoryOpen:
                     if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
                     {
+                        // Если предмет "в руке" (перетаскивается), возвращаем его в инвентарь
+                        if (inventory.DragStack != null)
+                        {
+                            inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
+                            inventory.DragStack = null;
+                        }
+
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
                     }
@@ -295,38 +319,121 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
         }
 
+        private void HandleInventoryInput()
+        {
+            float scale = 3.0f;
+            float panelW = 200 * scale;
+            float panelX = (Size.X - panelW) / 2;
+            float panelH = 220 * scale;
+            float panelY = (Size.Y - panelH) / 2;
+
+            float gridW = 176 * scale * 0.8f;
+            float gridX = panelX + (panelW - gridW) / 2;
+            float gridY = panelY + (20 * scale);
+            float cellSize = 18 * scale * 0.8f;
+
+            int hoveredSlot = -1;
+            Vector2 m = MouseState.Position;
+
+            // 1. Проверяем основной инвентарь
+            for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
+            {
+                int gridIndex = i - InventorySystem.HOTBAR_SIZE;
+                int row = gridIndex / 8;
+                int col = gridIndex % 8;
+                float ix = gridX + 18 + (col * cellSize);
+                float iy = gridY + 38 + (row * cellSize);
+
+                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize)
+                    hoveredSlot = i;
+            }
+
+            // 2. Проверяем хотбар
+            float hbY = gridY + (166 * scale * 0.8f) + (10 * scale);
+            float hbStartX = gridX + (gridW / 2) - ((InventorySystem.HOTBAR_SIZE * cellSize) / 2);
+
+            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+            {
+                float ix = hbStartX + (i * cellSize);
+                float iy = hbY;
+                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize)
+                    hoveredSlot = i;
+            }
+
+            // Обработка клика
+            if (MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                if (hoveredSlot != -1)
+                {
+                    ItemStack clicked = inventory.GetStack(hoveredSlot);
+
+                    // Если ничего не тащим, пытаемся взять
+                    if (inventory.DragStack == null)
+                    {
+                        if (clicked != null)
+                        {
+                            inventory.DragStack = clicked;
+                            inventory.SetStack(hoveredSlot, null);
+                        }
+                    }
+                    // Если тащим, пытаемся положить
+                    else
+                    {
+                        if (clicked == null)
+                        {
+                            inventory.SetStack(hoveredSlot, inventory.DragStack);
+                            inventory.DragStack = null;
+                        }
+                        else
+                        {
+                            // Если одинаковые - складываем
+                            if (clicked.Type == inventory.DragStack.Type)
+                            {
+                                int space = ItemStack.MAX_STACK - clicked.Count;
+                                int toAdd = Math.Min(space, inventory.DragStack.Count);
+                                clicked.Count += toAdd;
+                                inventory.DragStack.Count -= toAdd;
+                                if (inventory.DragStack.Count <= 0) inventory.DragStack = null;
+                            }
+                            else
+                            {
+                                // Если разные - меняем местами
+                                ItemStack temp = clicked;
+                                inventory.SetStack(hoveredSlot, inventory.DragStack);
+                                inventory.DragStack = temp;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         private void UpdateLoading()
         {
-            // Ждем, пока сгенерируются чанки вокруг спавна (радиус 6)
             if (world.GenerateSpawnArea(6))
             {
                 PlayerData loadedData = SaveManager.LoadPlayer(currentWorldFolder, "Player");
 
-                // Если сохранение есть и оно валидное (игрок не в бездне, Y > -50)
                 if (loadedData != null && loadedData.Y > -50)
                 {
                     loadedData.ApplyToGame(camera, inventory);
                 }
                 else
                 {
-                    // === ФИКС СПАВНА: Ищем землю сверху вниз ===
                     int spawnX = 0;
                     int spawnZ = 0;
-                    int spawnY = 100; // Безопасная высота по умолчанию
+                    int spawnY = 100;
 
-                    // Ищем твердый блок
                     for (int y = 128; y > 0; y--)
                     {
                         if (world.IsBlockSolid(spawnX, y, spawnZ))
                         {
-                            spawnY = y + 2; // Спавним на 2 блока выше земли
+                            spawnY = y + 2;
                             break;
                         }
                     }
 
                     camera.position = new Vector3(spawnX + 0.5f, spawnY, spawnZ + 0.5f);
-
-                    // ВАЖНО: Сразу сохраняем начальное состояние, чтобы при перезагрузке не падать в пустоту
                     PlayerData newData = new PlayerData();
                     newData.SetFromGame(camera, inventory);
                     SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
@@ -405,9 +512,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader);
                 world.RenderTransparent(shader);
+
+                // --- РЕНДЕР ОБВОДКИ (OUTLINE) ---
+                RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
+                if (hit.Hit)
+                {
+                    RenderSelectionOutline(hit.BlockPos);
+                }
             }
 
-            // --- РЕНДЕР ТРЕЩИН ---
             if (isBreaking && crackInit)
             {
                 BlockType targetType = world.GetBlock(new Vector3(breakingTarget.X, breakingTarget.Y, breakingTarget.Z));
@@ -423,58 +536,98 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
             }
 
-            // --- РЕНДЕР РУКИ ---
+            // Рендер руки
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
             if (held != null && CurrentState == GameState.Playing)
             {
                 GL.Clear(ClearBufferMask.DepthBufferBit);
-
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
-
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
-
-                Matrix4 handModel =
-                    Matrix4.CreateRotationZ(swingAngle) *
-                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
-                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
-                    Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                Matrix4 handModel = Matrix4.CreateRotationZ(swingAngle) *
+                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
+                                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
+                                    Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
-
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel);
             }
 
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing) uiRenderer.RenderCrosshair(Size.X, Size.Y);
+
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
+
+            // Если тащим предмет, рисуем его поверх всего под курсором
+            if (CurrentState == GameState.InventoryOpen && inventory.DragStack != null)
+            {
+                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer);
+            }
 
             GL.BindVertexArray(0);
         }
 
+        private void RenderSelectionOutline(Vector3i pos)
+        {
+            // Рисуем линии чуть больше блока (1.002f), чтобы не мерцали
+            float size = 1.002f;
+            float offset = (size - 1.0f) / 2.0f;
+            float x = pos.X - offset;
+            float y = pos.Y - offset;
+            float z = pos.Z - offset;
+            float w = size;
+
+            List<Vector3> verts = new List<Vector3>() {
+                // Bottom square
+                new Vector3(x, y, z), new Vector3(x+w, y, z),
+                new Vector3(x+w, y, z), new Vector3(x+w, y, z+w),
+                new Vector3(x+w, y, z+w), new Vector3(x, y, z+w),
+                new Vector3(x, y, z+w), new Vector3(x, y, z),
+                // Top square
+                new Vector3(x, y+w, z), new Vector3(x+w, y+w, z),
+                new Vector3(x+w, y+w, z), new Vector3(x+w, y+w, z+w),
+                new Vector3(x+w, y+w, z+w), new Vector3(x, y+w, z+w),
+                new Vector3(x, y+w, z+w), new Vector3(x, y+w, z),
+                // Pillars
+                new Vector3(x, y, z), new Vector3(x, y+w, z),
+                new Vector3(x+w, y, z), new Vector3(x+w, y+w, z),
+                new Vector3(x+w, y, z+w), new Vector3(x+w, y+w, z+w),
+                new Vector3(x, y, z+w), new Vector3(x, y+w, z+w)
+            };
+
+            shader.Bind();
+            // Используем черный оверлей для отрисовки линий
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 1));
+
+            outlineVAO.Bind();
+            GL.BindBuffer(BufferTarget.ArrayBuffer, outlineVBO.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
+
+            Matrix4 model = Matrix4.Identity;
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+
+            GL.LineWidth(2.0f);
+            GL.DrawArrays(PrimitiveType.Lines, 0, verts.Count);
+            GL.LineWidth(1.0f);
+
+            outlineVAO.Unbind();
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+        }
+
         private bool DrawButton(string text, float x, float y, float w, float h)
         {
-            Vector2 mouse = MouseState.Position;
-            bool hover = mouse.X >= x && mouse.X <= x + w && mouse.Y >= y && mouse.Y <= y + h;
+            Vector2 m = MouseState.Position;
+            bool hover = m.X >= x && m.X <= x + w && m.Y >= y && m.Y <= y + h;
 
             uiRenderer.DrawButton(x, y, w, h, hover);
-
             textRenderer.UpdateText(text);
 
-            float charWidth = 14f;
-            float textWidth = text.Length * charWidth;
+            float tw = text.Length * 14f;
+            textRenderer.Render(x + (w / 2) - (tw / 2), y + (h / 2) - 12, 0.5f, uiRenderer.GetProjection());
 
-            float tX = x + (w / 2) - (textWidth / 2);
-            float tY = y + (h / 2) - 12;
-
-            textRenderer.Render(tX, tY, 0.5f, uiRenderer.GetProjection());
-
-            if (hover && MouseState.IsButtonPressed(MouseButton.Left))
-            {
-                return true;
-            }
+            if (hover && MouseState.IsButtonPressed(MouseButton.Left)) return true;
             return false;
         }
 
@@ -482,28 +635,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-
             textRenderer.UpdateText("EARTHBOUND");
             textRenderer.Render((Size.X / 2) - 200, 100, 1.5f, uiRenderer.GetProjection());
 
-            float btnW = 400;
-            float btnH = 50;
-            float centerX = (Size.X - btnW) / 2;
-            float startY = Size.Y / 2 - 50;
-
-            if (DrawButton("PLAY", centerX, startY, btnW, btnH))
+            float cx = (Size.X - 400) / 2;
+            if (DrawButton("PLAY", cx, Size.Y / 2 - 50, 400, 50))
             {
                 CurrentState = GameState.WorldSelect;
                 savedWorlds = SaveManager.GetWorlds();
                 selectedWorldIndex = -1;
             }
-
-            if (DrawButton("SETTINGS", centerX, startY + 60, btnW, btnH))
+            if (DrawButton("SETTINGS", cx, Size.Y / 2 + 10, 400, 50))
             {
                 CurrentState = GameState.Settings;
             }
-
-            if (DrawButton("EXIT", centerX, startY + 120, btnW, btnH))
+            if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
             {
                 Close();
             }
@@ -513,10 +659,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-
             textRenderer.UpdateText("Nothing here yet...");
             textRenderer.Render((Size.X / 2) - 200, Size.Y / 2, 0.8f, uiRenderer.GetProjection());
-
             if (DrawButton("Back", (Size.X / 2) - 200, Size.Y - 100, 400, 50))
             {
                 CurrentState = GameState.MainMenu;
@@ -527,94 +671,68 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-
             textRenderer.UpdateText("Select World");
             textRenderer.Render((Size.X / 2) - 150, 50, 1.0f, uiRenderer.GetProjection());
 
-            float listY = 150;
-            float itemH = 80;
-            float itemW = 600;
-            float listX = (Size.X - itemW) / 2;
+            float ly = 150;
+            float lw = 600;
+            float lx = (Size.X - lw) / 2;
 
             for (int i = 0; i < savedWorlds.Count; i++)
             {
-                float y = listY + (i * (itemH + 10));
+                float y = ly + (i * 90);
                 WorldMetadata w = savedWorlds[i];
-                bool isSelected = (i == selectedWorldIndex);
+                bool sel = (i == selectedWorldIndex);
 
-                // Загрузка иконки (простая версия)
                 if (!worldIcons.ContainsKey(w.FolderName))
                 {
-                    string possiblePath = $"saves/{w.FolderName}/icon.png";
-                    if (File.Exists(possiblePath))
-                    {
-                        try
-                        {
-                            // Чтобы это сработало, Texture должен уметь грузить по полному пути
-                            // Если не сработает, будет квадрат
-                            worldIcons[w.FolderName] = new Texture(possiblePath);
-                        }
-                        catch { }
-                    }
+                    // Исправленная загрузка
+                    worldIcons[w.FolderName] = new Texture($"saves/{w.FolderName}/icon.png");
                 }
 
-                Vector3 color = isSelected ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f);
-                uiRenderer.DrawRect(listX, y, itemW, itemH, color, 1.0f);
+                uiRenderer.DrawRect(lx, y, lw, 80, sel ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f), 1.0f);
 
-                // Рисуем квадрат для иконки
-                uiRenderer.DrawRect(listX + 5, y + 5, itemH - 10, itemH - 10, new Vector3(1, 1, 1), 1.0f);
+                // Рисуем иконку (используем тот самый метод, который сделали public)
+                float[] iconVerts = {
+                    lx + 5, y + 5, 0, 1,
+                    lx + 75, y + 5, 1, 1,
+                    lx + 75, y + 75, 1, 0,
+                    lx + 5, y + 75, 0, 0
+                };
+                uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
 
-                string info = $"{w.Name} ({w.GameMode})\n{w.LastPlayed}";
-                textRenderer.UpdateText(info);
-                textRenderer.Render(listX + itemH + 20, y + 20, 0.4f, uiRenderer.GetProjection());
+                textRenderer.UpdateText($"{w.Name}\n{w.LastPlayed}");
+                textRenderer.Render(lx + 90, y + 20, 0.4f, uiRenderer.GetProjection());
 
-                Vector2 mouse = MouseState.Position;
-                if (mouse.X >= listX && mouse.X <= listX + itemW && mouse.Y >= y && mouse.Y <= y + itemH)
+                Vector2 m = MouseState.Position;
+                if (m.X >= lx && m.X <= lx + lw && m.Y >= y && m.Y <= y + 80 && MouseState.IsButtonPressed(MouseButton.Left))
                 {
-                    if (MouseState.IsButtonPressed(MouseButton.Left))
-                    {
-                        if (selectedWorldIndex == i && (TimeSinceStart() - lastClickTime) < 0.5f)
-                        {
-                            LoadWorld(i);
-                        }
-                        else
-                        {
-                            selectedWorldIndex = i;
-                            lastClickTime = TimeSinceStart();
-                        }
-                    }
+                    if (selectedWorldIndex == i && (TimeSinceStart() - lastClickTime) < 0.5f) LoadWorld(i);
+                    else { selectedWorldIndex = i; lastClickTime = TimeSinceStart(); }
                 }
             }
 
-            // === ФИКС: Подняли кнопки выше ===
-            float btnY = Size.Y - 140;
-
-            if (DrawButton("Create New", listX, btnY, 200, 50))
+            if (DrawButton("Create New", lx, Size.Y - 140, 200, 50))
             {
                 CurrentState = GameState.CreateWorld;
                 inputWorldName = "New World";
                 inputSeed = "";
             }
 
-            if (selectedWorldIndex >= 0 && selectedWorldIndex < savedWorlds.Count)
+            if (selectedWorldIndex >= 0)
             {
-                if (DrawButton("Delete", listX + 220, btnY, 150, 50))
+                if (DrawButton("Delete", lx + 220, Size.Y - 140, 150, 50))
                 {
                     SaveManager.DeleteWorld(savedWorlds[selectedWorldIndex].FolderName);
                     savedWorlds = SaveManager.GetWorlds();
                     selectedWorldIndex = -1;
                 }
-
-                if (DrawButton("Play", listX + 390, btnY, 210, 50))
+                if (DrawButton("Play", lx + 390, Size.Y - 140, 210, 50))
                 {
                     LoadWorld(selectedWorldIndex);
                 }
             }
-
-            if (DrawButton("Back", 20, 20, 100, 40))
-            {
-                CurrentState = GameState.MainMenu;
-            }
+            if (DrawButton("Back", 20, 20, 100, 40)) CurrentState = GameState.MainMenu;
         }
 
         private void LoadWorld(int index)
@@ -623,11 +741,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             var meta = savedWorlds[index];
             currentWorldFolder = meta.FolderName;
             currentSeed = meta.Seed;
-
-            // ВАЖНО: Передаем FolderName, чтобы WorldClass знал, откуда грузить регионы
-            // Убедись, что WorldClass обновлен и принимает (string, int)
             world = new WorldClass(currentWorldFolder, currentSeed);
-
             isGameLoaded = false;
             CurrentState = GameState.Loading;
         }
@@ -636,46 +750,33 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-
             textRenderer.UpdateText("Create World");
             textRenderer.Render((Size.X / 2) - 150, 50, 1.0f, uiRenderer.GetProjection());
 
-            float centerX = (Size.X - 400) / 2;
-
-            uiRenderer.DrawRect(centerX, 200, 400, 50, new Vector3(0, 0, 0), 0.7f);
+            float cx = (Size.X - 400) / 2;
+            uiRenderer.DrawRect(cx, 200, 400, 50, new Vector3(0), 0.7f);
             textRenderer.UpdateText(inputWorldName + (isTypingName ? "_" : ""));
-            textRenderer.Render(centerX + 10, 210, 0.5f, uiRenderer.GetProjection());
+            textRenderer.Render(cx + 10, 210, 0.5f, uiRenderer.GetProjection());
 
-            uiRenderer.DrawRect(centerX, 300, 400, 50, new Vector3(0, 0, 0), 0.7f);
+            uiRenderer.DrawRect(cx, 300, 400, 50, new Vector3(0), 0.7f);
             textRenderer.UpdateText("Seed: " + inputSeed + (isTypingSeed ? "_" : ""));
-            textRenderer.Render(centerX + 10, 310, 0.5f, uiRenderer.GetProjection());
+            textRenderer.Render(cx + 10, 310, 0.5f, uiRenderer.GetProjection());
 
-            Vector2 mouse = MouseState.Position;
+            Vector2 m = MouseState.Position;
             if (MouseState.IsButtonPressed(MouseButton.Left))
             {
-                isTypingName = (mouse.X > centerX && mouse.X < centerX + 400 && mouse.Y > 200 && mouse.Y < 250);
-                isTypingSeed = (mouse.X > centerX && mouse.X < centerX + 400 && mouse.Y > 300 && mouse.Y < 350);
+                isTypingName = (m.X > cx && m.X < cx + 400 && m.Y > 200 && m.Y < 250);
+                isTypingSeed = (m.X > cx && m.X < cx + 400 && m.Y > 300 && m.Y < 350);
             }
 
-            if (DrawButton("Create", centerX, 400, 400, 50))
+            if (DrawButton("Create", cx, 400, 400, 50))
             {
-                int seed;
-                if (string.IsNullOrEmpty(inputSeed))
-                    seed = new Random().Next();
-                else if (int.TryParse(inputSeed, out int parsedSeed))
-                    seed = parsedSeed;
-                else
-                    seed = inputSeed.GetHashCode();
-
-                SaveManager.CreateWorld(inputWorldName, seed);
+                int s = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : (int.TryParse(inputSeed, out int ps) ? ps : inputSeed.GetHashCode());
+                SaveManager.CreateWorld(inputWorldName, s);
                 savedWorlds = SaveManager.GetWorlds();
                 LoadWorld(savedWorlds.Count - 1);
             }
-
-            if (DrawButton("Cancel", centerX, 470, 400, 50))
-            {
-                CurrentState = GameState.WorldSelect;
-            }
+            if (DrawButton("Cancel", cx, 470, 400, 50)) CurrentState = GameState.WorldSelect;
         }
 
         protected override void OnTextInput(TextInputEventArgs e)
@@ -705,89 +806,65 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-
-            float progress = world.GetLoadingProgress();
-            textRenderer.UpdateText($"Loading... {(int)(progress * 100)}%");
+            float p = world.GetLoadingProgress();
+            textRenderer.UpdateText($"Loading... {(int)(p * 100)}%");
             textRenderer.Render((Size.X / 2) - 150, (Size.Y / 2) - 50, 0.8f, uiRenderer.GetProjection());
-
-            uiRenderer.RenderLoadingBar(Size.X, Size.Y, progress);
+            uiRenderer.RenderLoadingBar(Size.X, Size.Y, p);
         }
 
         private void RenderPauseMenu()
         {
             uiRenderer.Prepare();
-            uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0, 0, 0), 0.6f);
-
+            uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.6f);
             textRenderer.UpdateText("PAUSED");
             textRenderer.Render((Size.X / 2) - 100, 100, 1.2f, uiRenderer.GetProjection());
 
-            float btnW = 300;
-            float btnX = (Size.X - btnW) / 2;
-
-            if (DrawButton("Resume", btnX, 300, btnW, 50))
+            if (DrawButton("Resume", (Size.X - 300) / 2, 300, 300, 50))
             {
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
             }
-
-            if (DrawButton("Quit to Title", btnX, 370, btnW, 50))
-            {
-                PerformSaveAndExit();
-            }
+            if (DrawButton("Quit", (Size.X - 300) / 2, 370, 300, 50)) PerformSaveAndExit();
         }
 
-        // --- НОВЫЙ МЕТОД: Сохранение и Выход ---
         private void PerformSaveAndExit()
         {
             if (selectedWorldIndex >= 0 && world != null)
             {
-                // 1. Очищаем экран
                 GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-
-                // 2. Рисуем ТОЛЬКО мир (без UI)
                 shader.Bind();
-                bool isUnderwater = world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
-                GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+                bool u = world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), u ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), u ? 0.15f : 0.007f);
 
-                Matrix4 model = Matrix4.Identity;
-                Matrix4 view = camera.GetViewMatrix();
-                Matrix4 projection = camera.GetProjectionMatrix();
+                Matrix4 m = Matrix4.Identity;
+                Matrix4 v = camera.GetViewMatrix();
+                Matrix4 p = camera.GetProjectionMatrix();
 
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref m);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref v);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref p);
 
                 world.RenderSolid(shader);
                 world.RenderTransparent(shader);
-                // Руку не рисуем, UI не рисуем
 
-                // 3. Делаем скриншот (теперь он будет чистым)
                 SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
 
-                // 4. Сохраняем данные игрока и мира
                 PlayerData pd = new PlayerData();
                 pd.SetFromGame(camera, inventory);
                 SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
-
                 world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
                 SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
             }
-
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();
         }
 
-        // --- НОВЫЙ МЕТОД: Сохранение при нажатии на крестик ---
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             base.OnClosing(e);
-            if (CurrentState == GameState.Playing || CurrentState == GameState.Paused)
-            {
-                PerformSaveAndExit();
-            }
+            if (CurrentState == GameState.Playing || CurrentState == GameState.Paused) PerformSaveAndExit();
         }
 
         private double TimeSinceStart() => GLFW.GetTime();
@@ -803,53 +880,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private void RenderBreakOverlay(Vector3i pos, int stage)
         {
             List<Vector2> uvs = TextureData.GetUVs(stage, 15);
-
             float size = 0.505f;
-            float x = pos.X + 0.5f;
-            float y = pos.Y + 0.5f;
-            float z = pos.Z + 0.5f;
+            float x = pos.X + 0.5f, y = pos.Y + 0.5f, z = pos.Z + 0.5f;
 
-            List<Vector3> verts = new List<Vector3>();
-
-            // FRONT
-            verts.Add(new Vector3(x - size, y - size, z + size));
-            verts.Add(new Vector3(x + size, y - size, z + size));
-            verts.Add(new Vector3(x + size, y + size, z + size));
-            verts.Add(new Vector3(x - size, y + size, z + size));
-            // BACK
-            verts.Add(new Vector3(x + size, y - size, z - size));
-            verts.Add(new Vector3(x - size, y - size, z - size));
-            verts.Add(new Vector3(x - size, y + size, z - size));
-            verts.Add(new Vector3(x + size, y + size, z - size));
-            // LEFT
-            verts.Add(new Vector3(x - size, y - size, z - size));
-            verts.Add(new Vector3(x - size, y - size, z + size));
-            verts.Add(new Vector3(x - size, y + size, z + size));
-            verts.Add(new Vector3(x - size, y + size, z - size));
-            // RIGHT
-            verts.Add(new Vector3(x + size, y - size, z + size));
-            verts.Add(new Vector3(x + size, y - size, z - size));
-            verts.Add(new Vector3(x + size, y + size, z - size));
-            verts.Add(new Vector3(x + size, y + size, z + size));
-            // TOP
-            verts.Add(new Vector3(x - size, y + size, z + size));
-            verts.Add(new Vector3(x + size, y + size, z + size));
-            verts.Add(new Vector3(x + size, y + size, z - size));
-            verts.Add(new Vector3(x - size, y + size, z - size));
-            // BOTTOM
-            verts.Add(new Vector3(x - size, y - size, z - size));
-            verts.Add(new Vector3(x + size, y - size, z - size));
-            verts.Add(new Vector3(x + size, y - size, z + size));
-            verts.Add(new Vector3(x - size, y - size, z + size));
+            List<Vector3> verts = new List<Vector3>() {
+                new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size), new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
+                new Vector3(x + size, y - size, z - size), new Vector3(x - size, y - size, z - size), new Vector3(x - size, y + size, z - size), new Vector3(x + size, y + size, z - size),
+                new Vector3(x - size, y - size, z - size), new Vector3(x - size, y - size, z + size), new Vector3(x - size, y + size, z + size), new Vector3(x - size, y + size, z - size),
+                new Vector3(x + size, y - size, z + size), new Vector3(x + size, y - size, z - size), new Vector3(x + size, y + size, z - size), new Vector3(x + size, y + size, z + size),
+                new Vector3(x - size, y + size, z + size), new Vector3(x + size, y + size, z + size), new Vector3(x + size, y + size, z - size), new Vector3(x - size, y + size, z - size),
+                new Vector3(x - size, y - size, z - size), new Vector3(x + size, y - size, z - size), new Vector3(x + size, y - size, z + size), new Vector3(x - size, y - size, z + size)
+            };
 
             List<Vector2> allUVs = new List<Vector2>();
             for (int i = 0; i < 6; i++) allUVs.AddRange(uvs);
 
             crackVAO.Bind();
-
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
-
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector2.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
 
@@ -858,7 +906,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             crackIBO.Bind();
             GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
-
             crackVAO.Unbind();
         }
     }

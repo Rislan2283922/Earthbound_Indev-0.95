@@ -11,35 +11,44 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
-            int y = 15 - yFromTop; // Flip Y for OpenGL
+            int y = 15 - yFromTop;
 
             return new List<Vector2>()
             {
-                new Vector2(x * step, y * step),                 // Bottom-Left
-                new Vector2((x + 1) * step, y * step),           // Bottom-Right
-                new Vector2((x + 1) * step, (y + 1) * step),     // Top-Right
-                new Vector2(x * step, (y + 1) * step),           // Top-Left
+                new Vector2(x * step, y * step),
+                new Vector2((x + 1) * step, y * step),
+                new Vector2((x + 1) * step, (y + 1) * step),
+                new Vector2(x * step, (y + 1) * step),
             };
         }
 
         static TextureData()
         {
-            // === TEXTURE ATLAS COORDINATES ===
-            // 0,0 is usually Grass Top in standard packs (check your atlas if it's still wrong)
             var grassTop = GetUVs(0, 0);
             var stone = GetUVs(1, 0);
             var dirt = GetUVs(2, 0);
             var grassSide = GetUVs(3, 0);
             var sand = GetUVs(2, 1);
 
-            // Water (Static for now)
-            var water = GetUVs(13, 12); // Standard water location, adjust if needed
+            // НОВЫЕ ТЕКСТУРЫ (Координаты из твоего атласа)
+            var logSide = GetUVs(4, 1);  // Бревно сбоку
+            var logTop = GetUVs(5, 1);   // Бревно сверху (кольца)
+            var leaves = GetUVs(4, 3);   // Листва (серая)
 
-            // === BLOCK DEFINITIONS ===
+            var water = GetUVs(13, 12);
+
             blockTypeUVCoord[BlockType.STONE] = FullBlock(stone);
             blockTypeUVCoord[BlockType.DIRT] = FullBlock(dirt);
             blockTypeUVCoord[BlockType.SAND] = FullBlock(sand);
             blockTypeUVCoord[BlockType.WATER] = FullBlock(water);
+            blockTypeUVCoord[BlockType.LEAVES] = FullBlock(leaves);
+
+            blockTypeUVCoord[BlockType.LOG] = new Dictionary<Faces, List<Vector2>>()
+            {
+                { Faces.FRONT,  logSide }, { Faces.BACK,   logSide },
+                { Faces.LEFT,   logSide }, { Faces.RIGHT,  logSide },
+                { Faces.TOP,    logTop },  { Faces.BOTTOM, logTop }
+            };
 
             blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>()
             {
@@ -47,7 +56,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 { Faces.BACK,   grassSide },
                 { Faces.LEFT,   grassSide },
                 { Faces.RIGHT,  grassSide },
-                { Faces.TOP,    grassTop },  // Fixed: Was pointing to Brick
+                { Faces.TOP,    grassTop },
                 { Faces.BOTTOM, dirt }
             };
 

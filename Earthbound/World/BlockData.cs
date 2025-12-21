@@ -3,7 +3,8 @@ using System.Collections.Generic;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
-    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, AIR }
+    // Добавили LOG и LEAVES
+    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, LOG, LEAVES, AIR }
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 
     public struct FaceData { public List<Vector3> vertices; public List<Vector2> uv; }
@@ -31,13 +32,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 case BlockType.DIRT: return 0.5f;
                 case BlockType.SAND: return 0.5f;
                 case BlockType.STONE: return 1.5f;
+                case BlockType.LOG: return 2.0f;     // Дерево тверже
+                case BlockType.LEAVES: return 0.2f;  // Листва мягкая
                 default: return 0.1f;
             }
         }
 
+        // Этот метод больше не нужен для 3D иконок, но оставим заглушку
         public static Vector2 GetIconUV(BlockType type)
         {
-            if (type == BlockType.GRASS) return TextureData.GetUVs(3, 0)[3];
             return TextureData.blockTypeUVCoord[type][Faces.FRONT][3];
         }
     }
