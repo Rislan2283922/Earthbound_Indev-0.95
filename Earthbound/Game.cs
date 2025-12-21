@@ -131,39 +131,41 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void UpdateLoading()
         {
+            // Ждем генерации спавна
             if (world.GenerateSpawnArea(6))
             {
-                // --- НОВЫЙ АЛГОРИТМ СПАВНА ---
-                int spawnX = 0;
-                int spawnZ = 0;
-                int maxY = 0;
+                int bestX = 0;
+                int bestZ = 0;
+                int maxY = -100;
 
-                // Сканируем область 10x10 вокруг центра, чтобы найти самую высокую точку
-                // и не упасть в случайную яму или пещеру
-                for (int x = -5; x <= 5; x++)
+                // Сканируем область вокруг 0,0, чтобы найти высокую точку
+                for (int x = -10; x <= 10; x++)
                 {
-                    for (int z = -5; z <= 5; z++)
+                    for (int z = -10; z <= 10; z++)
                     {
-                        int y = 120;
-                        // Спускаемся, пока не найдем твердый блок ИЛИ ВОДУ
-                        // !IsWater гарантирует, что мы спавнимся НА поверхности воды, а не на дне
-                        while (y > 0 && !world.IsBlockSolid(x, y, z) && !world.IsWater(x, y, z))
+                        // Начинаем поиск сверху вниз
+                        for (int y = 130; y > 0; y--)
                         {
-                            y--;
-                        }
-
-                        if (y > maxY)
-                        {
-                            maxY = y;
-                            spawnX = x;
-                            spawnZ = z;
+                            // Если нашли твердый блок ИЛИ воду - это поверхность
+                            if (world.IsBlockSolid(x, y, z) || world.IsWater(x, y, z))
+                            {
+                                if (y > maxY)
+                                {
+                                    maxY = y;
+                                    bestX = x;
+                                    bestZ = z;
+                                }
+                                break; // Переходим к следующему столбцу
+                            }
                         }
                     }
                 }
 
-                // Ставим игрока на 2 блока выше найденной точки
-                camera.position = new Vector3(spawnX + 0.5f, maxY + 2.0f, spawnZ + 0.5f);
-                // -----------------------------
+                // Если вдруг вообще ничего не нашли (баг), ставим на 80 высоту
+                if (maxY < 0) maxY = 80;
+
+                // Ставим игрока на 2 блока выше поверхности
+                camera.position = new Vector3(bestX + 0.5f, maxY + 2.5f, bestZ + 0.5f);
 
                 world.BuildAllMeshes();
                 isGameLoaded = true;
@@ -434,7 +436,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             float centerX = (Size.X - 400) / 2;
 
-            // Поля ввода (рисуем как черные прямоугольники)
+            // Поля ввода
             uiRenderer.DrawRect(centerX, 200, 400, 50, new Vector3(0, 0, 0), 0.7f);
             textRenderer.UpdateText(inputWorldName + (isTypingName ? "_" : ""));
             textRenderer.Render(centerX + 10, 210, 0.5f, uiRenderer.GetProjection());
@@ -443,7 +445,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             textRenderer.UpdateText("Seed: " + inputSeed + (isTypingSeed ? "_" : ""));
             textRenderer.Render(centerX + 10, 310, 0.5f, uiRenderer.GetProjection());
 
-            // Клик для фокуса
             Vector2 mouse = MouseState.Position;
             if (MouseState.IsButtonPressed(MouseButton.Left))
             {
@@ -453,7 +454,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (DrawButton("Create", centerX, 400, 400, 50))
             {
-                int seed = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : inputSeed.GetHashCode();
+                // ИСПРАВЛЕНИЕ: Сначала пробуем сделать из строки число.
+                // Если ввел "123" -> сид будет 123. Если ввел "жопа" -> сид будет хеш от "жопа".
+                int seed;
+                if (string.IsNullOrEmpty(inputSeed))
+                    seed = new Random().Next();
+                else if (int.TryParse(inputSeed, out int parsedSeed))
+                    seed = parsedSeed;
+                else
+                    seed = inputSeed.GetHashCode();
+
                 SaveManager.CreateWorld(inputWorldName, seed);
                 savedWorlds = SaveManager.GetWorlds();
                 LoadWorld(savedWorlds.Count - 1);

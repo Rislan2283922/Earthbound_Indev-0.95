@@ -11,7 +11,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        // !!! ВАЖНО: УБРАНО СЛОВО static !!!
+        // ВАЖНО: Тут НЕ должно быть слова static
         public FastNoiseLite TerrainNoise;
         public FastNoiseLite BiomeNoise;
         public FastNoiseLite RiverNoise;
@@ -21,13 +21,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public WorldClass(int seed)
         {
-            // Инициализируем генераторы ТУТ, чтобы они были уникальны для каждого мира
+            // Создаем НОВЫЕ генераторы для КАЖДОГО нового мира
             TerrainNoise = new FastNoiseLite();
             BiomeNoise = new FastNoiseLite();
             RiverNoise = new FastNoiseLite();
 
-            // 1. Рельеф
-            TerrainNoise.SetSeed(seed); // <-- Сюда попадает твой сид
+            // 1. Применяем сид
+            TerrainNoise.SetSeed(seed);
             TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             TerrainNoise.SetFrequency(0.005f);
             TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
@@ -44,6 +44,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             RiverNoise.SetFrequency(0.004f);
             RiverNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
         }
+
 
         public bool GenerateSpawnArea(int radius)
         {
