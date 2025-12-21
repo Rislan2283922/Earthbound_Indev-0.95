@@ -26,6 +26,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
         public Texture TexPanelBig;
         public Texture TexAtlas;
+        public Texture TexSlot;
 
         // --- HP TEXTURES ---
         public Texture TexHeartFull;
