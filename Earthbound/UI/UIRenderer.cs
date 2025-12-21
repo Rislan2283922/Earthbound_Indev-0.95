@@ -80,6 +80,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         {
             uiShader.Bind();
 
+            // === ФИКС 1: Явно указываем сэмплер текстуры ===
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
+            // ===============================================
+
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
@@ -130,8 +134,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float x = (screenW - size) / 2f;
             float y = (screenH - size) / 2f;
             RenderQuad(x, y, size, size, TexCrosshair, Vector3.One, 1.0f, new Vector2(1, 1));
-            GL.Enable(EnableCap.DepthTest);
-            GL.Enable(EnableCap.CullFace);
+            
         }
 
         public void DrawRect(float x, float y, float w, float h, Vector3 color, float alpha)
@@ -159,12 +162,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float step = 1f / 16f;
 
             uiShader.Bind();
+
+            // Тоже добавим на всякий случай, хотя RenderQuad чаще используется
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
+
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
             GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
 
-            TexAtlas.Bind();
+            TexAtlas.Bind(); // Это bind texture 0
 
             float u0 = uv.X;
             float v0 = uv.Y;
@@ -189,30 +196,42 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         {
             float scale = 3.0f;
 
-            float hbW = 182 * scale * 0.5f;
-            float hbH = 22 * scale * 0.5f;
+            // === ФИКС 2: Убираем * 0.5f, чтобы хотбар был нормального размера ===
+            float hbW = 182 * scale; // Было * 0.5f
+            float hbH = 22 * scale;  // Было * 0.5f
+
             float hbX = (screenW - hbW) / 2;
             float hbY = screenH - hbH - 10;
 
             RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
 
-            float slotSize = 20 * scale * 0.5f;
-            float selX = hbX + (selectedSlot * slotSize) - 3;
-            DrawRect(selX, hbY, slotSize + 2, hbH, new Vector3(1, 1, 1), 0.3f);
+            // === ФИКС 3: Поправляем размер и позицию слота ===
+            // 20 пикселей - шаг слота в текстуре
+            float slotStep = 20 * scale;
+            float selX = hbX + (selectedSlot * slotStep) - (1 * scale); // Небольшой сдвиг влево (-1 * scale), так как селектор шире слота
+
+            // Рисуем выделение чуть выше и больше самого слота
+            // Слот примерно 22 в высоту, выделение сделаем 24
+            DrawRect(selX, hbY - (1 * scale), 24 * scale, 24 * scale, new Vector3(1, 1, 1), 0.3f);
 
             for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
             {
                 ItemStack stack = inv.GetStack(i);
                 if (stack != null)
                 {
-                    float ix = hbX + 3 + (i * 20 * scale * 0.5f);
-                    float iy = hbY + 3;
-                    RenderIcon(ix, iy, 16 * scale * 0.5f, stack.Type);
+                    // Позиция предмета внутри слота
+                    // 3 пикселя отступ слева в текстуре хотбара, 3 пикселя отступ сверху
+                    float ix = hbX + (3 * scale) + (i * 20 * scale);
+                    float iy = hbY + (3 * scale);
+
+                    // Предмет 16x16
+                    RenderIcon(ix, iy, 16 * scale, stack.Type);
 
                     if (stack.Count > 1)
                     {
                         textRenderer.UpdateText(stack.Count.ToString());
-                        textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                        // Сдвигаем цифру чуть ниже
+                        textRenderer.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix);
                     }
                 }
             }
@@ -235,12 +254,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                 for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
                 {
                     int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                    int row = gridIndex / 9; // Grid is 9 wide in standard MC, texture is 8x6?
-                                             // Assuming grid texture is standard MC layout which is 9 columns.
-                                             // If texture is actually 8x6 slots visually, logic changes.
-                                             // Sticking to 8 columns based on filename 8x6.
-
-                    int col = gridIndex % 8;
+                    int row = gridIndex / 9;
+                    int col = gridIndex % 8; // Тут у тебя было 8 колонок
                     row = gridIndex / 8;
 
                     float ix = startGridX + (col * cellSize);
