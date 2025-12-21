@@ -7,23 +7,27 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     [Serializable]
     public class InventorySlot
     {
-        public int Slot;
-        public string ItemID;
-        public int Count;
+        public int Slot { get; set; }
+        public string ItemID { get; set; }
+        public int Count { get; set; }
     }
 
     [Serializable]
     public class PlayerData
     {
-        public float Health = 20.0f;
-        public int Hunger = 20;
-        public float XP = 0;
-        public int Level = 0;
+        // ВАЖНО: Добавлены { get; set; }, иначе JSON не сохранит данные!
+        public float Health { get; set; } = 20.0f;
+        public int Hunger { get; set; } = 20;
+        public float XP { get; set; } = 0;
+        public int Level { get; set; } = 0;
 
-        public float X, Y, Z;
-        public float RotX, RotY;
+        public float X { get; set; }
+        public float Y { get; set; }
+        public float Z { get; set; }
+        public float RotX { get; set; }
+        public float RotY { get; set; }
 
-        public List<InventorySlot> Inventory = new List<InventorySlot>();
+        public List<InventorySlot> Inventory { get; set; } = new List<InventorySlot>();
 
         public void SetFromGame(Camera cam, InventorySystem inv)
         {
@@ -51,13 +55,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             cam.smoothRotation = cam.rawRotation;
 
             inv.Slots = new ItemStack[InventorySystem.TOTAL_SIZE];
-            foreach (var slot in Inventory)
+            if (Inventory != null)
             {
-                if (slot.Slot >= 0 && slot.Slot < InventorySystem.TOTAL_SIZE)
+                foreach (var slot in Inventory)
                 {
-                    if (Enum.TryParse(slot.ItemID, out BlockType type))
+                    if (slot.Slot >= 0 && slot.Slot < InventorySystem.TOTAL_SIZE)
                     {
-                        inv.Slots[slot.Slot] = new ItemStack(type, slot.Count);
+                        if (Enum.TryParse(slot.ItemID, out BlockType type))
+                        {
+                            inv.Slots[slot.Slot] = new ItemStack(type, slot.Count);
+                        }
                     }
                 }
             }

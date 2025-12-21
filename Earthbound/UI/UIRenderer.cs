@@ -23,6 +23,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
         public Texture TexHotbar;
         public Texture TexInventoryGrid;
+
+        public Texture TexPanelBig;
+        public Texture TexPanelMedium;
+        public Texture TexPanelSmall;
+
         public Texture TexAtlas;
 
         private int whiteTextureID;
@@ -39,6 +44,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
             TexInventoryGrid = new Texture("UI/HUD/inventory/inventory_grid_8x6.png");
+
+            TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
+            TexPanelMedium = new Texture("UI/HUD/panels/panel_medium.png");
+            TexPanelSmall = new Texture("UI/HUD/panels/panel_small.png");
+
             TexAtlas = new Texture("atlas.png");
 
             whiteTextureID = GL.GenTexture();
@@ -79,11 +89,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
         {
             uiShader.Bind();
-
-            // === ФИКС 1: Явно указываем сэмплер текстуры ===
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
-            // ===============================================
-
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
@@ -116,6 +122,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         }
 
+        public void DrawRect(float x, float y, float w, float h, Vector3 color, float alpha)
+        {
+            RenderQuad(x, y, w, h, null, color, alpha, new Vector2(1, 1));
+        }
+
         public void DrawButton(float x, float y, float w, float h, bool isHover)
         {
             Texture tex = isHover ? TexButtonHover : TexButtonDefault;
@@ -134,12 +145,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float x = (screenW - size) / 2f;
             float y = (screenH - size) / 2f;
             RenderQuad(x, y, size, size, TexCrosshair, Vector3.One, 1.0f, new Vector2(1, 1));
-            
-        }
-
-        public void DrawRect(float x, float y, float w, float h, Vector3 color, float alpha)
-        {
-            RenderQuad(x, y, w, h, null, color, alpha, new Vector2(1, 1));
         }
 
         public void RenderLoadingBar(float screenW, float screenH, float progress)
@@ -151,8 +156,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float y = screenH - 150f;
             DrawRect(x, y, barW, barH, Vector3.Zero, 1.0f);
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
-            GL.Enable(EnableCap.DepthTest);
-            GL.Enable(EnableCap.CullFace);
         }
 
         public void RenderIcon(float x, float y, float size, BlockType type)
@@ -162,16 +165,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             float step = 1f / 16f;
 
             uiShader.Bind();
-
-            // Тоже добавим на всякий случай, хотя RenderQuad чаще используется
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
-
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
             GL.Uniform2(GL.GetUniformLocation(uiShader.ID, "tiling"), new Vector2(1, 1));
 
-            TexAtlas.Bind(); // Это bind texture 0
+            TexAtlas.Bind();
 
             float u0 = uv.X;
             float v0 = uv.Y;
@@ -196,70 +196,37 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
         {
             float scale = 3.0f;
 
-            // === ФИКС 2: Убираем * 0.5f, чтобы хотбар был нормального размера ===
-            float hbW = 182 * scale; // Было * 0.5f
-            float hbH = 22 * scale;  // Было * 0.5f
-
-            float hbX = (screenW - hbW) / 2;
-            float hbY = screenH - hbH - 10;
-
-            RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
-
-            // === ФИКС 3: Поправляем размер и позицию слота ===
-            // 20 пикселей - шаг слота в текстуре
-            float slotStep = 20 * scale;
-            float selX = hbX + (selectedSlot * slotStep) - (1 * scale); // Небольшой сдвиг влево (-1 * scale), так как селектор шире слота
-
-            // Рисуем выделение чуть выше и больше самого слота
-            // Слот примерно 22 в высоту, выделение сделаем 24
-            DrawRect(selX, hbY - (1 * scale), 24 * scale, 24 * scale, new Vector3(1, 1, 1), 0.3f);
-
-            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
-            {
-                ItemStack stack = inv.GetStack(i);
-                if (stack != null)
-                {
-                    // Позиция предмета внутри слота
-                    // 3 пикселя отступ слева в текстуре хотбара, 3 пикселя отступ сверху
-                    float ix = hbX + (3 * scale) + (i * 20 * scale);
-                    float iy = hbY + (3 * scale);
-
-                    // Предмет 16x16
-                    RenderIcon(ix, iy, 16 * scale, stack.Type);
-
-                    if (stack.Count > 1)
-                    {
-                        textRenderer.UpdateText(stack.Count.ToString());
-                        // Сдвигаем цифру чуть ниже
-                        textRenderer.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix);
-                    }
-                }
-            }
-
+            // Если открыт БОЛЬШОЙ инвентарь (на E)
             if (showBigInv)
             {
-                DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.5f);
+                DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
 
-                float invW = 176 * scale * 0.7f;
-                float invH = 166 * scale * 0.7f;
-                float invX = (screenW - invW) / 2;
-                float invY = (screenH - invH) / 2;
+                float panelW = 200 * scale;
+                float panelH = 220 * scale;
+                float panelX = (screenW - panelW) / 2;
+                float panelY = (screenH - panelH) / 2;
 
-                RenderQuad(invX, invY, invW, invH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+                RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1.0f, new Vector2(1, 1));
 
-                float startGridX = invX + 15;
-                float startGridY = invY + 35;
-                float cellSize = 18 * scale * 0.7f;
+                float gridW = 176 * scale * 0.8f;
+                float gridH = 166 * scale * 0.8f;
+                float gridX = panelX + (panelW - gridW) / 2;
+                float gridY = panelY + (20 * scale);
+
+                RenderQuad(gridX, gridY, gridW, gridH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+
+                float startGridX = gridX + (15 * scale * 0.8f / 0.7f);
+                float startGridY = gridY + (35 * scale * 0.8f / 0.7f);
+                float cellSize = 18 * scale * 0.8f;
 
                 for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
                 {
                     int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                    int row = gridIndex / 9;
-                    int col = gridIndex % 8; // Тут у тебя было 8 колонок
-                    row = gridIndex / 8;
+                    int row = gridIndex / 8;
+                    int col = gridIndex % 8;
 
-                    float ix = startGridX + (col * cellSize);
-                    float iy = startGridY + (row * cellSize);
+                    float ix = gridX + 18 + (col * cellSize);
+                    float iy = gridY + 38 + (row * cellSize);
 
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null)
@@ -269,6 +236,70 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
                             textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                        }
+                    }
+                }
+
+                // Хотбар внутри панели
+                float hbY = gridY + gridH + (10 * scale);
+                float hbStartX = gridX + (gridW / 2) - ((InventorySystem.HOTBAR_SIZE * cellSize) / 2);
+
+                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+                {
+                    float ix = hbStartX + (i * cellSize);
+                    float iy = hbY;
+
+                    DrawRect(ix, iy, cellSize, cellSize, new Vector3(0, 0, 0), 0.3f);
+
+                    if (i == selectedSlot)
+                    {
+                        DrawRect(ix - 2, iy - 2, cellSize + 4, cellSize + 4, Vector3.One, 0.5f);
+                    }
+
+                    ItemStack stack = inv.GetStack(i);
+                    if (stack != null)
+                    {
+                        RenderIcon(ix + 2, iy + 2, cellSize * 0.8f, stack.Type);
+                        if (stack.Count > 1)
+                        {
+                            textRenderer.UpdateText(stack.Count.ToString());
+                            textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                        }
+                    }
+                }
+            }
+            // ОБЫЧНЫЙ ХУД
+            else
+            {
+                float hbW = 182 * scale;
+                float hbH = 22 * scale;
+
+                float hbX = (screenW - hbW) / 2;
+
+                // === ИСПРАВЛЕНИЕ ПОЛОЖЕНИЯ ХОТБАРА ===
+                // Делаем отступ 50 пикселей от низа, чтобы точно было видно
+                float hbY = screenH - hbH - 50;
+
+                RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
+
+                float slotStep = 20 * scale;
+                float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
+                DrawRect(selX + (2 * scale), hbY, 20 * scale, 22 * scale, new Vector3(1, 1, 1), 0.25f);
+
+                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+                {
+                    ItemStack stack = inv.GetStack(i);
+                    if (stack != null)
+                    {
+                        float ix = hbX + (3 * scale) + (i * 20 * scale);
+                        float iy = hbY + (3 * scale);
+
+                        RenderIcon(ix, iy, 16 * scale, stack.Type);
+
+                        if (stack.Count > 1)
+                        {
+                            textRenderer.UpdateText(stack.Count.ToString());
+                            textRenderer.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix);
                         }
                     }
                 }

@@ -2,6 +2,7 @@
 using OpenTK.Mathematics;
 using System.Collections.Generic;
 using System;
+using System.IO;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 {
@@ -10,6 +11,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
+
+        // Список загруженных регионов, чтобы не грузить файл 100 раз
+        private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
         public FastNoiseLite TerrainNoise;
         public FastNoiseLite BiomeNoise;
@@ -20,8 +24,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public List<ItemEntity> ItemEntities = new List<ItemEntity>();
 
-        public WorldClass(int seed)
+        // Нужно знать имя папки для загрузки
+        private string worldName;
+
+        public WorldClass(string worldName, int seed)
         {
+            this.worldName = worldName;
+
             TerrainNoise = new FastNoiseLite();
             BiomeNoise = new FastNoiseLite();
             RiverNoise = new FastNoiseLite();
@@ -52,22 +61,41 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 startGenTotal = chunksToGenerate.Count;
             }
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 4; i++) // Генерируем по 4 чанка за кадр
             {
                 if (chunksToGenerate.Count > 0)
                 {
                     Vector2i coord = chunksToGenerate.Dequeue();
-                    if (!Chunks.ContainsKey(coord))
-                    {
-                        Chunk c = new Chunk(coord);
-                        c.GenerateBlocks(this);
-                        Chunks.Add(coord, c);
-                        startGenCurrent++;
-                    }
+                    LoadOrGenerateChunk(coord);
+                    startGenCurrent++;
                 }
-                else return true;
+                else return true; // Готово
             }
-            return false;
+            return false; // Еще грузим
+        }
+
+        private void LoadOrGenerateChunk(Vector2i coord)
+        {
+            if (Chunks.ContainsKey(coord)) return;
+
+            // 1. Пытаемся загрузить регион, если еще не пробовали
+            int rx = (int)Math.Floor((double)coord.X / 32.0);
+            int rz = (int)Math.Floor((double)coord.Y / 32.0);
+            Vector2i regionCoord = new Vector2i(rx, rz);
+
+            if (!loadedRegions.Contains(regionCoord))
+            {
+                RegionManager.LoadRegion(worldName, rx, rz, Chunks);
+                loadedRegions.Add(regionCoord);
+            }
+
+            // 2. Если чанк загрузился из файла — отлично. Если нет — генерируем.
+            if (!Chunks.ContainsKey(coord))
+            {
+                Chunk c = new Chunk(coord);
+                c.GenerateBlocks(this);
+                Chunks.Add(coord, c);
+            }
         }
 
         public void BuildAllMeshes()
@@ -90,6 +118,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
+            // Обработка очереди на постройку меша
             if (chunksToBuildMesh.Count > 0)
             {
                 Chunk c = chunksToBuildMesh.Dequeue();
@@ -97,6 +126,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 c.UploadBuffers();
             }
 
+            // Проверка новых чанков
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
@@ -104,15 +134,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     Vector2i coord = new Vector2i(x, z);
                     if (!Chunks.ContainsKey(coord))
                     {
-                        Chunk c = new Chunk(coord);
-                        c.GenerateBlocks(this);
-                        Chunks[coord] = c;
-                        chunksToBuildMesh.Enqueue(c);
+                        LoadOrGenerateChunk(coord);
+                        chunksToBuildMesh.Enqueue(Chunks[coord]);
+
+                        // Обновляем соседей
                         QueueUpdate(new Vector2i(x + 1, z));
                         QueueUpdate(new Vector2i(x - 1, z));
                         QueueUpdate(new Vector2i(x, z + 1));
                         QueueUpdate(new Vector2i(x, z - 1));
-                        return;
+                        return; // По одному за кадр, чтобы не лагало
                     }
                 }
             }
@@ -129,11 +159,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
 
+                // ВАЖНО: При установке блока корректируем отрицательные координаты внутри чанка
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
                 Chunks[coord].SetBlock(lx, y, lz, type);
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
-                // Обновляем соседей, если блок на краю чанка
+                // Обновляем соседей, если на краю
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
                 if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
@@ -172,6 +206,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             {
                 int lx = (int)pos.X - (cx * Chunk.SIZE);
                 int lz = (int)pos.Z - (cz * Chunk.SIZE);
+
+                // Коррекция для отрицательных координат
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
                 int ly = (int)Math.Floor(pos.Y);
                 return Chunks[chunkCoord].GetBlockType(lx, ly, lz);
             }
@@ -188,7 +227,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             foreach (var c in Chunks.Values) c.RenderWater(shader);
         }
 
-        // === ИСПРАВЛЕННАЯ ЛОГИКА ПРЕДМЕТОВ ===
         public void SpawnItem(Vector3 pos, BlockType type)
         {
             ItemEntities.Add(new ItemEntity(pos, type, 1));
@@ -196,7 +234,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
-            // 1. Обновление и подбор
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
             {
                 var ent = ItemEntities[i];
@@ -217,7 +254,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 }
             }
 
-            // 2. Слияние (Stacking)
             for (int i = 0; i < ItemEntities.Count; i++)
             {
                 var entA = ItemEntities[i];
@@ -227,7 +263,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 {
                     var entB = ItemEntities[j];
                     if (entB.IsDead) continue;
-
                     if (entA.TryMerge(entB)) break;
                 }
             }
@@ -235,10 +270,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
         public void RenderEntities(ShaderProgram shader)
         {
-            foreach (var ent in ItemEntities)
-            {
-                ent.Render(shader);
-            }
+            foreach (var ent in ItemEntities) ent.Render(shader);
         }
     }
 }

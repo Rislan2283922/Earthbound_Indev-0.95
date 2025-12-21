@@ -52,6 +52,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         int frames = 0;
         double frameTime = 0;
 
+        // Словарь для иконок миров
+        Dictionary<string, Texture> worldIcons = new Dictionary<string, Texture>();
+
         InventorySystem inventory;
         int selectedHotbarSlot = 0;
         bool isBreaking = false;
@@ -295,25 +298,39 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void UpdateLoading()
         {
+            // Ждем, пока сгенерируются чанки вокруг спавна (радиус 6)
             if (world.GenerateSpawnArea(6))
             {
                 PlayerData loadedData = SaveManager.LoadPlayer(currentWorldFolder, "Player");
-                if (loadedData != null)
+
+                // Если сохранение есть и оно валидное (игрок не в бездне, Y > -50)
+                if (loadedData != null && loadedData.Y > -50)
                 {
                     loadedData.ApplyToGame(camera, inventory);
                 }
                 else
                 {
-                    int spawnY = 100;
-                    for (int y = 120; y > 0; y--)
+                    // === ФИКС СПАВНА: Ищем землю сверху вниз ===
+                    int spawnX = 0;
+                    int spawnZ = 0;
+                    int spawnY = 100; // Безопасная высота по умолчанию
+
+                    // Ищем твердый блок
+                    for (int y = 128; y > 0; y--)
                     {
-                        if (world.IsBlockSolid(0, y, 0))
+                        if (world.IsBlockSolid(spawnX, y, spawnZ))
                         {
-                            spawnY = y + 2;
+                            spawnY = y + 2; // Спавним на 2 блока выше земли
                             break;
                         }
                     }
-                    camera.position = new Vector3(0.5f, spawnY, 0.5f);
+
+                    camera.position = new Vector3(spawnX + 0.5f, spawnY, spawnZ + 0.5f);
+
+                    // ВАЖНО: Сразу сохраняем начальное состояние, чтобы при перезагрузке не падать в пустоту
+                    PlayerData newData = new PlayerData();
+                    newData.SetFromGame(camera, inventory);
+                    SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
                 }
 
                 world.BuildAllMeshes();
@@ -526,12 +543,31 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 WorldMetadata w = savedWorlds[i];
                 bool isSelected = (i == selectedWorldIndex);
 
+                // Загрузка иконки (простая версия)
+                if (!worldIcons.ContainsKey(w.FolderName))
+                {
+                    string possiblePath = $"saves/{w.FolderName}/icon.png";
+                    if (File.Exists(possiblePath))
+                    {
+                        try
+                        {
+                            // Чтобы это сработало, Texture должен уметь грузить по полному пути
+                            // Если не сработает, будет квадрат
+                            worldIcons[w.FolderName] = new Texture(possiblePath);
+                        }
+                        catch { }
+                    }
+                }
+
                 Vector3 color = isSelected ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f);
                 uiRenderer.DrawRect(listX, y, itemW, itemH, color, 1.0f);
 
+                // Рисуем квадрат для иконки
+                uiRenderer.DrawRect(listX + 5, y + 5, itemH - 10, itemH - 10, new Vector3(1, 1, 1), 1.0f);
+
                 string info = $"{w.Name} ({w.GameMode})\n{w.LastPlayed}";
                 textRenderer.UpdateText(info);
-                textRenderer.Render(listX + 20, y + 20, 0.4f, uiRenderer.GetProjection());
+                textRenderer.Render(listX + itemH + 20, y + 20, 0.4f, uiRenderer.GetProjection());
 
                 Vector2 mouse = MouseState.Position;
                 if (mouse.X >= listX && mouse.X <= listX + itemW && mouse.Y >= y && mouse.Y <= y + itemH)
@@ -551,7 +587,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
             }
 
-            float btnY = Size.Y - 80;
+            // === ФИКС: Подняли кнопки выше ===
+            float btnY = Size.Y - 140;
+
             if (DrawButton("Create New", listX, btnY, 200, 50))
             {
                 CurrentState = GameState.CreateWorld;
@@ -587,7 +625,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             currentWorldFolder = meta.FolderName;
             currentSeed = meta.Seed;
 
-            world = new WorldClass(currentSeed);
+            // ВАЖНО: Передаем FolderName, чтобы WorldClass знал, откуда грузить регионы
+            // Убедись, что WorldClass обновлен и принимает (string, int)
+            world = new WorldClass(currentWorldFolder, currentSeed);
+
             isGameLoaded = false;
             CurrentState = GameState.Loading;
         }
@@ -692,21 +733,61 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
             if (DrawButton("Quit to Title", btnX, 370, btnW, 50))
             {
-                if (selectedWorldIndex >= 0)
-                {
-                    SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
+                PerformSaveAndExit();
+            }
+        }
 
-                    PlayerData pd = new PlayerData();
-                    pd.SetFromGame(camera, inventory);
-                    SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
+        // --- НОВЫЙ МЕТОД: Сохранение и Выход ---
+        private void PerformSaveAndExit()
+        {
+            if (selectedWorldIndex >= 0 && world != null)
+            {
+                // 1. Очищаем экран
+                GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
-                    world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
-                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
-                }
+                // 2. Рисуем ТОЛЬКО мир (без UI)
+                shader.Bind();
+                bool isUnderwater = world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
 
-                world = null;
-                CurrentState = GameState.MainMenu;
-                savedWorlds = SaveManager.GetWorlds();
+                Matrix4 model = Matrix4.Identity;
+                Matrix4 view = camera.GetViewMatrix();
+                Matrix4 projection = camera.GetProjectionMatrix();
+
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+
+                world.RenderSolid(shader);
+                world.RenderTransparent(shader);
+                // Руку не рисуем, UI не рисуем
+
+                // 3. Делаем скриншот (теперь он будет чистым)
+                SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
+
+                // 4. Сохраняем данные игрока и мира
+                PlayerData pd = new PlayerData();
+                pd.SetFromGame(camera, inventory);
+                SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
+
+                world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
+                SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
+            }
+
+            world = null;
+            CurrentState = GameState.MainMenu;
+            savedWorlds = SaveManager.GetWorlds();
+        }
+
+        // --- НОВЫЙ МЕТОД: Сохранение при нажатии на крестик ---
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (CurrentState == GameState.Playing || CurrentState == GameState.Paused)
+            {
+                PerformSaveAndExit();
             }
         }
 
