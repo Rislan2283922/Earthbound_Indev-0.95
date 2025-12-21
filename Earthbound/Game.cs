@@ -61,6 +61,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
 
+        // --- ДЛЯ АНИМАЦИИ ---
+        float handSwing = 0.0f;
+
+        // --- ДЛЯ ТРЕЩИН ---
+        VAO crackVAO;
+        VBO crackVBO, crackUV;
+        IBO crackIBO;
+        bool crackInit = false;
+
         public Game(int width, int height)
             : base(GameWindowSettings.Default, new NativeWindowSettings()
             {
@@ -90,10 +99,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     Console.WriteLine($"Icon error: {e.Message}");
                 }
             }
-            else
-            {
-                Console.WriteLine($"Icon not found at: {Path.GetFullPath(iconPath)}");
-            }
         }
 
         protected override void OnLoad()
@@ -118,6 +123,22 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             // Инициализация пустышки для руки
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
+            // Инициализация системы трещин
+            crackVAO = new VAO();
+            crackVAO.Bind();
+            crackVBO = new VBO(new List<Vector3>());
+            crackUV = new VBO(new List<Vector2>());
+            crackIBO = new IBO(new List<uint> { 0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4, 8, 9, 10, 10, 11, 8, 12, 13, 14, 14, 15, 12, 16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20 });
+
+            crackVAO.LinkToVAO(0, 3, crackVBO);
+            crackVAO.LinkToVAO(1, 2, crackUV);
+            // Заглушка для цвета, чтобы шейдер не ругался
+            VBO dummyColor = new VBO(new List<Vector3>());
+            crackVAO.LinkToVAO(2, 3, dummyColor);
+
+            crackVAO.Unbind();
+            crackInit = true;
+
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
         }
@@ -136,6 +157,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
 
             float dt = (float)args.Time;
+
+            // Анимация руки
+            if (handSwing > 0)
+            {
+                handSwing -= dt * 5.0f;
+                if (handSwing < 0) handSwing = 0;
+            }
 
             switch (CurrentState)
             {
@@ -187,24 +215,34 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     RaycastResult hit = Physics.Raycast(camera.position + new Vector3(0, 1.62f, 0), camera.GetViewMatrix().Inverted().Row2.Xyz * -1, 5.0f, world);
 
                     // Ломание (ЛКМ)
-                    if (MouseState.IsButtonDown(MouseButton.Left) && hit.Hit)
+                    if (MouseState.IsButtonDown(MouseButton.Left))
                     {
-                        if (!isBreaking || breakingTarget != hit.BlockPos)
+                        if (handSwing == 0) handSwing = 1.0f;
+
+                        if (hit.Hit)
                         {
-                            isBreaking = true;
-                            breakingTarget = hit.BlockPos;
-                            breakingTimer = 0;
+                            if (!isBreaking || breakingTarget != hit.BlockPos)
+                            {
+                                isBreaking = true;
+                                breakingTarget = hit.BlockPos;
+                                breakingTimer = 0;
+                            }
+
+                            BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                            float hardness = BlockStats.GetHardness(targetType);
+
+                            breakingTimer += dt;
+
+                            if (breakingTimer >= hardness)
+                            {
+                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+                                isBreaking = false;
+                                breakingTimer = 0;
+                            }
                         }
-
-                        BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                        float hardness = BlockStats.GetHardness(targetType);
-
-                        breakingTimer += dt;
-
-                        if (breakingTimer >= hardness)
+                        else
                         {
-                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
-                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
                             isBreaking = false;
                             breakingTimer = 0;
                         }
@@ -216,17 +254,22 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     }
 
                     // Установка (ПКМ)
-                    if (MouseState.IsButtonPressed(MouseButton.Right) && hit.Hit)
+                    if (MouseState.IsButtonPressed(MouseButton.Right))
                     {
-                        ItemStack current = inventory.GetStack(selectedHotbarSlot);
-                        if (current != null)
+                        if (handSwing == 0) handSwing = 1.0f;
+
+                        if (hit.Hit)
                         {
-                            Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                            // Простейшая проверка, чтобы не ставить в себя
-                            if (Vector3.Distance(camera.position, new Vector3(placePos.X + 0.5f, placePos.Y, placePos.Z + 0.5f)) > 1.5f)
+                            ItemStack current = inventory.GetStack(selectedHotbarSlot);
+                            if (current != null)
                             {
-                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
+                                if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 1.3f)
+                                {
+                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                                    inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                }
                             }
                         }
                     }
@@ -254,7 +297,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             if (world.GenerateSpawnArea(6))
             {
-                // Попытка загрузки игрока
                 PlayerData loadedData = SaveManager.LoadPlayer(currentWorldFolder, "Player");
                 if (loadedData != null)
                 {
@@ -262,35 +304,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
                 else
                 {
-                    // Новый игрок - ищем спавн
-                    int bestX = 0;
-                    int bestZ = 0;
-                    int maxY = -100;
-                    for (int x = -10; x <= 10; x++)
+                    int spawnY = 100;
+                    for (int y = 120; y > 0; y--)
                     {
-                        for (int z = -10; z <= 10; z++)
+                        if (world.IsBlockSolid(0, y, 0))
                         {
-                            for (int y = 130; y > 0; y--)
-                            {
-                                if (world.IsBlockSolid(x, y, z) || world.IsWater(x, y, z))
-                                {
-                                    if (y > maxY)
-                                    {
-                                        maxY = y;
-                                        bestX = x;
-                                        bestZ = z;
-                                    }
-                                    break;
-                                }
-                            }
+                            spawnY = y + 2;
+                            break;
                         }
                     }
-                    if (maxY < 0) maxY = 80;
-                    camera.position = new Vector3(bestX + 0.5f, maxY + 2.5f, bestZ + 0.5f);
-
-                    // Стартовый набор
-                    inventory.AddItem(BlockType.DIRT, 64);
-                    inventory.AddItem(BlockType.STONE, 32);
+                    camera.position = new Vector3(0.5f, spawnY, 0.5f);
                 }
 
                 world.BuildAllMeshes();
@@ -339,6 +362,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         private void RenderGame()
         {
+            GL.Enable(EnableCap.DepthTest);
+            GL.Enable(EnableCap.CullFace);
+
             bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
             if (isUnderwater) GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
             else GL.ClearColor(0.5f, 0.7f, 1.0f, 1.0f);
@@ -365,35 +391,51 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 world.RenderTransparent(shader);
             }
 
+            // --- РЕНДЕР ТРЕЩИН ---
+            if (isBreaking && crackInit)
+            {
+                BlockType targetType = world.GetBlock(new Vector3(breakingTarget.X, breakingTarget.Y, breakingTarget.Z));
+                float hardness = BlockStats.GetHardness(targetType);
+                if (hardness > 0)
+                {
+                    int stage = (int)((breakingTimer / hardness) * 10.0f);
+                    if (stage > 9) stage = 9;
+                    if (stage >= 0)
+                    {
+                        RenderBreakOverlay(breakingTarget, stage);
+                    }
+                }
+            }
+
             // --- РЕНДЕР РУКИ ---
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
             if (held != null && CurrentState == GameState.Playing)
             {
-                // Очищаем Depth Buffer, чтобы рука рисовалась поверх всего (опционально, но помогает избежать клиппинга об стены)
                 GL.Clear(ClearBufferMask.DepthBufferBit);
 
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
-                Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY); // Камера в 0, смотрит в -Z
+                Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
-                // Сдвигаем блок вправо и вниз, чуть вперед от камеры
-                // 0.5 (право), -0.5 (низ), -1.0 (вперед)
-                Matrix4 handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45))
-                                  * Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10))
-                                  * Matrix4.CreateTranslation(0.5f, -0.6f, -1.0f);
+                float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
+
+                Matrix4 handModel =
+                    Matrix4.CreateRotationZ(swingAngle) *
+                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
+                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
+                    Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
-                // Model матрица будет передана внутри RenderWithModel
 
-                // Обновляем тип и рисуем
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel);
             }
 
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing) uiRenderer.RenderCrosshair(Size.X, Size.Y);
-
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
+
+            GL.BindVertexArray(0);
         }
 
         private bool DrawButton(string text, float x, float y, float w, float h)
@@ -676,6 +718,68 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             GL.Viewport(0, 0, e.Width, e.Height);
             camera.UpdateSize(e.Width, e.Height);
             if (uiRenderer != null) uiRenderer.UpdateSize(e.Width, e.Height);
+        }
+
+        private void RenderBreakOverlay(Vector3i pos, int stage)
+        {
+            List<Vector2> uvs = TextureData.GetUVs(stage, 15);
+
+            float size = 0.505f;
+            float x = pos.X + 0.5f;
+            float y = pos.Y + 0.5f;
+            float z = pos.Z + 0.5f;
+
+            List<Vector3> verts = new List<Vector3>();
+
+            // FRONT
+            verts.Add(new Vector3(x - size, y - size, z + size));
+            verts.Add(new Vector3(x + size, y - size, z + size));
+            verts.Add(new Vector3(x + size, y + size, z + size));
+            verts.Add(new Vector3(x - size, y + size, z + size));
+            // BACK
+            verts.Add(new Vector3(x + size, y - size, z - size));
+            verts.Add(new Vector3(x - size, y - size, z - size));
+            verts.Add(new Vector3(x - size, y + size, z - size));
+            verts.Add(new Vector3(x + size, y + size, z - size));
+            // LEFT
+            verts.Add(new Vector3(x - size, y - size, z - size));
+            verts.Add(new Vector3(x - size, y - size, z + size));
+            verts.Add(new Vector3(x - size, y + size, z + size));
+            verts.Add(new Vector3(x - size, y + size, z - size));
+            // RIGHT
+            verts.Add(new Vector3(x + size, y - size, z + size));
+            verts.Add(new Vector3(x + size, y - size, z - size));
+            verts.Add(new Vector3(x + size, y + size, z - size));
+            verts.Add(new Vector3(x + size, y + size, z + size));
+            // TOP
+            verts.Add(new Vector3(x - size, y + size, z + size));
+            verts.Add(new Vector3(x + size, y + size, z + size));
+            verts.Add(new Vector3(x + size, y + size, z - size));
+            verts.Add(new Vector3(x - size, y + size, z - size));
+            // BOTTOM
+            verts.Add(new Vector3(x - size, y - size, z - size));
+            verts.Add(new Vector3(x + size, y - size, z - size));
+            verts.Add(new Vector3(x + size, y - size, z + size));
+            verts.Add(new Vector3(x - size, y - size, z + size));
+
+            List<Vector2> allUVs = new List<Vector2>();
+            for (int i = 0; i < 6; i++) allUVs.AddRange(uvs);
+
+            crackVAO.Bind();
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector2.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
+
+            Matrix4 model = Matrix4.Identity;
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+
+            crackIBO.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
+
+            crackVAO.Unbind();
         }
     }
 }

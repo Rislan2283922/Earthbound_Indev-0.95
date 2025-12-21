@@ -15,7 +15,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public static RaycastResult Raycast(Vector3 origin, Vector3 direction, float reach, WorldClass world)
         {
-            Vector3i mapPos = new Vector3i((int)MathF.Floor(origin.X), (int)MathF.Floor(origin.Y), (int)MathF.Floor(origin.Z));
+            // Небольшой сдвиг, чтобы не начинать внутри грани
+            Vector3 start = origin;
+
+            Vector3i mapPos = new Vector3i((int)MathF.Floor(start.X), (int)MathF.Floor(start.Y), (int)MathF.Floor(start.Z));
 
             Vector3 deltaDist = new Vector3(
                 MathF.Abs(1.0f / direction.X),
@@ -30,9 +33,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             );
 
             Vector3 sideDist = new Vector3(
-                (direction.X < 0) ? (origin.X - mapPos.X) * deltaDist.X : (mapPos.X + 1.0f - origin.X) * deltaDist.X,
-                (direction.Y < 0) ? (origin.Y - mapPos.Y) * deltaDist.Y : (mapPos.Y + 1.0f - origin.Y) * deltaDist.Y,
-                (direction.Z < 0) ? (origin.Z - mapPos.Z) * deltaDist.Z : (mapPos.Z + 1.0f - origin.Z) * deltaDist.Z
+                (direction.X < 0) ? (start.X - mapPos.X) * deltaDist.X : (mapPos.X + 1.0f - start.X) * deltaDist.X,
+                (direction.Y < 0) ? (start.Y - mapPos.Y) * deltaDist.Y : (mapPos.Y + 1.0f - start.Y) * deltaDist.Y,
+                (direction.Z < 0) ? (start.Z - mapPos.Z) * deltaDist.Z : (mapPos.Z + 1.0f - start.Z) * deltaDist.Z
             );
 
             RaycastResult result = new RaycastResult();
@@ -41,7 +44,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
             int side = 0;
 
-            while (dist < reach)
+            // Максимальное количество шагов = reach * (примерно 2)
+            int maxSteps = (int)(reach * 3);
+
+            for (int i = 0; i < maxSteps; i++)
             {
                 if (sideDist.X < sideDist.Y)
                 {
@@ -77,6 +83,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         side = 2;
                     }
                 }
+
+                if (dist > reach) break;
 
                 if (world.IsBlockSolid(mapPos.X, mapPos.Y, mapPos.Z))
                 {

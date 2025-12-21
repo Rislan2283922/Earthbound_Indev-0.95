@@ -133,6 +133,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
+                // Обновляем соседей, если блок на краю чанка
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
                 if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
@@ -187,8 +188,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             foreach (var c in Chunks.Values) c.RenderWater(shader);
         }
 
+        // === ИСПРАВЛЕННАЯ ЛОГИКА ПРЕДМЕТОВ ===
+        public void SpawnItem(Vector3 pos, BlockType type)
+        {
+            ItemEntities.Add(new ItemEntity(pos, type, 1));
+        }
+
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
+            // 1. Обновление и подбор
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
             {
                 var ent = ItemEntities[i];
@@ -196,7 +204,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
                 if (Vector3.Distance(playerPos, ent.Position) < 1.5f && ent.Age > 0.5f)
                 {
-                    if (inventory.AddItem(ent.Type))
+                    if (inventory.AddItem(ent.Type, ent.Count))
                     {
                         ent.IsDead = true;
                     }
@@ -208,11 +216,21 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                     ItemEntities.RemoveAt(i);
                 }
             }
-        }
 
-        public void SpawnItem(Vector3 pos, BlockType type)
-        {
-            ItemEntities.Add(new ItemEntity(pos, type));
+            // 2. Слияние (Stacking)
+            for (int i = 0; i < ItemEntities.Count; i++)
+            {
+                var entA = ItemEntities[i];
+                if (entA.IsDead) continue;
+
+                for (int j = i + 1; j < ItemEntities.Count; j++)
+                {
+                    var entB = ItemEntities[j];
+                    if (entB.IsDead) continue;
+
+                    if (entA.TryMerge(entB)) break;
+                }
+            }
         }
 
         public void RenderEntities(ShaderProgram shader)
