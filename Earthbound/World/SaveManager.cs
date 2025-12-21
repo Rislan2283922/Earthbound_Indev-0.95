@@ -34,8 +34,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             List<WorldMetadata> worlds = new List<WorldMetadata>();
             if (!Directory.Exists(SavesPath)) return worlds;
 
-            foreach (string dir in Directory.GetDirectories(SavesPath))
+            // ИСПРАВЛЕНИЕ: Сортируем папки по времени последнего изменения (от старых к новым)
+            // Тогда последний элемент списка (Count - 1) ВСЕГДА будет тем миром, который мы только что создали или играли.
+            var directories = new DirectoryInfo(SavesPath).GetDirectories()
+                                .OrderBy(d => d.LastWriteTime)
+                                .ToList();
+
+            foreach (var dirInfo in directories)
             {
+                string dir = dirInfo.FullName;
                 string levelDat = Path.Combine(dir, "level.dat");
                 if (File.Exists(levelDat))
                 {
@@ -46,7 +53,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         {
                             worlds.Add(new WorldMetadata
                             {
-                                FolderName = new DirectoryInfo(dir).Name,
+                                FolderName = dirInfo.Name,
                                 Name = lines[0],
                                 Seed = int.Parse(lines[1]),
                                 LastPlayed = lines[2],
