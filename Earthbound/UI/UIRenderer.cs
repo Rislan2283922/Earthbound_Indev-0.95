@@ -45,7 +45,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             TexCrosshair = new Texture("UI/HUD/crosshair.png");
 
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
-            TexInventoryGrid = new Texture("UI/HUD/inventory/inventory_grid_8x6.png");
+            TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
             TexAtlas = new Texture("atlas.png");
@@ -277,83 +277,83 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
             if (showBigInv)
             {
-                // Затемнение фона всего экрана
+                // Затемнение
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
 
                 float panelW = 176 * scale;
                 float panelH = 166 * scale;
 
-                // Центрируем панель
+                // Центр
                 float panelX = (screenW - panelW) / 2;
                 float panelY = (screenH - panelH) / 2;
 
-                // 1. РИСУЕМ ФОН (PANEL BIG) - СЗАДИ
+                // 1. ФОНОВАЯ ПАНЕЛЬ
                 RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
 
-                // 2. РИСУЕМ СЕТКУ (GRID) - ПОВЕРХ ПАНЕЛИ
-                // Сетка обычно 162x108 (9x6 слотов по 18px), но у тебя текстура inventory_grid_8x6
-                // Предполагаем, что ты хочешь наложить её там, где слоты.
-                // Отступ (7, 17)
-                float gridX = panelX + (7 * scale);
-                float gridY = panelY + (17 * scale);
-                // Размер сетки из текстуры (предположим стандартные размеры слотов 9*18 x 3*18 = 162x54)
-                // Но у тебя текстура "8x6", возможно она больше. 
-                // Давай просто рисовать её поверх с размерами 9 колонок * 18px
-                float gridW = 9 * 18 * scale;
-                float gridH = 3 * 18 * scale; // 3 ряда
-                RenderQuad(gridX, gridY, gridW, gridH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+                float slotSize = 18 * scale;
 
-                float cellSize = 18 * scale;
+                // Начало сетки инвентаря (стандартные отступы: X=7, Y=17)
+                float gridStartX = panelX + (7 * scale);
+                float gridStartY = panelY + (17 * scale);
 
-                // 3. РИСУЕМ ПРЕДМЕТЫ
-                for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
+                // 2. РИСУЕМ СЕТКУ ИЗ СЛОТОВ (9 колонок x 3 ряда)
+                // Сначала рисуем пустые слоты (картинки), потом предметы
+                for (int row = 0; row < 3; row++)
                 {
-                    int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                    int row = gridIndex / 9;
-                    int col = gridIndex % 9;
-
-                    float ix = gridX + (col * cellSize);
-                    float iy = gridY + (row * cellSize);
-
-                    ItemStack stack = inv.GetStack(i);
-                    if (stack != null && stack != inv.DragStack)
+                    for (int col = 0; col < 9; col++)
                     {
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type);
-                        if (stack.Count > 1)
+                        float sx = gridStartX + (col * slotSize);
+                        float sy = gridStartY + (row * slotSize);
+
+                        // Рисуем квадратик слота
+                        RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
+
+                        // Вычисляем индекс в инвентаре (9 - это начало основного инвентаря)
+                        int index = InventorySystem.HOTBAR_SIZE + (row * 9) + col;
+
+                        // Рисуем предмет, если есть
+                        ItemStack stack = inv.GetStack(index);
+                        if (stack != null && stack != inv.DragStack)
                         {
-                            textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                            RenderIcon3D(sx, sy, 16 * scale, stack.Type);
+                            if (stack.Count > 1)
+                            {
+                                textRenderer.UpdateText(stack.Count.ToString());
+                                textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
+                            }
                         }
                     }
                 }
 
-                // Хотбар в инвентаре (внизу)
+                // 3. РИСУЕМ ХОТБАР ВНИЗУ (1 ряд, 9 колонок)
+                // Отступ Y=142
                 float hbY = panelY + (142 * scale);
-                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+
+                for (int i = 0; i < 9; i++)
                 {
-                    float ix = gridX + (i * cellSize);
-                    float iy = hbY;
+                    float sx = gridStartX + (i * slotSize);
+                    float sy = hbY;
 
-                    // (Опционально) Рисуем слоты для хотбара, если их нет на панели
-                    // RenderQuad(ix, iy, cellSize, cellSize, TexSlot, ...); 
+                    // Рисуем слот
+                    RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
 
-                    if (i == selectedSlot) DrawRect(ix, iy, cellSize, cellSize, new Vector3(1, 1, 1), 0.2f);
+                    if (i == selectedSlot) DrawRect(sx, sy, slotSize, slotSize, new Vector3(1, 1, 1), 0.2f);
 
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type);
+                        RenderIcon3D(sx, sy, 16 * scale, stack.Type);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                            textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
                         }
                     }
                 }
             }
             else
             {
-                // --- HUD ---
+                // --- ОБЫЧНЫЙ ХУД (Во время игры) ---
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
                 float hbX = (screenW - hbW) / 2;

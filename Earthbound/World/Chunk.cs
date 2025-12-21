@@ -10,6 +10,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public byte[] Serialize()
         {
+            // SIZE=16, HEIGHT=128
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
             int i = 0;
             for (int x = 0; x < SIZE; x++)
