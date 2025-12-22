@@ -286,7 +286,8 @@ namespace EarthBound
                     worldTime.Update(dt);
 
                     world.UpdateEntities(dt, camera.position, inventory);
-
+                    // --- FLUID PHYSICS ---
+                    world.TickLiquids(dt);
                     // --- Scroll, Inputs, Breaking/Placing Logic (Same as before) ---
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;

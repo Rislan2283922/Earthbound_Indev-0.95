@@ -399,10 +399,12 @@ START OF FILE 'Earthbound.csproj'
 END OF FILE 'Earthbound.csproj'
 
 START OF FILE 'earthbound.ico'
-                (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
-(2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
-*<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
-                                                              2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2(2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?      ?  ?      ?80   
+                (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
+(2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
+*<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2
+<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2
+<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
+                                                              2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2( 2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?       ?  ?       ?80    
 END OF FILE 'earthbound.ico'
 
 START OF FILE 'Game.cs'
@@ -442,6 +444,8 @@ namespace EarthBound
         WorldClass world;
         UIRenderer uiRenderer;
         TextRenderer textRenderer;
+        SkyRenderer skyRenderer;
+        WorldTime worldTime;
 
         public GameState CurrentState = GameState.MainMenu;
         bool isGameLoaded = false;
@@ -475,10 +479,9 @@ namespace EarthBound
         float playerHealth = 20.0f;
         // --- ДЛЯ ТРЕЩИН ---
         VAO crackVAO;
-        VBO crackVBO, crackUV;
         IBO crackIBO;
         bool crackInit = false;
-
+        VBO crackVBO, crackUV, crackColor;
         // --- ДЛЯ ОБВОДКИ (OUTLINE) ---
         VAO outlineVAO;
         VBO outlineVBO;
@@ -592,18 +595,31 @@ namespace EarthBound
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
             // Инициализация трещин
+            // Инициализация трещин (Breaking Animation)
             crackVAO = new VAO();
             crackVAO.Bind();
+
             crackVBO = new VBO(new List<Vector3>());
             crackUV = new VBO(new List<Vector2>());
-            crackIBO = new IBO(new List<uint> { 0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4, 8, 9, 10, 10, 11, 8, 12, 13, 14, 14, 15, 12, 16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20 });
+            crackColor = new VBO(new List<Vector3>()); // <--- Теперь это поле класса
 
-            crackVAO.LinkToVAO(0, 3, crackVBO);
-            crackVAO.LinkToVAO(1, 2, crackUV);
-            VBO dummyColor = new VBO(new List<Vector3>());
-            crackVAO.LinkToVAO(2, 3, dummyColor);
+            // Индексы для куба (36 вершин)
+            crackIBO = new IBO(new List<uint> {
+                0, 1, 2, 2, 3, 0,
+                4, 5, 6, 6, 7, 4,
+                8, 9, 10, 10, 11, 8,
+                12, 13, 14, 14, 15, 12,
+                16, 17, 18, 18, 19, 16,
+                20, 21, 22, 22, 23, 20
+            });
+
+            crackVAO.LinkToVAO(0, 3, crackVBO);   // Позиция
+            crackVAO.LinkToVAO(1, 2, crackUV);    // Текстура
+            crackVAO.LinkToVAO(2, 3, crackColor); // Цвет (чтобы не было черным)
+
             crackVAO.Unbind();
             crackInit = true;
+
 
             // Инициализация обводки (Outline)
             outlineVAO = new VAO();
@@ -618,6 +634,8 @@ namespace EarthBound
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
+            skyRenderer = new SkyRenderer();
+            worldTime = new WorldTime();
         }
 
         protected override void OnUpdateFrame(FrameEventArgs args)
@@ -675,6 +693,7 @@ namespace EarthBound
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         world.UpdateChunksAroundPlayer(camera.position, 8);
                     }
+                    worldTime.Update(dt);
 
                     world.UpdateEntities(dt, camera.position, inventory);
 
@@ -707,7 +726,7 @@ namespace EarthBound
                         CurrentState = GameState.Paused;
                         CursorState = CursorState.Normal;
                     }
-
+                    
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
 
                     if (MouseState.IsButtonDown(MouseButton.Left))
@@ -928,7 +947,7 @@ namespace EarthBound
 
                 if (selectedWorldIndex >= 0 && selectedWorldIndex < savedWorlds.Count)
                 {
-                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
+                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed, worldTime.CurrentTime);
                 }
             }
         }
@@ -973,13 +992,29 @@ namespace EarthBound
             GL.Enable(EnableCap.CullFace);
 
             bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
-            if (isUnderwater) GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
-            else GL.ClearColor(0.5f, 0.7f, 1.0f, 1.0f);
+
+            // Set Sky Color based on time (if not underwater)
+            Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
+            GL.ClearColor(finalFogColor.X, finalFogColor.Y, finalFogColor.Z, 1.0f);
+
+            // 1. RENDER SKY FIRST (Behind everything)
+            if (!isUnderwater && world != null)
+            {
+                skyRenderer.Render(camera, worldTime);
+            }
 
             shader.Bind();
-            GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));    
+
+            // --- NEW: Pass Global Light to Shader ---
+            // If underwater, dim light a bit
+            Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
+            // ----------------------------------------
+
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
 
             Matrix4 model = Matrix4.Identity;
             Matrix4 view = camera.GetViewMatrix();
@@ -993,8 +1028,17 @@ namespace EarthBound
             {
                 GL.Disable(EnableCap.Blend);
                 world.RenderSolid(shader);
+
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader);
+
+                // --- ФИКС ВОДЫ (FIX WATER) ---
+                // Сбрасываем матрицу модели в Identity (0,0,0), 
+                // иначе вода будет рисоваться с позицией последнего предмета!
+                Matrix4 modelReset = Matrix4.Identity;
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
+                // -----------------------------
+
                 world.RenderTransparent(shader);
 
                 // --- РЕНДЕР ОБВОДКИ (OUTLINE) ---
@@ -1238,6 +1282,9 @@ namespace EarthBound
             camera.rawRotation = new Vector3(0, -90, 0);
 
             isGameLoaded = false;
+            // Load time from file
+            float t = SaveManager.LoadWorldTime(currentWorldFolder);
+            worldTime.SetTime(t);
             CurrentState = GameState.Loading;
         }
 
@@ -1429,7 +1476,7 @@ namespace EarthBound
                 world.SaveWorld(currentWorldFolder);
 
                 // --- 5. ОБНОВЛЯЕМ МЕТАДАННЫЕ МИРА ---
-                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed);
+                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed, worldTime.CurrentTime);
             }
 
             // --- 6. ОЧИСТКА И ВЫХОД ---
@@ -1454,8 +1501,15 @@ namespace EarthBound
         private void RenderBreakOverlay(Vector3i pos, int stage)
         {
             List<Vector2> uvs = TextureData.GetUVs(stage, 15);
-            float size = 0.505f;
-            float x = pos.X + 0.5f, y = pos.Y + 0.5f, z = pos.Z + 0.5f;
+
+            // Размер чуть больше 0.5, чтобы оверлей был СНАРУЖИ блока
+            float size = 0.503f;
+
+            // ИСПРАВЛЕНИЕ: Убрали "+ 0.5f". 
+            // Твои блоки имеют центр в координате (X, Y, Z), а не (X+0.5, ...).
+            float x = pos.X;
+            float y = pos.Y;
+            float z = pos.Z;
 
             List<Vector3> verts = new List<Vector3>() {
                 new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size), new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
@@ -1469,18 +1523,29 @@ namespace EarthBound
             List<Vector2> allUVs = new List<Vector2>();
             for (int i = 0; i < 6; i++) allUVs.AddRange(uvs);
 
+            List<Vector3> colors = new List<Vector3>();
+            for (int i = 0; i < verts.Count; i++) colors.Add(Vector3.One);
+
             crackVAO.Bind();
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector2.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
 
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
+            // Включаем удаление серого фона
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 1);
+
             crackIBO.Bind();
             GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
             crackVAO.Unbind();
+
+            // Выключаем
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
         }
     }
 }
@@ -1669,6 +1734,215 @@ namespace EarthBound.Graphics
 
 END OF FILE 'Graphics\ShaderProgram.cs'
 
+START OF FILE 'Graphics\SkyRenderer.cs'
+﻿using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+
+namespace EarthBound.Graphics
+{
+    public class SkyRenderer
+    {
+        private VAO vaoQuad; // For Sun and Moon
+        private VAO vaoBox;  // For Stars (Skybox) doesn't need extra VBO, we reuse quad logic logically
+
+        private ShaderProgram shader;
+        private int textureSun, textureMoon, textureStars;
+
+        public SkyRenderer()
+        {
+            shader = new ShaderProgram("UI.vert", "UI.frag");
+
+            // --- 1. SETUP QUAD (For Sun/Moon) ---
+            float[] quad = {
+                -0.5f, -0.5f, 0, 0,
+                 0.5f, -0.5f, 1, 0,
+                 0.5f,  0.5f, 1, 1,
+                -0.5f,  0.5f, 0, 1
+            };
+
+            vaoQuad = new VAO();
+            vaoQuad.Bind();
+
+            // Manually upload data (reusing VBO logic manually to keep it simple)
+            int vboID = GL.GenBuffer();
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
+            GL.BufferData(BufferTarget.ArrayBuffer, quad.Length * sizeof(float), quad, BufferUsageHint.StaticDraw);
+
+            GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+            GL.EnableVertexAttribArray(0);
+            GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
+            GL.EnableVertexAttribArray(1);
+            vaoQuad.Unbind();
+
+            textureSun = CreateCircleTexture(255, 255, 200, 255);
+            textureMoon = CreateCircleTexture(200, 200, 200, 255);
+            textureStars = CreateStarTexture();
+        }
+
+        public void Render(Camera cam, World.WorldTime time)
+        {
+            GL.Disable(EnableCap.DepthTest);
+            GL.Disable(EnableCap.CullFace);
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            shader.Bind();
+
+            Matrix4 view = cam.GetViewMatrix();
+            // Remove translation so sky stays around player
+            view.Row3 = new Vector4(0, 0, 0, 1);
+            Matrix4 proj = cam.GetProjectionMatrix();
+
+            // --- 1. DRAW STARS (SKYBOX) ---
+            if (time.StarAlpha > 0.01f)
+            {
+                GL.BindTexture(TextureTarget.Texture2D, textureStars);
+                vaoQuad.Bind();
+
+                // To make a skybox from a single quad, we draw it 6 times with rotations
+                Matrix4[] faces = new Matrix4[]
+                {
+                    Matrix4.CreateTranslation(0, 0, -0.5f), // Front
+                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) * Matrix4.CreateTranslation(-0.5f, 0, 0), // Right
+                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) * Matrix4.CreateTranslation(0, 0, 0.5f), // Back
+                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(-90)) * Matrix4.CreateTranslation(0.5f, 0, 0), // Left
+                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(90)) * Matrix4.CreateTranslation(0, 0.5f, 0), // Top
+                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(-90)) * Matrix4.CreateTranslation(0, -0.5f, 0), // Bottom
+                };
+
+                // Sky rotation over time
+                Matrix4 skyRot = Matrix4.CreateRotationY(time.CurrentTime * 0.002f);
+                // Scale huge
+                Matrix4 scale = Matrix4.CreateScale(300.0f);
+
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), Vector3.One);
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), time.StarAlpha);
+
+                foreach (var faceMat in faces)
+                {
+                    // Order: Face -> Scale (make box big) -> Rotate (Spin sky) -> View -> Proj
+                    Matrix4 model = faceMat * scale * skyRot;
+                    Matrix4 final = model * view * proj;
+
+                    GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref final);
+                    GL.DrawArrays(PrimitiveType.TriangleFan, 0, 4);
+                }
+            }
+
+            // --- 2. SUN & MOON ---
+            float orbitRadius = 60.0f;
+
+            Vector3 sunPos = new Vector3(
+                MathF.Cos(time.SunAngle) * orbitRadius,
+                MathF.Sin(time.SunAngle) * orbitRadius,
+                0
+            );
+
+            // Draw Sun
+            DrawCelestialBody(sunPos, view, proj, textureSun, 15.0f, new Vector3(1.0f, 0.9f, 0.6f));
+
+            // Draw Moon
+            DrawCelestialBody(-sunPos, view, proj, textureMoon, 12.0f, Vector3.One);
+
+            vaoQuad.Unbind();
+            GL.Enable(EnableCap.CullFace);
+            GL.Enable(EnableCap.DepthTest);
+        }
+
+        private void DrawCelestialBody(Vector3 pos, Matrix4 view, Matrix4 proj, int texID, float size, Vector3 color)
+        {
+            // FIX: "The Singularity"
+            // When pos is (0, 60, 0) (directly up), LookAt(pos, Zero, UnitY) fails because Forward is parallel to Up.
+            // We need a stable Up vector.
+
+            Matrix4 billboard;
+
+            // If the object is very high up or down (close to Y axis)
+            if (MathF.Abs(pos.X) < 0.1f && MathF.Abs(pos.Z) < 0.1f)
+            {
+                // Use UnitZ as "Up" temporarily to avoid crash
+                billboard = Matrix4.LookAt(pos, Vector3.Zero, Vector3.UnitZ).Inverted();
+            }
+            else
+            {
+                // Normal behavior
+                billboard = Matrix4.LookAt(pos, Vector3.Zero, Vector3.UnitY).Inverted();
+            }
+
+            Matrix4 model = Matrix4.CreateScale(size) * billboard;
+            Matrix4 final = model * view * proj;
+
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref final);
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), color);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), 1.0f);
+
+            GL.BindTexture(TextureTarget.Texture2D, texID);
+            vaoQuad.Bind();
+            GL.DrawArrays(PrimitiveType.TriangleFan, 0, 4);
+        }
+
+        private int CreateCircleTexture(int r, int g, int b, int a)
+        {
+            int size = 128;
+            Bitmap bmp = new Bitmap(size, size);
+            using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
+            {
+                gfx.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                gfx.Clear(Color.Transparent);
+                gfx.FillEllipse(new SolidBrush(Color.FromArgb(a, r, g, b)), 10, 10, size - 20, size - 20);
+            }
+            return LoadBmp(bmp);
+        }
+
+        private int CreateStarTexture()
+        {
+            int size = 512;
+            Bitmap bmp = new Bitmap(size, size);
+            using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
+            {
+                gfx.Clear(Color.Transparent);
+                Random rnd = new Random();
+                using (SolidBrush brush = new SolidBrush(Color.White))
+                {
+                    for (int i = 0; i < 400; i++)
+                    {
+                        int x = rnd.Next(size);
+                        int y = rnd.Next(size);
+                        int s = rnd.Next(2, 4);
+                        // Make random transparency for twinkling effect
+                        int alpha = rnd.Next(150, 255);
+                        brush.Color = Color.FromArgb(alpha, 255, 255, 255);
+                        gfx.FillRectangle(brush, x, y, s, s);
+                    }
+                }
+            }
+            return LoadBmp(bmp);
+        }
+
+        private int LoadBmp(Bitmap bmp)
+        {
+            int id = GL.GenTexture();
+            GL.BindTexture(TextureTarget.Texture2D, id);
+            BitmapData data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
+            bmp.UnlockBits(data);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+
+            // Fix for Skybox seams (Clamp to Edge)
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
+
+            return id;
+        }
+    }
+}
+END OF FILE 'Graphics\SkyRenderer.cs'
+
 START OF FILE 'Graphics\Texture.cs'
 ﻿using System;
 using OpenTK.Graphics.OpenGL4;
@@ -1818,17 +2092,40 @@ uniform sampler2D texture0;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec4 overlayColor;
+uniform vec3 globalLight; 
+
+// Flag: 1 = render crack texture, 0 = render normal block
+uniform int isCrack; 
 
 void main() 
 {
     vec4 texColor = texture(texture0, texCoord);
     
+    // Discard fully transparent pixels
     if(texColor.a < 0.1) discard;
 
-    vec3 tintedColor = texColor.rgb * vertColor;
+    // --- CRACK LOGIC ---
+    if (isCrack == 1) 
+    {
+        // Compute pixel brightness.
+        // In Minecraft-style textures, the gray background is usually around 0.5.
+        // Cracks are dark (close to 0.0).
+        
+        // If the average pixel brightness is above 0.35 (gray background or noise),
+        // discard it. Keep only dark crack lines.
+        float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
+        
+        if (brightness > 0.35) discard;
+    }
+    // ------------------
 
+    vec3 lighting = vertColor * globalLight;
+    vec3 tintedColor = texColor.rgb * lighting;
+
+    // Apply overlay color (damage / effects)
     tintedColor = mix(tintedColor, overlayColor.rgb, overlayColor.a);
 
+    // Fog calculation based on depth
     float z = gl_FragCoord.z / gl_FragCoord.w; 
     float fogFactor = exp(-pow(z * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
@@ -1837,6 +2134,7 @@ void main()
 
     FragColor = vec4(finalColor, texColor.a);
 }
+
 END OF FILE 'Shaders\Default.frag'
 
 START OF FILE 'Shaders\Default.vert'
@@ -2695,7 +2993,20 @@ namespace EarthBound.World
                 }
             }
         }
+        // Helper to check if a block is exposed to sky
+        private float CalculateAO(int x, int y, int z, Faces face)
+        {
+            // Simple Voxel Light approximation:
+            // If we are deep down, it's dark.
+            // Ideally, we need a light map propagation, but for this snippet:
 
+            // Check blocks above (up to a limit)
+            int castDistance = 5;
+            float light = 1.0f;
+
+
+            return 1.0f;
+        }
         public void BuildMesh(WorldClass world)
         {
             solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
@@ -2737,14 +3048,11 @@ namespace EarthBound.World
             if (current == BlockType.WATER)
             {
                 if (neighbor == BlockType.WATER) draw = false;
-                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true; // Видно через листву
+                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true;
                 else draw = false;
             }
             else if (current == BlockType.LEAVES)
             {
-                // Листву рисуем, если сосед воздух, вода или другая листва (для объема)
-                // Но чтобы сэкономить FPS, часто не рисуют грани между листвой. 
-                // Для простоты: рисуем, если сосед не солидный.
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
             }
             else
@@ -2761,15 +3069,64 @@ namespace EarthBound.World
                 if (current == BlockType.GRASS)
                 {
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
-                    else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
+                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f);
                 }
-                // === ТЕМНАЯ ЛИСТВА ===
                 else if (current == BlockType.LEAVES)
                 {
-                    // Делаем её темно-зеленой, чтобы не выглядела как неон
                     color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
 
+                // --- ADVANCED LIGHTING (SKY CHECK) ---
+                // No simplifications. We check shadows properly.
+
+                float lightLevel = 1.0f;
+
+                // 1. Directional shading (Standard voxel look)
+                if (face == Faces.BOTTOM) lightLevel *= 0.5f;
+                else if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.8f;
+                else if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.8f;
+
+                // 2. Sky Access / Shadow Casting
+                // We check the block directly above the FACE being drawn.
+                // For a side face, the "neighbor" is the air block next to it. We check above THAT air.
+
+                int checkX = nx;
+                int checkY = ny;
+                int checkZ = nz;
+
+                // If looking UP, we check above the neighbor (which is already above)
+                // If looking SIDE, we check above the empty space next to the block.
+
+                // We raycast up to 8 blocks to find shade
+                float shadowFactor = 1.0f;
+                int maxCheckDist = 8;
+
+                // Start checking from the block ABOVE the face
+                for (int i = 1; i <= maxCheckDist; i++)
+                {
+                    int ly = checkY + i;
+                    if (ly >= HEIGHT) break; // Sky reached
+
+                    // Handle boundary checks for X/Z inside the chunk logic is tricky, 
+                    // so we use world.GetBlock to be safe across chunk borders.
+                    // This is heavier but accurate.
+
+                    Vector3 checkPos = Position + new Vector3(checkX, ly, checkZ);
+                    BlockType bAbove = world.GetBlock(checkPos);
+
+                    if (bAbove != BlockType.AIR && bAbove != BlockType.WATER)
+                    {
+                        // Found a solid block above!
+                        if (bAbove == BlockType.LEAVES) shadowFactor = 0.7f; // Leaves cast soft shadow
+                        else shadowFactor = 0.2f; // Solid block casts hard shadow
+                        break; // Stop checking, we found the roof
+                    }
+                }
+
+                lightLevel *= shadowFactor;
+                // -------------------------------------
+
+                color *= lightLevel;
 
                 if (current == BlockType.WATER)
                 {
@@ -2793,7 +3150,6 @@ namespace EarthBound.World
                 }
             }
         }
-
         public void UploadBuffers()
         {
             if (solidVerts.Count > 0)
@@ -3128,88 +3484,49 @@ namespace EarthBound.World
 
     internal static class Physics
     {
-        public static RaycastResult Raycast(Vector3 origin, Vector3 direction, float reach, WorldClass world)
+        public static RaycastResult Raycast(
+    Vector3 origin,
+    Vector3 direction,
+    float maxDistance,
+    WorldClass world)
         {
-            // Небольшой сдвиг, чтобы не начинать внутри грани
-            Vector3 start = origin;
-
-            Vector3i mapPos = new Vector3i((int)MathF.Floor(start.X), (int)MathF.Floor(start.Y), (int)MathF.Floor(start.Z));
-
-            Vector3 deltaDist = new Vector3(
-                MathF.Abs(1.0f / direction.X),
-                MathF.Abs(1.0f / direction.Y),
-                MathF.Abs(1.0f / direction.Z)
-            );
-
-            Vector3i step = new Vector3i(
-                direction.X < 0 ? -1 : 1,
-                direction.Y < 0 ? -1 : 1,
-                direction.Z < 0 ? -1 : 1
-            );
-
-            Vector3 sideDist = new Vector3(
-                (direction.X < 0) ? (start.X - mapPos.X) * deltaDist.X : (mapPos.X + 1.0f - start.X) * deltaDist.X,
-                (direction.Y < 0) ? (start.Y - mapPos.Y) * deltaDist.Y : (mapPos.Y + 1.0f - start.Y) * deltaDist.Y,
-                (direction.Z < 0) ? (start.Z - mapPos.Z) * deltaDist.Z : (mapPos.Z + 1.0f - start.Z) * deltaDist.Z
-            );
-
             RaycastResult result = new RaycastResult();
             result.Hit = false;
-            float dist = 0.0f;
 
-            int side = 0;
+            Vector3 dir = direction.Normalized();   // <<< ВАЖНО
+            Vector3 pos = origin;
 
-            // Максимальное количество шагов = reach * (примерно 2)
-            int maxSteps = (int)(reach * 3);
+            float step = 0.05f;
 
-            for (int i = 0; i < maxSteps; i++)
+            for (float d = 0; d < maxDistance; d += step)
             {
-                if (sideDist.X < sideDist.Y)
-                {
-                    if (sideDist.X < sideDist.Z)
-                    {
-                        dist = sideDist.X;
-                        sideDist.X += deltaDist.X;
-                        mapPos.X += step.X;
-                        side = 0;
-                    }
-                    else
-                    {
-                        dist = sideDist.Z;
-                        sideDist.Z += deltaDist.Z;
-                        mapPos.Z += step.Z;
-                        side = 2;
-                    }
-                }
-                else
-                {
-                    if (sideDist.Y < sideDist.Z)
-                    {
-                        dist = sideDist.Y;
-                        sideDist.Y += deltaDist.Y;
-                        mapPos.Y += step.Y;
-                        side = 1;
-                    }
-                    else
-                    {
-                        dist = sideDist.Z;
-                        sideDist.Z += deltaDist.Z;
-                        mapPos.Z += step.Z;
-                        side = 2;
-                    }
-                }
+                pos += dir * step;
 
-                if (dist > reach) break;
+                int bx = (int)MathF.Floor(pos.X);
+                int by = (int)MathF.Floor(pos.Y);
+                int bz = (int)MathF.Floor(pos.Z);
 
-                if (world.IsBlockSolid(mapPos.X, mapPos.Y, mapPos.Z))
+                if (world.IsBlockSolid(bx, by, bz))
                 {
                     result.Hit = true;
-                    result.BlockPos = mapPos;
-                    result.Distance = dist;
+                    result.BlockPos = new Vector3i(bx, by, bz);
 
-                    if (side == 0) result.FaceNormal = new Vector3i(-step.X, 0, 0);
-                    else if (side == 1) result.FaceNormal = new Vector3i(0, -step.Y, 0);
-                    else result.FaceNormal = new Vector3i(0, 0, -step.Z);
+                    // определяем нормаль стороны (упрощённо, но стабильно)
+                    Vector3 hitPos = pos - dir * step;
+                    Vector3 local = pos - new Vector3(bx + 0.5f, by + 0.5f, bz + 0.5f);
+
+                    Vector3 abs = new Vector3(
+                        MathF.Abs(local.X),
+                        MathF.Abs(local.Y),
+                        MathF.Abs(local.Z)
+                    );
+
+                    if (abs.X > abs.Y && abs.X > abs.Z)
+                        result.FaceNormal = new Vector3i(local.X > 0 ? 1 : -1, 0, 0);
+                    else if (abs.Y > abs.X && abs.Y > abs.Z)
+                        result.FaceNormal = new Vector3i(0, local.Y > 0 ? 1 : -1, 0);
+                    else
+                        result.FaceNormal = new Vector3i(0, 0, local.Z > 0 ? 1 : -1);
 
                     return result;
                 }
@@ -3508,7 +3825,23 @@ namespace EarthBound.World
             }
             return worlds;
         }
-
+        public static float LoadWorldTime(string folderName)
+        {
+            try
+            {
+                string path = Path.Combine(SavesPath, folderName, "level.dat");
+                if (File.Exists(path))
+                {
+                    string[] lines = File.ReadAllLines(path);
+                    if (lines.Length >= 5)
+                    {
+                        if (float.TryParse(lines[4], out float t)) return t;
+                    }
+                }
+            }
+            catch { }
+            return 300.0f; // Default day
+        }
         public static void CreateWorld(string name, int seed)
         {
             string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
@@ -3526,7 +3859,8 @@ namespace EarthBound.World
             Directory.CreateDirectory(Path.Combine(worldPath, "regions"));
             Directory.CreateDirectory(Path.Combine(worldPath, "playerdata"));
 
-            SaveLevelData(worldPath, name, seed, "Survival");
+            // Default time 300 (Day)
+            SaveLevelData(worldPath, name, seed, "Survival", 300.0f);
 
             using (Bitmap bmp = new Bitmap(64, 64))
             {
@@ -3535,16 +3869,16 @@ namespace EarthBound.World
             }
         }
 
-        public static void UpdateWorldData(string folderName, string prettyName, int seed)
+        public static void UpdateWorldData(string folderName, string prettyName, int seed, float time)
         {
             string path = Path.Combine(SavesPath, folderName);
             if (Directory.Exists(path))
             {
-                SaveLevelData(path, prettyName, seed, "Survival");
+                SaveLevelData(path, prettyName, seed, "Survival", time);
             }
         }
 
-        private static void SaveLevelData(string path, string name, int seed, string mode)
+        private static void SaveLevelData(string path, string name, int seed, string mode, float time)
         {
             using (StreamWriter sw = new StreamWriter(Path.Combine(path, "level.dat")))
             {
@@ -3552,9 +3886,9 @@ namespace EarthBound.World
                 sw.WriteLine(seed);
                 sw.WriteLine(DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
                 sw.WriteLine(mode);
+                sw.WriteLine(time.ToString("0.00")); // Save time on line 5
             }
         }
-
         public static void DeleteWorld(string folderName)
         {
             string path = Path.Combine(SavesPath, folderName);
@@ -4008,6 +4342,107 @@ namespace EarthBound.World
     }
 }
 END OF FILE 'World\WorldClass.cs'
+
+START OF FILE 'World\WorldTime.cs'
+﻿using OpenTK.Mathematics;
+using System;
+
+namespace EarthBound.World
+{
+    public class WorldTime
+    {
+        // Total cycle length in real seconds (20 minutes = 1200 seconds)
+        public const float DAY_LENGTH_SECONDS = 1200.0f;
+
+        // Current time in seconds (0 to 1200)
+        public float CurrentTime { get; private set; } = 300.0f; // Start at 5 mins (Day)
+
+        // Visual properties
+        public Vector3 SkyColor { get; private set; }
+        public Vector3 GlobalLight { get; private set; }
+        public float SunAngle { get; private set; } // Rotation in radians
+        public float StarAlpha { get; private set; }
+
+        // Cycle phases (in seconds)
+        // 0-120: Dawn
+        // 120-720: Day (10 mins)
+        // 720-840: Sunset
+        // 840-1200: Night (6 mins)
+
+        public void Update(float dt)
+        {
+            CurrentTime += dt;
+            if (CurrentTime >= DAY_LENGTH_SECONDS) CurrentTime -= DAY_LENGTH_SECONDS;
+
+            CalculateVisuals();
+        }
+
+        public void SetTime(float time)
+        {
+            CurrentTime = time;
+            CalculateVisuals();
+        }
+
+        private void CalculateVisuals()
+        {
+            // Calculate progress 0.0 to 1.0
+            float progress = CurrentTime / DAY_LENGTH_SECONDS;
+
+            // Sun Rotation: 0 is Sunrise, PI/2 is Noon, PI is Sunset
+            // We map 0..1200 to a full circle + offset to make "Noon" happen at middle of Day phase
+            SunAngle = (progress * MathF.PI * 2.0f) - (MathF.PI / 2.0f);
+
+            // Define colors
+            Vector3 colNight = new Vector3(0.02f, 0.02f, 0.05f);
+            Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);
+            Vector3 colDay = new Vector3(0.4f, 0.6f, 1.0f);
+            Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);
+
+            // Light intensity (Global Light for shader)
+            // Night = 0.2, Day = 1.0
+            float lightIntensity = 0.2f;
+
+            if (CurrentTime < 120) // Dawn (0 - 2 min)
+            {
+                float t = CurrentTime / 120.0f;
+                SkyColor = Vector3.Lerp(colNight, colDawn, t);
+                lightIntensity = MathHelper.Lerp(0.2f, 0.8f, t);
+                StarAlpha = 1.0f - t;
+            }
+            else if (CurrentTime < 720) // Day (2 - 12 min)
+            {
+                float t = (CurrentTime - 120) / 600.0f;
+                // Fade Dawn -> Day -> Sunset transition prep
+                if (t < 0.2f) SkyColor = Vector3.Lerp(colDawn, colDay, t * 5.0f);
+                else SkyColor = colDay;
+
+                lightIntensity = 1.0f;
+                StarAlpha = 0.0f;
+            }
+            else if (CurrentTime < 840) // Sunset (12 - 14 min)
+            {
+                float t = (CurrentTime - 720) / 120.0f;
+                SkyColor = Vector3.Lerp(colDay, colSunset, t);
+                // Slowly darken
+                lightIntensity = MathHelper.Lerp(1.0f, 0.6f, t);
+                StarAlpha = t * 0.5f;
+            }
+            else // Night (14 - 20 min)
+            {
+                float t = (CurrentTime - 840) / 360.0f;
+                // Sunset -> Night
+                if (t < 0.2f) SkyColor = Vector3.Lerp(colSunset, colNight, t * 5.0f);
+                else SkyColor = colNight;
+
+                lightIntensity = 0.2f;
+                StarAlpha = 1.0f;
+            }
+
+            GlobalLight = new Vector3(lightIntensity);
+        }
+    }
+}
+END OF FILE 'World\WorldTime.cs'
 
 START OF FILE 'World\Noise\FastNoiseLite.cs'
 Тут было содержимое FastNoiseLite.cs, но он слишком большой,

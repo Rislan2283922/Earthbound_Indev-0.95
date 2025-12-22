@@ -18,6 +18,10 @@ namespace EarthBound.World
         public FastNoiseLite TerrainNoise;
         public FastNoiseLite BiomeNoise;
         public FastNoiseLite RiverNoise;
+        private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
+        private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
+        private float liquidTimer = 0.0f;
+        private const float LIQUID_TICK_RATE = 0.15f; // Speed of water flow
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
@@ -176,23 +180,182 @@ namespace EarthBound.World
             {
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
-
-                // ВАЖНО: При установке блока корректируем отрицательные координаты внутри чанка
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
-                Chunks[coord].SetBlock(lx, y, lz, type);
+                // If placing water, it starts as Source (8)
+                byte data = (type == BlockType.WATER) ? (byte)8 : (byte)0;
+
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
-                // Обновляем соседей, если на краю
+                // Trigger fluid update at this position and neighbors
+                ScheduleFluidUpdate(new Vector3i(x, y, z));
+                ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+
+                // Border updates (Chunk Mesh) logic remains...
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
                 if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
                 if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
             }
         }
+        public void ScheduleFluidUpdate(Vector3i pos)
+        {
+            if (!liquidUpdateSet.Contains(pos))
+            {
+                liquidUpdateSet.Add(pos);
+                activeLiquidQueue.Enqueue(pos);
+            }
+        }
 
+        public void TickLiquids(float dt)
+        {
+            liquidTimer += dt;
+            if (liquidTimer < LIQUID_TICK_RATE) return;
+            liquidTimer = 0;
+
+            int updatesToProcess = activeLiquidQueue.Count; // Process snapshot
+            if (updatesToProcess == 0) return;
+
+            // Use a temporary list to avoid infinite loops in one frame
+            List<Vector3i> currentBatch = new List<Vector3i>();
+            for (int i = 0; i < Math.Min(updatesToProcess, 500); i++) // Limit updates per tick
+            {
+                if (activeLiquidQueue.Count > 0)
+                {
+                    Vector3i pos = activeLiquidQueue.Dequeue();
+                    liquidUpdateSet.Remove(pos);
+                    currentBatch.Add(pos);
+                }
+            }
+
+            foreach (var pos in currentBatch)
+            {
+                ProcessSingleLiquidBlock(pos);
+            }
+        }
+
+        private void ProcessSingleLiquidBlock(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            // We only simulate water for now
+            if (type != BlockType.WATER) return;
+
+            byte currentData = GetBlockData(pos);
+            if (currentData == 0) return; // Should not happen for water
+
+            // 1. Try to flow DOWN
+            Vector3i down = pos - Vector3i.UnitY;
+            BlockType downBlock = GetBlock(down);
+
+            if (downBlock == BlockType.AIR)
+            {
+                // Falling water keeps the same level (or resets to 8 for falling visual)
+                SetBlockSimple(down.X, down.Y, down.Z, BlockType.WATER, 8);
+                return; // Prioritize falling
+            }
+            else if (downBlock == BlockType.WATER)
+            {
+                // Merge or just stop if full
+                return;
+            }
+
+            // 2. If can't flow down, flow SIDEWAYS
+            // But only if we have enough volume (Data > 1)
+            if (currentData > 1)
+            {
+                byte nextData = (byte)(currentData - 1);
+                FlowTo(pos + Vector3i.UnitX, nextData);
+                FlowTo(pos - Vector3i.UnitX, nextData);
+                FlowTo(pos + Vector3i.UnitZ, nextData);
+                FlowTo(pos - Vector3i.UnitZ, nextData);
+            }
+        }
+
+        private void FlowTo(Vector3i pos, byte level)
+        {
+            BlockType target = GetBlock(pos);
+
+            // Flow into Air
+            if (target == BlockType.AIR)
+            {
+                SetBlockSimple(pos.X, pos.Y, pos.Z, BlockType.WATER, level);
+            }
+            // Merge with smaller water (if we are creating a bigger wave)
+            else if (target == BlockType.WATER)
+            {
+                byte targetLevel = GetBlockData(pos);
+                if (targetLevel < level)
+                {
+                    SetBlockSimple(pos.X, pos.Y, pos.Z, BlockType.WATER, level);
+                }
+            }
+        }
+
+        // Helper to set block without full mesh rebuilds immediately (for physics speed)
+        // But for simplicity, we call the main SetBlock logic or a lighter version
+        private void SetBlockSimple(int x, int y, int z, BlockType type, byte data)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
+
+                // Rebuild mesh later or now? Now for visual correctness.
+                QueueUpdate(coord);
+
+                // Continue Physics
+                ScheduleFluidUpdate(new Vector3i(x, y, z));
+                // Notify neighbors
+                ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z)); // Notify below
+            }
+        }
+
+        public byte GetBlockData(Vector3i pos)
+        {
+            return GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
+        }
+
+        public byte GetBlockData(Vector3 pos)
+        {
+            int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
+            int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
+            Vector2i chunkCoord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(chunkCoord))
+            {
+                int lx = (int)pos.X - (cx * Chunk.SIZE);
+                int lz = (int)pos.Z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                // We need to expose Data via Chunk or make Chunk Blocks public
+                // Adding a helper in Chunk class:
+                return Chunks[chunkCoord].GetBlockData(lx, (int)pos.Y, lz);
+            }
+            return 0;
+        }
         private void QueueUpdate(Vector2i coord)
         {
             if (Chunks.ContainsKey(coord) && !chunksToBuildMesh.Contains(Chunks[coord]))

@@ -8,14 +8,16 @@ namespace EarthBound.World
         public Vector3 position;
         public BlockType type;
 
-        // Конструктор, как ты просил, но без тяжелого словаря, чтобы не крашнулось
-        public Block(Vector3 position, BlockType blockType = BlockType.AIR)
+        // Data field for metadata (e.g., Water Level: 8=Source, 7-1=Flow)
+        public byte Data;
+
+        public Block(Vector3 position, BlockType blockType = BlockType.AIR, byte data = 0)
         {
             this.type = blockType;
             this.position = position;
+            this.Data = data;
         }
 
-        // ТВОЙ МЕТОД: Трансформация вершин
         public List<Vector3> AddTransformedVertices(List<Vector3> vertices)
         {
             List<Vector3> transformedVertices = new List<Vector3>();
@@ -26,18 +28,25 @@ namespace EarthBound.World
             return transformedVertices;
         }
 
-        // ТВОЙ МЕТОД: Получение данных грани
-        // Я использую здесь твою логику, но беру данные из TextureData, чтобы было быстрее
         public FaceData GetFace(Faces face)
         {
             if (type == BlockType.AIR) return new FaceData();
 
-            // 1. Берем сырые вершины и трансформируем твоим методом
             List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
             List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
-
-            // 2. Берем UV координаты (теперь они правильно загружены в TextureData)
             List<Vector2> finalUVs = TextureData.blockTypeUVCoord[type][face];
+
+            // Adjust water height based on Data (fluid simulation visual)
+            if (type == BlockType.WATER && face == Faces.TOP && Data < 8 && Data > 0)
+            {
+                // Lower the top vertices
+                float drop = (8 - Data) * 0.12f;
+                for (int i = 0; i < finalVerts.Count; i++)
+                {
+                    Vector3 v = finalVerts[i];
+                    finalVerts[i] = new Vector3(v.X, v.Y - drop, v.Z);
+                }
+            }
 
             return new FaceData
             {

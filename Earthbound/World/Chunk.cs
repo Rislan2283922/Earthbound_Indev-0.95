@@ -8,11 +8,13 @@ namespace EarthBound.World
 {
     internal class Chunk
     {
+        // --- SERIALIZATION UPDATED FOR DATA/METADATA ---
         public byte[] Serialize()
         {
-            byte[] data = new byte[SIZE * HEIGHT * SIZE];
+            // Now storing 2 bytes per block (Type + Data)
+            byte[] data = new byte[SIZE * HEIGHT * SIZE * 2];
             int i = 0;
-            // Порядок: X -> Z -> Y
+            // Order: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -20,7 +22,8 @@ namespace EarthBound.World
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         data[i] = (byte)chunkBlocks[x, y, z].type;
-                        i++;
+                        data[i + 1] = chunkBlocks[x, y, z].Data; // Save fluid level
+                        i += 2;
                     }
                 }
             }
@@ -30,7 +33,6 @@ namespace EarthBound.World
         public void Deserialize(byte[] data)
         {
             int i = 0;
-            // Порядок должен быть ТАКИМ ЖЕ: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -38,8 +40,9 @@ namespace EarthBound.World
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = (BlockType)data[i];
-                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
-                        i++;
+                        byte meta = data[i + 1];
+                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, meta);
+                        i += 2;
                     }
                 }
             }
@@ -79,17 +82,32 @@ namespace EarthBound.World
             chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        public void SetBlock(int x, int y, int z, BlockType type)
+        // Updated SetBlock to accept Data
+        public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
         {
             if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
             {
-                chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+                chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, data);
             }
         }
 
+        public BlockType GetBlockType(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
+            return chunkBlocks[x, y, z].type;
+        }
+
+        public byte GetBlockData(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
+            return chunkBlocks[x, y, z].Data;
+        }
+
+        // --- NEW GENERATION LOGIC ---
         public void GenerateBlocks(WorldClass world)
         {
-            // 1. Ландшафт
+            Random rnd = new Random(Coord.GetHashCode());
+
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -97,16 +115,30 @@ namespace EarthBound.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    float terrainHeight = world.TerrainNoise.GetNoise(gx, gz);
-                    int h = (int)(50 + terrainHeight * 20);
+                    // 1. Terrain Height (Base + Hills)
+                    float baseHeight = world.TerrainNoise.GetNoise(gx, gz);
+                    float hills = world.BiomeNoise.GetNoise(gx * 2f, gz * 2f);
 
-                    float river = world.RiverNoise.GetNoise(gx, gz);
-                    if (river > 0.6f) h -= 8;
+                    int h = (int)(45 + (baseHeight * 20) + (hills > 0.5f ? hills * 30 : 0));
+
+                    // 2. Mountain Lakes Logic
+                    float lakeNoise = world.RiverNoise.GetNoise(gx * 1.5f, gz * 1.5f);
+                    bool isLake = (h > 55 && lakeNoise > 0.75f);
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
-                        if (y <= h)
+                        byte data = 0;
+
+                        if (isLake && y <= h && y > h - 4)
+                        {
+                            // Lake basin high in the mountains
+                            if (y == h) type = BlockType.AIR;
+                            else type = BlockType.WATER;
+
+                            data = 8; // Full water source
+                        }
+                        else if (y <= h)
                         {
                             if (y == 0) type = BlockType.STONE;
                             else
@@ -118,25 +150,27 @@ namespace EarthBound.World
                                     else if (y < SEA_LEVEL + 2) type = BlockType.SAND;
                                     else type = BlockType.GRASS;
                                 }
-                                else if (y < h - 3) type = BlockType.STONE;
+                                else if (y < h - 4) type = BlockType.STONE;
                             }
                         }
-                        else if (y <= SEA_LEVEL) type = BlockType.WATER;
-                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+                        else if (y <= SEA_LEVEL)
+                        {
+                            type = BlockType.WATER;
+                            data = 8; // Full water source
+                        }
+
+                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, data);
                     }
                 }
             }
 
-            // 2. Деревья (Простая генерация)
-            Random rnd = new Random(Coord.GetHashCode()); // Детерминированный рандом для чанка
-            int treeCount = rnd.Next(2, 6); // 2-5 деревьев на чанк
-
+            // 3. Better Trees
+            int treeCount = rnd.Next(1, 4); // Fewer but higher quality trees
             for (int t = 0; t < treeCount; t++)
             {
-                int tx = rnd.Next(2, SIZE - 2); // Отступ от края, чтобы листва не обрезалась жестко
-                int tz = rnd.Next(2, SIZE - 2);
+                int tx = rnd.Next(3, SIZE - 3);
+                int tz = rnd.Next(3, SIZE - 3);
 
-                // Ищем высоту земли
                 int groundY = -1;
                 for (int y = HEIGHT - 1; y > 0; y--)
                 {
@@ -146,59 +180,50 @@ namespace EarthBound.World
                         groundY = y;
                         break;
                     }
-                    if (bt == BlockType.WATER || bt == BlockType.SAND) break; // Не сажаем на воду/песок
+                    if (bt == BlockType.WATER || bt == BlockType.SAND) break;
                 }
 
                 if (groundY != -1)
                 {
-                    // Сажаем дерево
-                    int treeH = rnd.Next(4, 6);
+                    GenerateTree(tx, groundY + 1, tz, rnd);
+                }
+            }
+        }
 
-                    // Ствол
-                    for (int i = 1; i <= treeH; i++)
-                        SetBlock(tx, groundY + i, tz, BlockType.LOG);
+        private void GenerateTree(int x, int y, int z, Random rnd)
+        {
+            int height = rnd.Next(5, 8);
 
-                    // Листва
-                    for (int ly = groundY + treeH - 2; ly <= groundY + treeH + 1; ly++)
+            // Trunk
+            for (int i = 0; i < height; i++)
+                SetBlock(x, y + i, z, BlockType.LOG);
+
+            // Leaves (Sphere-like)
+            int leafStart = y + height - 3;
+            int leafTop = y + height + 1;
+
+            for (int ly = leafStart; ly <= leafTop; ly++)
+            {
+                int radius = (ly == leafTop) ? 2 : 3;
+                if (ly == leafStart) radius = 2;
+
+                for (int lx = x - radius; lx <= x + radius; lx++)
+                {
+                    for (int lz = z - radius; lz <= z + radius; lz++)
                     {
-                        for (int lx = tx - 2; lx <= tx + 2; lx++)
+                        if (Vector2.Distance(new Vector2(lx, lz), new Vector2(x, z)) > radius - 0.3f) continue;
+                        if (lx == x && lz == z && ly < y + height) continue;
+
+                        if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
                         {
-                            for (int lz = tz - 2; lz <= tz + 2; lz++)
-                            {
-                                if (lx == tx && lz == tz && ly < groundY + treeH) continue; // Не заменяем ствол
-
-                                // Проверка границ чанка для листвы (обрежется, но для туториала сойдет)
-                                if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
-                                {
-                                    if (chunkBlocks[lx, ly, lz].type == BlockType.AIR)
-                                    {
-                                        // Шанс убрать углы для округлости
-                                        if (Math.Abs(lx - tx) == 2 && Math.Abs(lz - tz) == 2 && rnd.NextDouble() > 0.4) continue;
-                                        if (ly == groundY + treeH + 1 && (Math.Abs(lx - tx) > 1 || Math.Abs(lz - tz) > 1)) continue;
-
-                                        SetBlock(lx, ly, lz, BlockType.LEAVES);
-                                    }
-                                }
-                            }
+                            if (chunkBlocks[lx, ly, lz].type == BlockType.AIR)
+                                chunkBlocks[lx, ly, lz] = new Block(new Vector3(lx, ly, lz), BlockType.LEAVES);
                         }
                     }
                 }
             }
         }
-        // Helper to check if a block is exposed to sky
-        private float CalculateAO(int x, int y, int z, Faces face)
-        {
-            // Simple Voxel Light approximation:
-            // If we are deep down, it's dark.
-            // Ideally, we need a light map propagation, but for this snippet:
 
-            // Check blocks above (up to a limit)
-            int castDistance = 5;
-            float light = 1.0f;
-
-
-            return 1.0f;
-        }
         public void BuildMesh(WorldClass world)
         {
             solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
@@ -269,49 +294,34 @@ namespace EarthBound.World
                 }
 
                 // --- ADVANCED LIGHTING (SKY CHECK) ---
-                // No simplifications. We check shadows properly.
-
                 float lightLevel = 1.0f;
 
-                // 1. Directional shading (Standard voxel look)
+                // 1. Directional shading 
                 if (face == Faces.BOTTOM) lightLevel *= 0.5f;
                 else if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.8f;
                 else if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.8f;
 
                 // 2. Sky Access / Shadow Casting
-                // We check the block directly above the FACE being drawn.
-                // For a side face, the "neighbor" is the air block next to it. We check above THAT air.
-
                 int checkX = nx;
                 int checkY = ny;
                 int checkZ = nz;
 
-                // If looking UP, we check above the neighbor (which is already above)
-                // If looking SIDE, we check above the empty space next to the block.
-
-                // We raycast up to 8 blocks to find shade
                 float shadowFactor = 1.0f;
                 int maxCheckDist = 8;
 
-                // Start checking from the block ABOVE the face
                 for (int i = 1; i <= maxCheckDist; i++)
                 {
                     int ly = checkY + i;
-                    if (ly >= HEIGHT) break; // Sky reached
-
-                    // Handle boundary checks for X/Z inside the chunk logic is tricky, 
-                    // so we use world.GetBlock to be safe across chunk borders.
-                    // This is heavier but accurate.
+                    if (ly >= HEIGHT) break;
 
                     Vector3 checkPos = Position + new Vector3(checkX, ly, checkZ);
                     BlockType bAbove = world.GetBlock(checkPos);
 
                     if (bAbove != BlockType.AIR && bAbove != BlockType.WATER)
                     {
-                        // Found a solid block above!
-                        if (bAbove == BlockType.LEAVES) shadowFactor = 0.7f; // Leaves cast soft shadow
-                        else shadowFactor = 0.2f; // Solid block casts hard shadow
-                        break; // Stop checking, we found the roof
+                        if (bAbove == BlockType.LEAVES) shadowFactor = 0.7f;
+                        else shadowFactor = 0.2f;
+                        break;
                     }
                 }
 
@@ -342,6 +352,7 @@ namespace EarthBound.World
                 }
             }
         }
+
         public void UploadBuffers()
         {
             if (solidVerts.Count > 0)
@@ -387,12 +398,6 @@ namespace EarthBound.World
             iboWater.Bind();
             texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
-        }
-
-        public BlockType GetBlockType(int x, int y, int z)
-        {
-            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
-            return chunkBlocks[x, y, z].type;
         }
     }
 }
