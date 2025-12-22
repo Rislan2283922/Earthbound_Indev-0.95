@@ -12,12 +12,15 @@ namespace EarthBound
         private float SCREENHEIGHT;
 
         // -- MOVEMENT SETTINGS --
-        private const float ACCELERATION = 40.0f;
+        // Увеличили ускорение, чтобы персонаж сразу набирал скорость (фикс "вязкого" управления)
+        private const float ACCELERATION = 80.0f;
         private const float FRICTION = 10.0f;
         private const float AIR_FRICTION = 2.0f;
 
-        private const float MAX_SPEED_WALK = 4.3f;
+        // Увеличили скорость ходьбы. Спринт оставили (или чуть подтянули для баланса)
+        private const float MAX_SPEED_WALK = 6.0f;
         private const float MAX_SPEED_SPRINT = 7.5f;
+
         private const float JUMP_FORCE = 9.0f;
         private const float GRAVITY = 28.0f;
         private float safetyTimer = 0.0f; // Таймер безопасности
@@ -212,33 +215,41 @@ namespace EarthBound
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
 
-            bool isSprinting = input.IsKeyDown(Keys.LeftAlt);
-            bool inWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
+            // ТЕПЕРЬ БЕГ НА CTRL
+            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+
+            // --- ФИКС ФИЗИКИ ВОДЫ ---
+            // Проверяем и глаза (чтобы видеть подводный туман), и ноги (чтобы плавать, когда воды по пояс)
+            bool eyesInWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
+            bool feetInWater = world != null && world.IsWater(position.X, position.Y + 0.2f, position.Z);
+
+            // Мы "в жидкости", если хотя бы ноги или глаза в воде
+            bool isInLiquid = eyesInWater || feetInWater;
+
             bool onGround = IsGrounded(world);
 
             // --- FALL DAMAGE LOGIC ---
-            if (!onGround && !inWater)
+            // Сбрасываем урон, если упали в воду (Liquid)
+            if (!onGround && !isInLiquid)
             {
                 // In air: track highest point
                 if (position.Y > airPeakY) airPeakY = position.Y;
             }
 
-            if (onGround && !wasGrounded && !inWater)
+            if (onGround && !wasGrounded && !isInLiquid)
             {
-                // Just landed
+                // Just landed on hard ground
                 float fallDistance = airPeakY - position.Y;
                 if (fallDistance > 4.0f)
                 {
-                    // Damage calculation: 1 dmg per block after 3 blocks? 
-                    // Let's do: (Distance - 3)
                     int dmg = (int)(fallDistance - 3.0f);
                     if (dmg > 0) PendingDamage += dmg;
                 }
                 airPeakY = position.Y;
             }
-            else if (onGround || inWater)
+            else if (onGround || isInLiquid)
             {
-                // Reset peak if on ground/water to prevent accumulation
+                // Reset peak if on ground or swimming
                 airPeakY = position.Y;
             }
 
@@ -257,8 +268,12 @@ namespace EarthBound
 
             if (wishDir.LengthSquared > 0) wishDir.Normalize();
 
-            float maxSpeed = inWater ? 3.0f : (isSprinting ? MAX_SPEED_SPRINT : MAX_SPEED_WALK);
-            float friction = (onGround && !inWater) ? FRICTION : AIR_FRICTION;
+            // Скорость. В воде медленнее.
+            float maxSpeed = isInLiquid ? 3.5f : (isSprinting ? MAX_SPEED_SPRINT : MAX_SPEED_WALK);
+            float friction = (onGround && !isInLiquid) ? FRICTION : AIR_FRICTION;
+
+            // Если в воде - сильное трение, чтобы не скользить
+            if (isInLiquid) friction = 5.0f;
 
             velocity.X -= velocity.X * friction * dt;
             velocity.Z -= velocity.Z * friction * dt;
@@ -280,10 +295,10 @@ namespace EarthBound
             else
             {
                 // Стандартная логика гравитации
-                if (inWater)
+                if (isInLiquid)
                 {
-                    velocity.Y -= GRAVITY * 0.2f * dt;
-                    if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f;
+                    velocity.Y -= GRAVITY * 0.2f * dt; // Медленное падение в воде
+                    if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f; // Плывем вверх
                     velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
                 }
                 else

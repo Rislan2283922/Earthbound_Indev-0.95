@@ -251,28 +251,58 @@ namespace EarthBound.World
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world)
         {
             BlockType current = chunkBlocks[x, y, z].type;
+            byte currentData = chunkBlocks[x, y, z].Data;
 
             BlockType neighbor;
+            byte neighborData = 0;
+
             int nx = x + ox, ny = y + oy, nz = z + oz;
 
+            // Получаем данные соседа (безопасно)
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
+            {
                 neighbor = chunkBlocks[nx, ny, nz].type;
+                neighborData = chunkBlocks[nx, ny, nz].Data;
+            }
             else
-                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
+            {
+                // Если сосед в другом чанке - берем из мира (чуть медленнее, но надежно для швов)
+                Vector3 nPos = wPos + new Vector3(ox, oy, oz);
+                neighbor = world.GetBlock(nPos);
+                neighborData = world.GetBlockData(nPos);
+            }
 
             bool draw = false;
 
             if (current == BlockType.WATER)
             {
-                if (neighbor == BlockType.WATER) draw = false;
-                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true;
-                else draw = false;
+                if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES)
+                {
+                    draw = true;
+                }
+                else if (neighbor == BlockType.WATER)
+                {
+                    // ФИКС СТЫКОВ:
+                    // Если сосед тоже вода, но его уровень МЕНЬШЕ, мы должны нарисовать стенку,
+                    // иначе будет видно сквозь воду.
+                    // Исключение: Если мы смотрим ВВЕРХ (Face.TOP), и сверху тоже вода, то не рисуем никогда.
+                    if (face == Faces.TOP)
+                        draw = false;
+                    else if (neighborData < currentData)
+                        draw = true; // Рисуем, чтобы закрыть дырку к соседу, который ниже
+                    else
+                        draw = false;
+                }
+                else
+                {
+                    draw = false; // Сосед твердый блок
+                }
             }
             else if (current == BlockType.LEAVES)
             {
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
             }
-            else
+            else // Обычные блоки
             {
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER || neighbor == BlockType.LEAVES) draw = true;
                 else draw = false;
@@ -293,42 +323,20 @@ namespace EarthBound.World
                     color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
 
-                // --- ADVANCED LIGHTING (SKY CHECK) ---
+                // --- ПРОСТОЕ ЗАТЕНЕНИЕ (Без сложного Raycast для скорости) ---
                 float lightLevel = 1.0f;
+                if (face == Faces.BOTTOM) lightLevel = 0.5f;
+                else if (face != Faces.TOP) lightLevel = 0.8f;
 
-                // 1. Directional shading 
-                if (face == Faces.BOTTOM) lightLevel *= 0.5f;
-                else if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.8f;
-                else if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.8f;
-
-                // 2. Sky Access / Shadow Casting
-                int checkX = nx;
-                int checkY = ny;
-                int checkZ = nz;
-
-                float shadowFactor = 1.0f;
-                int maxCheckDist = 8;
-
-                for (int i = 1; i <= maxCheckDist; i++)
+                // Простейшая проверка: если над блоком что-то твердое - затемняем
+                if (y < HEIGHT - 1)
                 {
-                    int ly = checkY + i;
-                    if (ly >= HEIGHT) break;
-
-                    Vector3 checkPos = Position + new Vector3(checkX, ly, checkZ);
-                    BlockType bAbove = world.GetBlock(checkPos);
-
-                    if (bAbove != BlockType.AIR && bAbove != BlockType.WATER)
-                    {
-                        if (bAbove == BlockType.LEAVES) shadowFactor = 0.7f;
-                        else shadowFactor = 0.2f;
-                        break;
-                    }
+                    BlockType above = GetBlockType(x, y + 1, z);
+                    if (above != BlockType.AIR && above != BlockType.WATER) lightLevel *= 0.6f;
                 }
 
-                lightLevel *= shadowFactor;
-                // -------------------------------------
-
                 color *= lightLevel;
+                // -------------------------------------
 
                 if (current == BlockType.WATER)
                 {

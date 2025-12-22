@@ -8,7 +8,7 @@ namespace EarthBound.World
         public Vector3 position;
         public BlockType type;
 
-        // Data field for metadata (e.g., Water Level: 8=Source, 7-1=Flow)
+        // Data: 8 = Полный блок/Источник, 7-1 = Течение
         public byte Data;
 
         public Block(Vector3 position, BlockType blockType = BlockType.AIR, byte data = 0)
@@ -36,15 +36,24 @@ namespace EarthBound.World
             List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
             List<Vector2> finalUVs = TextureData.blockTypeUVCoord[type][face];
 
-            // Adjust water height based on Data (fluid simulation visual)
-            if (type == BlockType.WATER && face == Faces.TOP && Data < 8 && Data > 0)
+            // --- ФИКС ВОДЫ: Опускаем вершины ---
+            if (type == BlockType.WATER && Data < 8 && Data > 0)
             {
-                // Lower the top vertices
+                // Вычисляем, насколько опустить воду (8 - макс, 1 - мин)
                 float drop = (8 - Data) * 0.12f;
+
                 for (int i = 0; i < finalVerts.Count; i++)
                 {
-                    Vector3 v = finalVerts[i];
-                    finalVerts[i] = new Vector3(v.X, v.Y - drop, v.Z);
+                    // finalVerts уже имеют позицию мира.
+                    // Raw вершины имеют Y от -0.5 до 0.5.
+                    // Мы хотим опустить только ТЕ вершины, которые находятся "сверху" блока.
+                    // Узнаем это, проверив локальную координату Y (или просто сравнив с позицией центра блока).
+
+                    if (finalVerts[i].Y > position.Y) // Если вершина выше центра блока
+                    {
+                        Vector3 v = finalVerts[i];
+                        finalVerts[i] = new Vector3(v.X, v.Y - drop, v.Z);
+                    }
                 }
             }
 
