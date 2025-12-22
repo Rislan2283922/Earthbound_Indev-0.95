@@ -388,23 +388,37 @@ namespace EarthBound.World
             if (texture == null) texture = new Texture("atlas.png");
         }
 
+        // Expose texture binding so WorldClass can do it ONCE
+        public static void BindChunkTexture()
+        {
+            if (texture == null) texture = new Texture("atlas.png");
+            texture.Bind();
+        }
+
+        // REMOVED texture.Bind() from here to reduce draw calls overhead
         public void RenderSolid(ShaderProgram program)
         {
             if (solidIndices.Count == 0 || vaoSolid == null) return;
-            program.Bind();
+            // Texture is already bound by WorldClass
+
+            // Note: Program and VAO binding still needed per chunk
+            // but removing Texture bind saves a lot of state changes.
+            // program.Bind() is redundant if WorldClass already bound it, 
+            // but we keep it safe or move it out too. 
+            // Better optimization: assume program is bound.
+
             vaoSolid.Bind();
             iboSolid.Bind();
-            texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, solidIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
 
         public void RenderWater(ShaderProgram program)
         {
             if (waterIndices.Count == 0 || vaoWater == null) return;
-            program.Bind();
+            // Texture is already bound by WorldClass
+
             vaoWater.Bind();
             iboWater.Bind();
-            texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
     }

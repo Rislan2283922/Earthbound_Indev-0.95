@@ -617,22 +617,25 @@ namespace EarthBound
 
             if (world != null)
             {
+                // Calculate ViewProjection matrix for Frustum Culling
+                Matrix4 viewProj = view * projection;
+
                 GL.Disable(EnableCap.Blend);
-                world.RenderSolid(shader);
+                // Pass viewProj to enable Frustum Culling
+                world.RenderSolid(shader, viewProj);
 
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader);
 
-                // --- ФИКС ВОДЫ (FIX WATER) ---
-                // Сбрасываем матрицу модели в Identity (0,0,0), 
-                // иначе вода будет рисоваться с позицией последнего предмета!
+                // --- FIX WATER MATRIX RESET ---
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
                 // -----------------------------
 
-                world.RenderTransparent(shader);
+                // Pass viewProj here too
+                world.RenderTransparent(shader, viewProj);
 
-                // --- РЕНДЕР ОБВОДКИ (OUTLINE) ---
+                // --- OUTLINE RENDER ---
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {
@@ -1041,8 +1044,9 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
-                world.RenderSolid(shader);
-                world.RenderTransparent(shader);
+                Matrix4 viewProj = view * projection;
+                world.RenderSolid(shader, viewProj);
+                world.RenderTransparent(shader, viewProj);
 
                 // --- 2. СОХРАНЯЕМ ИКОНКУ ---
                 SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);

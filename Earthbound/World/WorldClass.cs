@@ -11,6 +11,8 @@ namespace EarthBound.World
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
+        // --- OPTIMIZATION: Frustum Helper ---
+        private ViewFrustum viewFrustum = new ViewFrustum();
 
         // Список загруженных регионов, чтобы не грузить файл 100 раз
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
@@ -398,14 +400,48 @@ namespace EarthBound.World
             return BlockType.AIR;
         }
 
-        public void RenderSolid(ShaderProgram shader)
+        // --- OPTIMIZED RENDER: Solid ---
+        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection)
         {
-            foreach (var c in Chunks.Values) c.RenderSolid(shader);
+            // 1. Update Frustum with current Camera Matrix
+            viewFrustum.Update(viewProjection);
+
+            // 2. Bind Shader and Texture ONCE for all chunks
+            shader.Bind();
+            Chunk.BindChunkTexture(); // Global texture bind
+
+            foreach (var c in Chunks.Values)
+            {
+                // 3. Frustum Culling Check
+                // A chunk is 16x128x16. We check if this box is inside the camera view.
+                if (viewFrustum.IsBoxVisible(
+                    c.Position.X, 0, c.Position.Z,
+                    c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                {
+                    // Only render if visible
+                    c.RenderSolid(shader);
+                }
+            }
         }
 
-        public void RenderTransparent(ShaderProgram shader)
+        // --- OPTIMIZED RENDER: Transparent (Water) ---
+        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection)
         {
-            foreach (var c in Chunks.Values) c.RenderWater(shader);
+            // Frustum is likely already updated from RenderSolid, but to be safe/independent:
+            viewFrustum.Update(viewProjection);
+
+            shader.Bind();
+            Chunk.BindChunkTexture();
+
+            foreach (var c in Chunks.Values)
+            {
+                if (viewFrustum.IsBoxVisible(
+                    c.Position.X, 0, c.Position.Z,
+                    c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                {
+                    c.RenderWater(shader);
+                }
+            }
         }
 
         public void SpawnItem(Vector3 pos, BlockType type)
