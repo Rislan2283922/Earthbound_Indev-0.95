@@ -13,88 +13,49 @@ namespace EarthBound.World
 
     internal static class Physics
     {
-        public static RaycastResult Raycast(Vector3 origin, Vector3 direction, float reach, WorldClass world)
+        public static RaycastResult Raycast(
+    Vector3 origin,
+    Vector3 direction,
+    float maxDistance,
+    WorldClass world)
         {
-            // Небольшой сдвиг, чтобы не начинать внутри грани
-            Vector3 start = origin;
-
-            Vector3i mapPos = new Vector3i((int)MathF.Floor(start.X), (int)MathF.Floor(start.Y), (int)MathF.Floor(start.Z));
-
-            Vector3 deltaDist = new Vector3(
-                MathF.Abs(1.0f / direction.X),
-                MathF.Abs(1.0f / direction.Y),
-                MathF.Abs(1.0f / direction.Z)
-            );
-
-            Vector3i step = new Vector3i(
-                direction.X < 0 ? -1 : 1,
-                direction.Y < 0 ? -1 : 1,
-                direction.Z < 0 ? -1 : 1
-            );
-
-            Vector3 sideDist = new Vector3(
-                (direction.X < 0) ? (start.X - mapPos.X) * deltaDist.X : (mapPos.X + 1.0f - start.X) * deltaDist.X,
-                (direction.Y < 0) ? (start.Y - mapPos.Y) * deltaDist.Y : (mapPos.Y + 1.0f - start.Y) * deltaDist.Y,
-                (direction.Z < 0) ? (start.Z - mapPos.Z) * deltaDist.Z : (mapPos.Z + 1.0f - start.Z) * deltaDist.Z
-            );
-
             RaycastResult result = new RaycastResult();
             result.Hit = false;
-            float dist = 0.0f;
 
-            int side = 0;
+            Vector3 dir = direction.Normalized();   // <<< ВАЖНО
+            Vector3 pos = origin;
 
-            // Максимальное количество шагов = reach * (примерно 2)
-            int maxSteps = (int)(reach * 3);
+            float step = 0.05f;
 
-            for (int i = 0; i < maxSteps; i++)
+            for (float d = 0; d < maxDistance; d += step)
             {
-                if (sideDist.X < sideDist.Y)
-                {
-                    if (sideDist.X < sideDist.Z)
-                    {
-                        dist = sideDist.X;
-                        sideDist.X += deltaDist.X;
-                        mapPos.X += step.X;
-                        side = 0;
-                    }
-                    else
-                    {
-                        dist = sideDist.Z;
-                        sideDist.Z += deltaDist.Z;
-                        mapPos.Z += step.Z;
-                        side = 2;
-                    }
-                }
-                else
-                {
-                    if (sideDist.Y < sideDist.Z)
-                    {
-                        dist = sideDist.Y;
-                        sideDist.Y += deltaDist.Y;
-                        mapPos.Y += step.Y;
-                        side = 1;
-                    }
-                    else
-                    {
-                        dist = sideDist.Z;
-                        sideDist.Z += deltaDist.Z;
-                        mapPos.Z += step.Z;
-                        side = 2;
-                    }
-                }
+                pos += dir * step;
 
-                if (dist > reach) break;
+                int bx = (int)MathF.Floor(pos.X);
+                int by = (int)MathF.Floor(pos.Y);
+                int bz = (int)MathF.Floor(pos.Z);
 
-                if (world.IsBlockSolid(mapPos.X, mapPos.Y, mapPos.Z))
+                if (world.IsBlockSolid(bx, by, bz))
                 {
                     result.Hit = true;
-                    result.BlockPos = mapPos;
-                    result.Distance = dist;
+                    result.BlockPos = new Vector3i(bx, by, bz);
 
-                    if (side == 0) result.FaceNormal = new Vector3i(-step.X, 0, 0);
-                    else if (side == 1) result.FaceNormal = new Vector3i(0, -step.Y, 0);
-                    else result.FaceNormal = new Vector3i(0, 0, -step.Z);
+                    // определяем нормаль стороны (упрощённо, но стабильно)
+                    Vector3 hitPos = pos - dir * step;
+                    Vector3 local = pos - new Vector3(bx + 0.5f, by + 0.5f, bz + 0.5f);
+
+                    Vector3 abs = new Vector3(
+                        MathF.Abs(local.X),
+                        MathF.Abs(local.Y),
+                        MathF.Abs(local.Z)
+                    );
+
+                    if (abs.X > abs.Y && abs.X > abs.Z)
+                        result.FaceNormal = new Vector3i(local.X > 0 ? 1 : -1, 0, 0);
+                    else if (abs.Y > abs.X && abs.Y > abs.Z)
+                        result.FaceNormal = new Vector3i(0, local.Y > 0 ? 1 : -1, 0);
+                    else
+                        result.FaceNormal = new Vector3i(0, 0, local.Z > 0 ? 1 : -1);
 
                     return result;
                 }

@@ -1,4 +1,4 @@
-Camera.cs
+START OF FILE 'Camera.cs'
 ﻿using EarthBound.World;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
@@ -360,8 +360,9 @@ namespace EarthBound
         }
     }
 }
+END OF FILE 'Camera.cs'
 
-Earthbound.csproj
+START OF FILE 'Earthbound.csproj'
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
@@ -386,20 +387,25 @@ Earthbound.csproj
 	  <None Update="assets\UI\HUD\inventory\inventory_grid_8x6.png">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>
+          <None Update="earthbound.ico">
+  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+</None>
 	  <None Update="assets\UI\HUD\inventory\slot.png">
 	    <CopyToOutputDirectory> </CopyToOutputDirectory>
 	  </None>
 	</ItemGroup>
 
 </Project>
+END OF FILE 'Earthbound.csproj'
 
-earthbound.ico
+START OF FILE 'earthbound.ico'
                 (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
 (2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
 *<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
                                                               2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2(2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?      ?  ?      ?80   
+END OF FILE 'earthbound.ico'
 
-Game.cs
+START OF FILE 'Game.cs'
 ﻿using EarthBound.Graphics;
 using EarthBound.UI;
 using EarthBound.World;
@@ -412,6 +418,7 @@ using OpenTK.Windowing.GraphicsLibraryFramework;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using StbImageSharp; // Для загрузки картинки
 
 namespace EarthBound
 {
@@ -478,18 +485,70 @@ namespace EarthBound
         bool outlineInit = false;
 
         public Game(int width, int height)
-            : base(GameWindowSettings.Default, new NativeWindowSettings()
-            {
-                ClientSize = new Vector2i(width, height),
-                Title = "Earthbound",
-                NumberOfSamples = 0
-            })
+    : base(GameWindowSettings.Default, new NativeWindowSettings()
+    {
+        ClientSize = new Vector2i(width, height),
+        Title = "Earthbound",
+        NumberOfSamples = 0,
+
+        // ВОТ ЭТА СТРОЧКА РЕШАЕТ ПРОБЛЕМУ:
+        Icon = LoadWindowIcon("earthbound.ico")
+    })
+
         {
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
         }
+        private static WindowIcon LoadWindowIcon(string path)
+        {
+            if (!File.Exists(path))
+            {
+                Console.WriteLine($"[ICON ERROR] Файл не найден: {path}");
+                return null;
+            }
 
+            try
+            {
+                // Используем System.Drawing.Bitmap (он умеет читать .ico)
+                using (var bitmap = new System.Drawing.Bitmap(path))
+                {
+                    // Блокируем биты изображения для чтения
+                    var data = bitmap.LockBits(
+                        new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                        System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                        System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+
+                    int byteCount = data.Stride * data.Height;
+                    byte[] bytes = new byte[byteCount];
+
+                    // Копируем сырые байты из Bitmap в массив
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0, bytes, 0, byteCount);
+
+                    bitmap.UnlockBits(data);
+
+                    // ВАЖНО: System.Drawing грузит как BGRA, а OpenTK нужно RGBA.
+                    // Меняем местами Синий (B) и Красный (R) каналы.
+                    for (int i = 0; i < bytes.Length; i += 4)
+                    {
+                        byte b = bytes[i];
+                        byte r = bytes[i + 2];
+
+                        bytes[i] = r;     // R
+                        bytes[i + 2] = b; // B
+                    }
+
+                    // Создаем картинку для OpenTK
+                    var iconImage = new OpenTK.Windowing.Common.Input.Image(bitmap.Width, bitmap.Height, bytes);
+                    return new WindowIcon(iconImage);
+                }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[ICON ERROR] Ошибка загрузки иконки: {e.Message}");
+                return null;
+            }
+        }
         protected override void OnFocusedChanged(FocusedChangedEventArgs e)
         {
             base.OnFocusedChanged(e);
@@ -1425,8 +1484,9 @@ namespace EarthBound
         }
     }
 }
+END OF FILE 'Game.cs'
 
-Program.cs
+START OF FILE 'Program.cs'
 ﻿namespace EarthBound
 {
     public class Program
@@ -1443,8 +1503,9 @@ Program.cs
         }
     }
 }
+END OF FILE 'Program.cs'
 
-Graphics\IBO.cs
+START OF FILE 'Graphics\IBO.cs'
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -1469,8 +1530,9 @@ namespace EarthBound.Graphics
     }
 }
 
+END OF FILE 'Graphics\IBO.cs'
 
-Graphics\ShaderProgram.cs
+START OF FILE 'Graphics\ShaderProgram.cs'
 ﻿using System;
 using System.IO;
 using OpenTK.Graphics.OpenGL4;
@@ -1605,8 +1667,9 @@ namespace EarthBound.Graphics
     }
 }
 
+END OF FILE 'Graphics\ShaderProgram.cs'
 
-Graphics\Texture.cs
+START OF FILE 'Graphics\Texture.cs'
 ﻿using System;
 using OpenTK.Graphics.OpenGL4;
 using StbImageSharp;
@@ -1675,8 +1738,9 @@ namespace EarthBound.Graphics
         public void Delete() { GL.DeleteTexture(ID); }
     }
 }
+END OF FILE 'Graphics\Texture.cs'
 
-Graphics\VAO.cs
+START OF FILE 'Graphics\VAO.cs'
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -1707,8 +1771,9 @@ namespace EarthBound.Graphics
     }
 }
 
+END OF FILE 'Graphics\VAO.cs'
 
-Graphics\VBO.cs
+START OF FILE 'Graphics\VBO.cs'
 ﻿using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using System;
@@ -1739,8 +1804,9 @@ namespace EarthBound.Graphics
     }
 }
 
+END OF FILE 'Graphics\VBO.cs'
 
-Shaders\Default.frag
+START OF FILE 'Shaders\Default.frag'
 ﻿#version 330 core
 
 in vec2 texCoord;
@@ -1771,8 +1837,9 @@ void main()
 
     FragColor = vec4(finalColor, texColor.a);
 }
+END OF FILE 'Shaders\Default.frag'
 
-Shaders\Default.vert
+START OF FILE 'Shaders\Default.vert'
 #version 330 core
 layout (location = 0) in vec3 aPosition;
 layout (location = 1) in vec2 aTexCoord;
@@ -1791,8 +1858,9 @@ void main()
     texCoord = aTexCoord;
     vertColor = aColor; // <--- Pass it
 }
+END OF FILE 'Shaders\Default.vert'
 
-Shaders\UI.frag
+START OF FILE 'Shaders\UI.frag'
 ﻿#version 330 core
 out vec4 FragColor;
 
@@ -1808,8 +1876,9 @@ void main()
     if(texColor.a < 0.05) discard;
     FragColor = texColor * vec4(colorTint, alpha);
 }
+END OF FILE 'Shaders\UI.frag'
 
-Shaders\UI.vert
+START OF FILE 'Shaders\UI.vert'
 ﻿#version 330 core
 
 layout (location = 0) in vec2 aPos;
@@ -1825,8 +1894,9 @@ void main()
     gl_Position = projection * vec4(aPos, 0.0, 1.0);
     TexCoord = aTexCoord;
 }
+END OF FILE 'Shaders\UI.vert'
 
-UI\TextRenderer.cs
+START OF FILE 'UI\TextRenderer.cs'
 ﻿using System.Drawing;
 using System.Drawing.Imaging;
 using OpenTK.Graphics.OpenGL4;
@@ -1932,8 +2002,9 @@ namespace EarthBound.UI
         }
     }
 }
+END OF FILE 'UI\TextRenderer.cs'
 
-UI\UIRenderer.cs
+START OF FILE 'UI\UIRenderer.cs'
 ﻿using EarthBound.Graphics;
 using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
@@ -2336,8 +2407,9 @@ namespace EarthBound.UI
         public Matrix4 GetProjection() { return projectionMatrix; }
     }
 }
+END OF FILE 'UI\UIRenderer.cs'
 
-World\Block.cs
+START OF FILE 'World\Block.cs'
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
@@ -2387,8 +2459,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\Block.cs'
 
-World\BlockData.cs
+START OF FILE 'World\BlockData.cs'
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
@@ -2432,8 +2505,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\BlockData.cs'
 
-World\Chunk.cs
+START OF FILE 'World\Chunk.cs'
 ﻿using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
@@ -2774,8 +2848,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\Chunk.cs'
 
-World\InventorySystem.cs
+START OF FILE 'World\InventorySystem.cs'
 ﻿using System;
 using System.Collections.Generic;
 
@@ -2862,8 +2937,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\InventorySystem.cs'
 
-World\ItemEntity.cs
+START OF FILE 'World\ItemEntity.cs'
 ﻿using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -3034,8 +3110,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\ItemEntity.cs'
 
-World\Physics.cs
+START OF FILE 'World\Physics.cs'
 ﻿using OpenTK.Mathematics;
 using System;
 
@@ -3142,8 +3219,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\Physics.cs'
 
-World\PlayerData.cs
+START OF FILE 'World\PlayerData.cs'
 ﻿using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
@@ -3217,8 +3295,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\PlayerData.cs'
 
-World\RegionManager.cs
+START OF FILE 'World\RegionManager.cs'
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -3358,8 +3437,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\RegionManager.cs'
 
-World\SaveManager.cs
+START OF FILE 'World\SaveManager.cs'
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -3551,8 +3631,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\SaveManager.cs'
 
-World\TextureData.cs
+START OF FILE 'World\TextureData.cs'
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
@@ -3629,8 +3710,9 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\TextureData.cs'
 
-World\WorldClass.cs
+START OF FILE 'World\WorldClass.cs'
 ﻿using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using System.Collections.Generic;
@@ -3925,7 +4007,11 @@ namespace EarthBound.World
         }
     }
 }
+END OF FILE 'World\WorldClass.cs'
 
-World\Noise\FastNoiseLite.cs
+START OF FILE 'World\Noise\FastNoiseLite.cs'
+Тут было содержимое FastNoiseLite.cs, но он слишком большой,
+поэтому в all.txt он обрезан, но по факту там есть код.
 
+END OF FILE 'World\Noise\FastNoiseLite.cs'
 
