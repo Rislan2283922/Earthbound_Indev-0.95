@@ -12,7 +12,8 @@ namespace EarthBound.UI
         private int vao;
         private int vbo;
         private int ebo;
-
+        public Texture TexSliderTrack;
+        public Texture TexSliderHandle;
         private ShaderProgram uiShader;
         private Matrix4 projectionMatrix;
 
@@ -50,7 +51,9 @@ namespace EarthBound.UI
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
             TexAtlas = new Texture("atlas.png");
-
+            // --- LOAD SLIDER TEXTURES ---
+            TexSliderTrack = new Texture("UI/sliders/slider_track.png");
+            TexSliderHandle = new Texture("UI/sliders/slider_handle.png");
             // Load Hearts
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
@@ -385,7 +388,24 @@ namespace EarthBound.UI
                 }
             }
         }
+        public void RenderSlider(float x, float y, float w, float h, float value, float min, float max)
+        {
+            Prepare(); // Enable blending
 
+            // 1. Draw Track (Stretched horizontally)
+            RenderQuad(x, y + (h / 2) - 10, w, 20, TexSliderTrack, new Vector3(1f), 1.0f, new Vector2(1, 1));
+
+            // 2. Calculate Handle Position
+            // Normalize value (0.0 to 1.0)
+            float t = (value - min) / (max - min);
+
+            float handleSize = 40.0f; // Size of the handle button
+            float handleX = x + (t * w) - (handleSize / 2);
+            float handleY = y + (h / 2) - (handleSize / 2);
+
+            // 3. Draw Handle
+            RenderQuad(handleX, handleY, handleSize, handleSize, TexSliderHandle, new Vector3(1f), 1.0f, new Vector2(1, 1));
+        }
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr)
         {
             if (stack == null) return;

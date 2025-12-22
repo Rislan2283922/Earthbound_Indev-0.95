@@ -54,6 +54,8 @@ namespace EarthBound
         int fps = 0;
         int frames = 0;
         double frameTime = 0;
+        // To remember where to return after clicking "Back" in Settings
+        private GameState previousState = GameState.MainMenu;
 
         Dictionary<string, Texture> worldIcons = new Dictionary<string, Texture>();
 
@@ -278,10 +280,10 @@ namespace EarthBound
                                 CursorState = CursorState.Normal;
                             }
                         }
-
                         // Pass 'false' for isDead
                         camera.Update(KeyboardState, MouseState, args, world, false);
-                        world.UpdateChunksAroundPlayer(camera.position, 8);
+                        // USE SETTINGS VALUE HERE
+                        world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
                     worldTime.Update(dt);
 
@@ -771,6 +773,7 @@ namespace EarthBound
             }
             if (DrawButton("SETTINGS", cx, Size.Y / 2 + 10, 400, 50))
             {
+                previousState = GameState.MainMenu; // Remember we came from Main Menu
                 CurrentState = GameState.Settings;
             }
             if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
@@ -782,12 +785,61 @@ namespace EarthBound
         private void RenderSettings()
         {
             uiRenderer.Prepare();
-            uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-            textRenderer.UpdateText("Nothing here yet...");
-            textRenderer.Render((Size.X / 2) - 200, Size.Y / 2, 0.8f, uiRenderer.GetProjection());
-            if (DrawButton("Back", (Size.X / 2) - 200, Size.Y - 100, 400, 50))
+
+            // Background logic:
+            // If we came from Main Menu -> Draw opaque tiled background
+            // If we came from Pause -> Draw transparent overlay (so we see the game behind)
+            if (previousState == GameState.MainMenu)
             {
-                CurrentState = GameState.MainMenu;
+                uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+            }
+            else
+            {
+                // Dark overlay over the game world
+                uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
+            }
+
+            textRenderer.UpdateText("SETTINGS");
+            textRenderer.Render((Size.X / 2) - 100, 50, 1.0f, uiRenderer.GetProjection());
+
+            float cx = (Size.X - 400) / 2;
+            float sliderY = 200;
+
+            // --- RENDER DISTANCE SLIDER LOGIC ---
+
+            // 1. Draw Label
+            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance} Chunks");
+            textRenderer.Render(cx, sliderY - 30, 0.5f, uiRenderer.GetProjection());
+
+            // 2. Draw and Interact with Slider
+            float sliderW = 400;
+            float sliderH = 50;
+
+            uiRenderer.RenderSlider(cx, sliderY, sliderW, sliderH, Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance);
+
+            // Interaction
+            if (MouseState.IsButtonDown(MouseButton.Left))
+            {
+                float mx = MouseState.Position.X;
+                float my = MouseState.Position.Y;
+
+                // Check if mouse is roughly over the slider area (with some padding for ease of use)
+                if (mx >= cx - 20 && mx <= cx + sliderW + 20 && my >= sliderY && my <= sliderY + sliderH)
+                {
+                    // Calculate percentage (0.0 to 1.0)
+                    float t = (mx - cx) / sliderW;
+                    t = Math.Clamp(t, 0.0f, 1.0f);
+
+                    // Map to Range
+                    int newVal = (int)(Settings.MinRenderDistance + (t * (Settings.MaxRenderDistance - Settings.MinRenderDistance)));
+                    Settings.RenderDistance = newVal;
+                }
+            }
+            // ------------------------------------
+
+            if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
+            {
+                CurrentState = previousState; // Return to where we came from
             }
         }
 
@@ -955,12 +1007,24 @@ namespace EarthBound
             textRenderer.UpdateText("PAUSED");
             textRenderer.Render((Size.X / 2) - 100, 100, 1.2f, uiRenderer.GetProjection());
 
-            if (DrawButton("Resume", (Size.X - 300) / 2, 300, 300, 50))
+            float btnW = 300;
+            float btnX = (Size.X - btnW) / 2;
+
+            if (DrawButton("Resume", btnX, 300, btnW, 50))
             {
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
             }
-            if (DrawButton("Quit", (Size.X - 300) / 2, 370, 300, 50)) PerformSaveAndExit();
+
+            // --- NEW SETTINGS BUTTON ---
+            if (DrawButton("Settings", btnX, 370, btnW, 50))
+            {
+                previousState = GameState.Paused; // Remember we came from Pause
+                CurrentState = GameState.Settings;
+            }
+            // ---------------------------
+
+            if (DrawButton("Quit", btnX, 440, btnW, 50)) PerformSaveAndExit();
         }
         private void RenderDeathScreen()
         {
