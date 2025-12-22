@@ -3,34 +3,65 @@ using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using System.Collections.Generic;
 using System;
-
+using System.IO;
+using System.IO.Compression;
 namespace EarthBound.World
 {
     internal class Chunk
     {
-        // --- SERIALIZATION UPDATED FOR DATA/METADATA ---
+        // --- COMPRESSION UPDATE ---
         public byte[] Serialize()
         {
-            // Now storing 2 bytes per block (Type + Data)
-            byte[] data = new byte[SIZE * HEIGHT * SIZE * 2];
+            // 1. Create raw byte array (Old way)
+            byte[] rawData = new byte[SIZE * HEIGHT * SIZE * 2];
             int i = 0;
-            // Order: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
                 {
                     for (int y = 0; y < HEIGHT; y++)
                     {
-                        data[i] = (byte)chunkBlocks[x, y, z].type;
-                        data[i + 1] = chunkBlocks[x, y, z].Data; // Save fluid level
+                        rawData[i] = (byte)chunkBlocks[x, y, z].type;
+                        rawData[i + 1] = chunkBlocks[x, y, z].Data;
                         i += 2;
                     }
                 }
             }
-            return data;
+
+            // 2. Compress using GZip
+            using (MemoryStream output = new MemoryStream())
+            {
+                using (GZipStream dstream = new GZipStream(output, CompressionLevel.Optimal))
+                {
+                    dstream.Write(rawData, 0, rawData.Length);
+                }
+                return output.ToArray();
+            }
         }
 
         public void Deserialize(byte[] data)
+        {
+            // 1. Try to Decompress (New Format)
+            try
+            {
+                using (MemoryStream input = new MemoryStream(data))
+                using (GZipStream dstream = new GZipStream(input, CompressionMode.Decompress))
+                using (MemoryStream output = new MemoryStream())
+                {
+                    dstream.CopyTo(output);
+                    byte[] rawData = output.ToArray();
+                    ApplyRawData(rawData);
+                }
+            }
+            catch
+            {
+                // 2. If decompression fails, it's an Old Save (Raw Bytes)
+                // Load it directly
+                ApplyRawData(data);
+            }
+        }
+
+        private void ApplyRawData(byte[] data)
         {
             int i = 0;
             for (int x = 0; x < SIZE; x++)
@@ -39,6 +70,9 @@ namespace EarthBound.World
                 {
                     for (int y = 0; y < HEIGHT; y++)
                     {
+                        // Safety check in case array size changed
+                        if (i + 1 >= data.Length) break;
+
                         BlockType type = (BlockType)data[i];
                         byte meta = data[i + 1];
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, meta);

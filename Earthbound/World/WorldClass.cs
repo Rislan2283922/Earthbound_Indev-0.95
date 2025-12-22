@@ -401,40 +401,55 @@ namespace EarthBound.World
         }
 
         // --- OPTIMIZED RENDER: Solid ---
-        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection)
+        // Добавили camPos в аргументы
+        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
         {
-            // 1. Update Frustum with current Camera Matrix
             viewFrustum.Update(viewProjection);
-
-            // 2. Bind Shader and Texture ONCE for all chunks
             shader.Bind();
-            Chunk.BindChunkTexture(); // Global texture bind
+            Chunk.BindChunkTexture();
+
+            // Вычисляем квадрат максимальной дистанции (чтобы не использовать медленный корень)
+            // Добавляем небольшой запас (+16), чтобы чанки не исчезали прямо перед носом
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+            float maxDistSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                // 3. Frustum Culling Check
-                // A chunk is 16x128x16. We check if this box is inside the camera view.
+                // --- FIX RENDER DISTANCE ---
+                // Считаем дистанцию от игрока до центра чанка (примерно)
+                float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
+
+                // Если чанк слишком далеко — пропускаем его
+                if (distSq > maxDistSq) continue;
+                // ---------------------------
+
                 if (viewFrustum.IsBoxVisible(
                     c.Position.X, 0, c.Position.Z,
                     c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
                 {
-                    // Only render if visible
                     c.RenderSolid(shader);
                 }
             }
         }
 
-        // --- OPTIMIZED RENDER: Transparent (Water) ---
-        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection)
+        // То же самое для воды
+        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
         {
-            // Frustum is likely already updated from RenderSolid, but to be safe/independent:
-            viewFrustum.Update(viewProjection);
+            // (Frustum обновлять второй раз не обязательно, если он тот же, но оставим для надежности)
+            // viewFrustum.Update(viewProjection); 
 
             shader.Bind();
             Chunk.BindChunkTexture();
 
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+            float maxDistSq = maxDist * maxDist;
+
             foreach (var c in Chunks.Values)
             {
+                // Дистанция
+                float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
+                if (distSq > maxDistSq) continue;
+
                 if (viewFrustum.IsBoxVisible(
                     c.Position.X, 0, c.Position.Z,
                     c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
