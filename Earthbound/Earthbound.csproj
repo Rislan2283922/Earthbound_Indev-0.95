@@ -6,6 +6,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+                <ApplicationIcon>earthbound.ico</ApplicationIcon>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -21,6 +22,9 @@
 	  <None Update="assets\UI\HUD\inventory\inventory_grid_8x6.png">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>
+          <None Update="earthbound.ico">
+  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+</None>
 	  <None Update="assets\UI\HUD\inventory\slot.png">
 	    <CopyToOutputDirectory> </CopyToOutputDirectory>
 	  </None>

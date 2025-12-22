@@ -7,10 +7,10 @@ using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Common.Input;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
-using StbImageSharp;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using StbImageSharp; // Для загрузки картинки
 
 namespace EarthBound
 {
@@ -77,72 +77,70 @@ namespace EarthBound
         bool outlineInit = false;
 
         public Game(int width, int height)
-            : base(GameWindowSettings.Default, new NativeWindowSettings()
-            {
-                ClientSize = new Vector2i(width, height),
-                Title = "Earthbound",
-                NumberOfSamples = 0
-            })
+    : base(GameWindowSettings.Default, new NativeWindowSettings()
+    {
+        ClientSize = new Vector2i(width, height),
+        Title = "Earthbound",
+        NumberOfSamples = 0,
+
+        // ВОТ ЭТА СТРОЧКА РЕШАЕТ ПРОБЛЕМУ:
+        Icon = LoadWindowIcon("earthbound.ico")
+    })
+
         {
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
+        }
+        private static WindowIcon LoadWindowIcon(string path)
+        {
+            if (!File.Exists(path))
+            {
+                Console.WriteLine($"[ICON ERROR] Файл не найден: {path}");
+                return null;
+            }
 
             try
             {
-                string iconPath = Path.Combine(
-                    AppContext.BaseDirectory,
-                    "assets",
-                    "game_icon.png"
-                );
-
-                Console.WriteLine($"[ICON] Trying to load: {iconPath}");
-
-                if (!File.Exists(iconPath))
+                // Используем System.Drawing.Bitmap (он умеет читать .ico)
+                using (var bitmap = new System.Drawing.Bitmap(path))
                 {
-                    Console.WriteLine("[ICON ERROR] File does not exist");
-                }
-                else
-                {
-                    byte[] raw = File.ReadAllBytes(iconPath);
+                    // Блокируем биты изображения для чтения
+                    var data = bitmap.LockBits(
+                        new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height),
+                        System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                        System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 
-                    Console.WriteLine($"[ICON] File size: {raw.Length} bytes");
+                    int byteCount = data.Stride * data.Height;
+                    byte[] bytes = new byte[byteCount];
 
-                    // Печатаем первые 16 байт (сигнатура файла)
-                    Console.Write("[ICON] Header bytes: ");
-                    for (int i = 0; i < Math.Min(16, raw.Length); i++)
-                        Console.Write($"{raw[i]:X2} ");
-                    Console.WriteLine();
+                    // Копируем сырые байты из Bitmap в массив
+                    System.Runtime.InteropServices.Marshal.Copy(data.Scan0, bytes, 0, byteCount);
 
-                    using var ms = new MemoryStream(raw);
+                    bitmap.UnlockBits(data);
 
-                    var image = ImageResult.FromStream(
-                        ms,
-                        ColorComponents.RedGreenBlueAlpha
-                    );
+                    // ВАЖНО: System.Drawing грузит как BGRA, а OpenTK нужно RGBA.
+                    // Меняем местами Синий (B) и Красный (R) каналы.
+                    for (int i = 0; i < bytes.Length; i += 4)
+                    {
+                        byte b = bytes[i];
+                        byte r = bytes[i + 2];
 
-                    Icon = new WindowIcon(
-                        new OpenTK.Windowing.Common.Input.Image(
-                            image.Width,
-                            image.Height,
-                            image.Data
-                        )
-                    );
+                        bytes[i] = r;     // R
+                        bytes[i + 2] = b; // B
+                    }
 
-                    Console.WriteLine($"[ICON] Loaded OK: {image.Width}x{image.Height}");
+                    // Создаем картинку для OpenTK
+                    var iconImage = new OpenTK.Windowing.Common.Input.Image(bitmap.Width, bitmap.Height, bytes);
+                    return new WindowIcon(iconImage);
                 }
             }
-            catch (Exception ex)
+            catch (Exception e)
             {
-                Console.WriteLine("========== ICON LOAD EXCEPTION ==========");
-                Console.WriteLine(ex.GetType().FullName);
-                Console.WriteLine(ex.Message);
-                Console.WriteLine(ex.StackTrace);
-                Console.WriteLine("========================================");
+                Console.WriteLine($"[ICON ERROR] Ошибка загрузки иконки: {e.Message}");
+                return null;
             }
-
         }
-
         protected override void OnFocusedChanged(FocusedChangedEventArgs e)
         {
             base.OnFocusedChanged(e);

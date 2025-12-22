@@ -1,11 +1,11 @@
 Camera.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.World;
+﻿using EarthBound.World;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using System;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj
+namespace EarthBound
 {
     public class Camera
     {
@@ -370,6 +370,7 @@ Earthbound.csproj
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+                <ApplicationIcon>earthbound.ico</ApplicationIcon>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -379,9 +380,6 @@ Earthbound.csproj
 	</ItemGroup>
 
 	<ItemGroup>
-	  <None Update="assets\game_icon.png">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </None>
 	  <None Update="assets\UI\HUD\inventory\hotbar.png">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>
@@ -395,22 +393,27 @@ Earthbound.csproj
 
 </Project>
 
+earthbound.ico
+                (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
+(2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
+*<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
+                                                              2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2(2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?      ?  ?      ?80   
+
 Game.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
-using Minecraft_Clone_Tutorial_Series_videoproj.UI;
-using Minecraft_Clone_Tutorial_Series_videoproj.World;
+﻿using EarthBound.Graphics;
+using EarthBound.UI;
+using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Common.Input;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
-using StbImageSharp;
 using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj
+namespace EarthBound
 {
     public enum GameState
     {
@@ -485,27 +488,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
-       
-            try
-            {
-                // StbImageSharp плохо читает .ico. Лучше использовать .png для iconPath
-                string iconPath = "assets/game_icon.png";
-                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.png";
-
-                if (File.Exists(iconPath))
-                {
-                    using (var stream = File.OpenRead(iconPath))
-                    {
-                        var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
-                        Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
-                    }
-                }
-            }
-            catch
-            {
-                // Игнорируем ошибку иконки, чтобы не спамило в консоль
-                Console.WriteLine("[Warning] Could not load window icon (format not supported by StbImage?).");
-            }
         }
 
         protected override void OnFocusedChanged(FocusedChangedEventArgs e)
@@ -1330,31 +1312,48 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         }
         private void PerformSaveAndExit()
         {
-            if (selectedWorldIndex >= 0 && world != null)
+            if (world != null && !string.IsNullOrEmpty(currentWorldFolder))
             {
+                // --- 1. РЕНДЕР ДЛЯ ИКОНКИ МИРА ---
                 GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
                 shader.Bind();
-                bool u = world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
-                GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), u ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), u ? 0.15f : 0.007f);
 
-                Matrix4 m = Matrix4.Identity;
-                Matrix4 v = camera.GetViewMatrix();
-                Matrix4 p = camera.GetProjectionMatrix();
+                bool underwater = world.IsWater(
+                    camera.position.X,
+                    camera.position.Y + 1.62f,
+                    camera.position.Z
+                );
 
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref m);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref v);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref p);
+                GL.Uniform3(
+                    GL.GetUniformLocation(shader.ID, "fogColor"),
+                    underwater
+                        ? new Vector3(0, 0.1f, 0.4f)
+                        : new Vector3(0.5f, 0.7f, 1f)
+                );
+
+                GL.Uniform1(
+                    GL.GetUniformLocation(shader.ID, "fogDensity"),
+                    underwater ? 0.15f : 0.007f
+                );
+
+                Matrix4 model = Matrix4.Identity;
+                Matrix4 view = camera.GetViewMatrix();
+                Matrix4 projection = camera.GetProjectionMatrix();
+
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
                 world.RenderSolid(shader);
                 world.RenderTransparent(shader);
 
-                SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
+                // --- 2. СОХРАНЯЕМ ИКОНКУ ---
+                SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);
 
+                // --- 3. СОХРАНЯЕМ ИГРОКА ---
                 PlayerData pd = new PlayerData();
                 pd.SetFromGame(camera, inventory);
 
-                // --- ФИКС: Если мертв, берем координаты тела, а не летающей камеры ---
                 if (CurrentState == GameState.Dead)
                 {
                     Vector3 bodyPos = camera.GetPositionForSave(true);
@@ -1364,14 +1363,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
 
                 pd.Health = playerHealth;
-                SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
+                SaveManager.SavePlayer(currentWorldFolder, "Player", pd);
+
+                // --- 4. СОХРАНЯЕМ МИР (ЧАНКИ / БЛОКИ) ---
+                Console.WriteLine($"[GAME] Saving world to: {currentWorldFolder}");
+                world.SaveWorld(currentWorldFolder);
+
+                // --- 5. ОБНОВЛЯЕМ МЕТАДАННЫЕ МИРА ---
+                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed);
             }
+
+            // --- 6. ОЧИСТКА И ВЫХОД ---
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();
         }
 
-        
+
+
 
         private double TimeSinceStart() => GLFW.GetTime();
 
@@ -1418,7 +1427,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 }
 
 Program.cs
-﻿namespace Minecraft_Clone_Tutorial_Series_videoproj
+﻿namespace EarthBound
 {
     public class Program
     {
@@ -1443,7 +1452,7 @@ using System.Text;
 using System.Threading.Tasks;
 using OpenTK.Graphics.OpenGL4;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class IBO
     {
@@ -1466,7 +1475,7 @@ Graphics\ShaderProgram.cs
 using System.IO;
 using OpenTK.Graphics.OpenGL4;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class ShaderProgram
     {
@@ -1603,7 +1612,7 @@ using OpenTK.Graphics.OpenGL4;
 using StbImageSharp;
 using System.IO;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class Texture
     {
@@ -1675,7 +1684,7 @@ using System.Text;
 using System.Threading.Tasks;
 using OpenTK.Graphics.OpenGL4;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class VAO
     {
@@ -1708,7 +1717,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class VBO
     {
@@ -1822,9 +1831,9 @@ UI\TextRenderer.cs
 using System.Drawing.Imaging;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
-using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+using EarthBound.Graphics;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
+namespace EarthBound.UI
 {
     internal class TextRenderer
     {
@@ -1925,14 +1934,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 }
 
 UI\UIRenderer.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
-using Minecraft_Clone_Tutorial_Series_videoproj.World;
+﻿using EarthBound.Graphics;
+using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
+namespace EarthBound.UI
 {
     internal class UIRenderer
     {
@@ -2332,7 +2341,7 @@ World\Block.cs
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class Block
     {
@@ -2383,7 +2392,7 @@ World\BlockData.cs
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     // ИСПРАВЛЕНИЕ: Вернули AIR на место (5-й индекс), новые блоки добавили В КОНЕЦ.
     // DIRT=0, GRASS=1, STONE=2, WATER=3, SAND=4, AIR=5, LOG=6, LEAVES=7
@@ -2425,13 +2434,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 }
 
 World\Chunk.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+﻿using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using System.Collections.Generic;
 using System;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class Chunk
     {
@@ -2770,7 +2779,7 @@ World\InventorySystem.cs
 ﻿using System;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     [Serializable]
     public class ItemStack
@@ -2855,13 +2864,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 }
 
 World\ItemEntity.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+﻿using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class ItemEntity
     {
@@ -3030,7 +3039,7 @@ World\Physics.cs
 ﻿using OpenTK.Mathematics;
 using System;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     public struct RaycastResult
     {
@@ -3139,7 +3148,7 @@ World\PlayerData.cs
 using System;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     [Serializable]
     public class InventorySlot
@@ -3215,7 +3224,7 @@ using System.Collections.Generic;
 using System.IO;
 using OpenTK.Mathematics;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal static class RegionManager
     {
@@ -3359,7 +3368,7 @@ using OpenTK.Graphics.OpenGL4;
 using System.Drawing;
 using System.Drawing.Imaging;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     public struct WorldMetadata
     {
@@ -3547,7 +3556,7 @@ World\TextureData.cs
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     public static class TextureData
     {
@@ -3622,13 +3631,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 }
 
 World\WorldClass.cs
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+﻿using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using System.Collections.Generic;
 using System;
 using System.IO;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class WorldClass
     {
