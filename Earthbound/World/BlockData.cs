@@ -1,7 +1,7 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     // ИСПРАВЛЕНИЕ: Вернули AIR на место (5-й индекс), новые блоки добавили В КОНЕЦ.
     // DIRT=0, GRASS=1, STONE=2, WATER=3, SAND=4, AIR=5, LOG=6, LEAVES=7

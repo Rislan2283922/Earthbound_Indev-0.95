@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using OpenTK.Mathematics;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal static class RegionManager
     {

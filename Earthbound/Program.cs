@@ -1,4 +1,4 @@
-﻿namespace Minecraft_Clone_Tutorial_Series_videoproj
+﻿namespace EarthBound
 {
     public class Program
     {

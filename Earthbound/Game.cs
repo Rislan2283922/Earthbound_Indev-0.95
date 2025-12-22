@@ -1,6 +1,6 @@
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
-using Minecraft_Clone_Tutorial_Series_videoproj.UI;
-using Minecraft_Clone_Tutorial_Series_videoproj.World;
+﻿using EarthBound.Graphics;
+using EarthBound.UI;
+using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
@@ -12,7 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj
+namespace EarthBound
 {
     public enum GameState
     {

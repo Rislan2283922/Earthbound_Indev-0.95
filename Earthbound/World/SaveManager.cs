@@ -6,7 +6,7 @@ using OpenTK.Graphics.OpenGL4;
 using System.Drawing;
 using System.Drawing.Imaging;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     public struct WorldMetadata
     {

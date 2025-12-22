@@ -1,7 +1,7 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class Block
     {

@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class VBO
     {

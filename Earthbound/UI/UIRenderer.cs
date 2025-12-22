@@ -1,11 +1,11 @@
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
-using Minecraft_Clone_Tutorial_Series_videoproj.World;
+﻿using EarthBound.Graphics;
+using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
+namespace EarthBound.UI
 {
     internal class UIRenderer
     {

@@ -1,10 +1,10 @@
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.World;
+﻿using EarthBound.World;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using System;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj
+namespace EarthBound
 {
     public class Camera
     {

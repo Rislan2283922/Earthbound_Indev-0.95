@@ -1,10 +1,10 @@
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+﻿using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using System.Collections.Generic;
 using System;
 using System.IO;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class WorldClass
     {

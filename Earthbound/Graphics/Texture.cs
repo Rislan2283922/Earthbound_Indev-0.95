@@ -3,7 +3,7 @@ using OpenTK.Graphics.OpenGL4;
 using StbImageSharp;
 using System.IO;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.Graphics
+namespace EarthBound.Graphics
 {
     internal class Texture
     {

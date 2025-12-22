@@ -2,9 +2,9 @@
 using System.Drawing.Imaging;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
-using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+using EarthBound.Graphics;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
+namespace EarthBound.UI
 {
     internal class TextRenderer
     {

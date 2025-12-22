@@ -1,10 +1,10 @@
-﻿using Minecraft_Clone_Tutorial_Series_videoproj.Graphics;
+﻿using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 
-namespace Minecraft_Clone_Tutorial_Series_videoproj.World
+namespace EarthBound.World
 {
     internal class ItemEntity
     {
