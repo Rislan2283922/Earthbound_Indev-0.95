@@ -13,12 +13,15 @@ namespace EarthBound
         private float SCREENHEIGHT;
 
         // -- MOVEMENT SETTINGS --
-        private const float ACCELERATION = 40.0f;
+        // Увеличили ускорение, чтобы персонаж сразу набирал скорость (фикс "вязкого" управления)
+        private const float ACCELERATION = 80.0f;
         private const float FRICTION = 10.0f;
         private const float AIR_FRICTION = 2.0f;
 
-        private const float MAX_SPEED_WALK = 4.3f;
+        // Увеличили скорость ходьбы. Спринт оставили (или чуть подтянули для баланса)
+        private const float MAX_SPEED_WALK = 6.0f;
         private const float MAX_SPEED_SPRINT = 7.5f;
+
         private const float JUMP_FORCE = 9.0f;
         private const float GRAVITY = 28.0f;
         private float safetyTimer = 0.0f; // Таймер безопасности
@@ -213,33 +216,41 @@ namespace EarthBound
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
 
-            bool isSprinting = input.IsKeyDown(Keys.LeftAlt);
-            bool inWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
+            // ТЕПЕРЬ БЕГ НА CTRL
+            bool isSprinting = input.IsKeyDown(Keys.LeftControl);
+
+            // --- ФИКС ФИЗИКИ ВОДЫ ---
+            // Проверяем и глаза (чтобы видеть подводный туман), и ноги (чтобы плавать, когда воды по пояс)
+            bool eyesInWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
+            bool feetInWater = world != null && world.IsWater(position.X, position.Y + 0.2f, position.Z);
+
+            // Мы "в жидкости", если хотя бы ноги или глаза в воде
+            bool isInLiquid = eyesInWater || feetInWater;
+
             bool onGround = IsGrounded(world);
 
             // --- FALL DAMAGE LOGIC ---
-            if (!onGround && !inWater)
+            // Сбрасываем урон, если упали в воду (Liquid)
+            if (!onGround && !isInLiquid)
             {
                 // In air: track highest point
                 if (position.Y > airPeakY) airPeakY = position.Y;
             }
 
-            if (onGround && !wasGrounded && !inWater)
+            if (onGround && !wasGrounded && !isInLiquid)
             {
-                // Just landed
+                // Just landed on hard ground
                 float fallDistance = airPeakY - position.Y;
                 if (fallDistance > 4.0f)
                 {
-                    // Damage calculation: 1 dmg per block after 3 blocks? 
-                    // Let's do: (Distance - 3)
                     int dmg = (int)(fallDistance - 3.0f);
                     if (dmg > 0) PendingDamage += dmg;
                 }
                 airPeakY = position.Y;
             }
-            else if (onGround || inWater)
+            else if (onGround || isInLiquid)
             {
-                // Reset peak if on ground/water to prevent accumulation
+                // Reset peak if on ground or swimming
                 airPeakY = position.Y;
             }
 
@@ -258,8 +269,12 @@ namespace EarthBound
 
             if (wishDir.LengthSquared > 0) wishDir.Normalize();
 
-            float maxSpeed = inWater ? 3.0f : (isSprinting ? MAX_SPEED_SPRINT : MAX_SPEED_WALK);
-            float friction = (onGround && !inWater) ? FRICTION : AIR_FRICTION;
+            // Скорость. В воде медленнее.
+            float maxSpeed = isInLiquid ? 3.5f : (isSprinting ? MAX_SPEED_SPRINT : MAX_SPEED_WALK);
+            float friction = (onGround && !isInLiquid) ? FRICTION : AIR_FRICTION;
+
+            // Если в воде - сильное трение, чтобы не скользить
+            if (isInLiquid) friction = 5.0f;
 
             velocity.X -= velocity.X * friction * dt;
             velocity.Z -= velocity.Z * friction * dt;
@@ -281,10 +296,10 @@ namespace EarthBound
             else
             {
                 // Стандартная логика гравитации
-                if (inWater)
+                if (isInLiquid)
                 {
-                    velocity.Y -= GRAVITY * 0.2f * dt;
-                    if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f;
+                    velocity.Y -= GRAVITY * 0.2f * dt; // Медленное падение в воде
+                    if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f; // Плывем вверх
                     velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
                 }
                 else
@@ -399,12 +414,10 @@ START OF FILE 'Earthbound.csproj'
 END OF FILE 'Earthbound.csproj'
 
 START OF FILE 'earthbound.ico'
-                (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
-(2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
-*<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2
-<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2
-<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
-                                                              2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2( 2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?       ?  ?       ?80    
+                (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
+(2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
+*<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
+                                                              2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2(2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?      ?  ?      ?80   
 END OF FILE 'earthbound.ico'
 
 START OF FILE 'Game.cs'
@@ -696,7 +709,8 @@ namespace EarthBound
                     worldTime.Update(dt);
 
                     world.UpdateEntities(dt, camera.position, inventory);
-
+                    // --- FLUID PHYSICS ---
+                    world.TickLiquids(dt);
                     // --- Scroll, Inputs, Breaking/Placing Logic (Same as before) ---
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
@@ -2718,14 +2732,16 @@ namespace EarthBound.World
         public Vector3 position;
         public BlockType type;
 
-        // Конструктор, как ты просил, но без тяжелого словаря, чтобы не крашнулось
-        public Block(Vector3 position, BlockType blockType = BlockType.AIR)
+        // Data: 8 = Полный блок/Источник, 7-1 = Течение
+        public byte Data;
+
+        public Block(Vector3 position, BlockType blockType = BlockType.AIR, byte data = 0)
         {
             this.type = blockType;
             this.position = position;
+            this.Data = data;
         }
 
-        // ТВОЙ МЕТОД: Трансформация вершин
         public List<Vector3> AddTransformedVertices(List<Vector3> vertices)
         {
             List<Vector3> transformedVertices = new List<Vector3>();
@@ -2736,18 +2752,34 @@ namespace EarthBound.World
             return transformedVertices;
         }
 
-        // ТВОЙ МЕТОД: Получение данных грани
-        // Я использую здесь твою логику, но беру данные из TextureData, чтобы было быстрее
         public FaceData GetFace(Faces face)
         {
             if (type == BlockType.AIR) return new FaceData();
 
-            // 1. Берем сырые вершины и трансформируем твоим методом
             List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
             List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
-
-            // 2. Берем UV координаты (теперь они правильно загружены в TextureData)
             List<Vector2> finalUVs = TextureData.blockTypeUVCoord[type][face];
+
+            // --- ФИКС ВОДЫ: Опускаем вершины ---
+            if (type == BlockType.WATER && Data < 8 && Data > 0)
+            {
+                // Вычисляем, насколько опустить воду (8 - макс, 1 - мин)
+                float drop = (8 - Data) * 0.12f;
+
+                for (int i = 0; i < finalVerts.Count; i++)
+                {
+                    // finalVerts уже имеют позицию мира.
+                    // Raw вершины имеют Y от -0.5 до 0.5.
+                    // Мы хотим опустить только ТЕ вершины, которые находятся "сверху" блока.
+                    // Узнаем это, проверив локальную координату Y (или просто сравнив с позицией центра блока).
+
+                    if (finalVerts[i].Y > position.Y) // Если вершина выше центра блока
+                    {
+                        Vector3 v = finalVerts[i];
+                        finalVerts[i] = new Vector3(v.X, v.Y - drop, v.Z);
+                    }
+                }
+            }
 
             return new FaceData
             {
@@ -2816,11 +2848,13 @@ namespace EarthBound.World
 {
     internal class Chunk
     {
+        // --- SERIALIZATION UPDATED FOR DATA/METADATA ---
         public byte[] Serialize()
         {
-            byte[] data = new byte[SIZE * HEIGHT * SIZE];
+            // Now storing 2 bytes per block (Type + Data)
+            byte[] data = new byte[SIZE * HEIGHT * SIZE * 2];
             int i = 0;
-            // Порядок: X -> Z -> Y
+            // Order: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -2828,7 +2862,8 @@ namespace EarthBound.World
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         data[i] = (byte)chunkBlocks[x, y, z].type;
-                        i++;
+                        data[i + 1] = chunkBlocks[x, y, z].Data; // Save fluid level
+                        i += 2;
                     }
                 }
             }
@@ -2838,7 +2873,6 @@ namespace EarthBound.World
         public void Deserialize(byte[] data)
         {
             int i = 0;
-            // Порядок должен быть ТАКИМ ЖЕ: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -2846,8 +2880,9 @@ namespace EarthBound.World
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = (BlockType)data[i];
-                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
-                        i++;
+                        byte meta = data[i + 1];
+                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, meta);
+                        i += 2;
                     }
                 }
             }
@@ -2887,17 +2922,32 @@ namespace EarthBound.World
             chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
-        public void SetBlock(int x, int y, int z, BlockType type)
+        // Updated SetBlock to accept Data
+        public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
         {
             if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
             {
-                chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+                chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, data);
             }
         }
 
+        public BlockType GetBlockType(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
+            return chunkBlocks[x, y, z].type;
+        }
+
+        public byte GetBlockData(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
+            return chunkBlocks[x, y, z].Data;
+        }
+
+        // --- NEW GENERATION LOGIC ---
         public void GenerateBlocks(WorldClass world)
         {
-            // 1. Ландшафт
+            Random rnd = new Random(Coord.GetHashCode());
+
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -2905,16 +2955,30 @@ namespace EarthBound.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    float terrainHeight = world.TerrainNoise.GetNoise(gx, gz);
-                    int h = (int)(50 + terrainHeight * 20);
+                    // 1. Terrain Height (Base + Hills)
+                    float baseHeight = world.TerrainNoise.GetNoise(gx, gz);
+                    float hills = world.BiomeNoise.GetNoise(gx * 2f, gz * 2f);
 
-                    float river = world.RiverNoise.GetNoise(gx, gz);
-                    if (river > 0.6f) h -= 8;
+                    int h = (int)(45 + (baseHeight * 20) + (hills > 0.5f ? hills * 30 : 0));
+
+                    // 2. Mountain Lakes Logic
+                    float lakeNoise = world.RiverNoise.GetNoise(gx * 1.5f, gz * 1.5f);
+                    bool isLake = (h > 55 && lakeNoise > 0.75f);
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
-                        if (y <= h)
+                        byte data = 0;
+
+                        if (isLake && y <= h && y > h - 4)
+                        {
+                            // Lake basin high in the mountains
+                            if (y == h) type = BlockType.AIR;
+                            else type = BlockType.WATER;
+
+                            data = 8; // Full water source
+                        }
+                        else if (y <= h)
                         {
                             if (y == 0) type = BlockType.STONE;
                             else
@@ -2926,25 +2990,27 @@ namespace EarthBound.World
                                     else if (y < SEA_LEVEL + 2) type = BlockType.SAND;
                                     else type = BlockType.GRASS;
                                 }
-                                else if (y < h - 3) type = BlockType.STONE;
+                                else if (y < h - 4) type = BlockType.STONE;
                             }
                         }
-                        else if (y <= SEA_LEVEL) type = BlockType.WATER;
-                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type);
+                        else if (y <= SEA_LEVEL)
+                        {
+                            type = BlockType.WATER;
+                            data = 8; // Full water source
+                        }
+
+                        chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, data);
                     }
                 }
             }
 
-            // 2. Деревья (Простая генерация)
-            Random rnd = new Random(Coord.GetHashCode()); // Детерминированный рандом для чанка
-            int treeCount = rnd.Next(2, 6); // 2-5 деревьев на чанк
-
+            // 3. Better Trees
+            int treeCount = rnd.Next(1, 4); // Fewer but higher quality trees
             for (int t = 0; t < treeCount; t++)
             {
-                int tx = rnd.Next(2, SIZE - 2); // Отступ от края, чтобы листва не обрезалась жестко
-                int tz = rnd.Next(2, SIZE - 2);
+                int tx = rnd.Next(3, SIZE - 3);
+                int tz = rnd.Next(3, SIZE - 3);
 
-                // Ищем высоту земли
                 int groundY = -1;
                 for (int y = HEIGHT - 1; y > 0; y--)
                 {
@@ -2954,59 +3020,50 @@ namespace EarthBound.World
                         groundY = y;
                         break;
                     }
-                    if (bt == BlockType.WATER || bt == BlockType.SAND) break; // Не сажаем на воду/песок
+                    if (bt == BlockType.WATER || bt == BlockType.SAND) break;
                 }
 
                 if (groundY != -1)
                 {
-                    // Сажаем дерево
-                    int treeH = rnd.Next(4, 6);
+                    GenerateTree(tx, groundY + 1, tz, rnd);
+                }
+            }
+        }
 
-                    // Ствол
-                    for (int i = 1; i <= treeH; i++)
-                        SetBlock(tx, groundY + i, tz, BlockType.LOG);
+        private void GenerateTree(int x, int y, int z, Random rnd)
+        {
+            int height = rnd.Next(5, 8);
 
-                    // Листва
-                    for (int ly = groundY + treeH - 2; ly <= groundY + treeH + 1; ly++)
+            // Trunk
+            for (int i = 0; i < height; i++)
+                SetBlock(x, y + i, z, BlockType.LOG);
+
+            // Leaves (Sphere-like)
+            int leafStart = y + height - 3;
+            int leafTop = y + height + 1;
+
+            for (int ly = leafStart; ly <= leafTop; ly++)
+            {
+                int radius = (ly == leafTop) ? 2 : 3;
+                if (ly == leafStart) radius = 2;
+
+                for (int lx = x - radius; lx <= x + radius; lx++)
+                {
+                    for (int lz = z - radius; lz <= z + radius; lz++)
                     {
-                        for (int lx = tx - 2; lx <= tx + 2; lx++)
+                        if (Vector2.Distance(new Vector2(lx, lz), new Vector2(x, z)) > radius - 0.3f) continue;
+                        if (lx == x && lz == z && ly < y + height) continue;
+
+                        if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
                         {
-                            for (int lz = tz - 2; lz <= tz + 2; lz++)
-                            {
-                                if (lx == tx && lz == tz && ly < groundY + treeH) continue; // Не заменяем ствол
-
-                                // Проверка границ чанка для листвы (обрежется, но для туториала сойдет)
-                                if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
-                                {
-                                    if (chunkBlocks[lx, ly, lz].type == BlockType.AIR)
-                                    {
-                                        // Шанс убрать углы для округлости
-                                        if (Math.Abs(lx - tx) == 2 && Math.Abs(lz - tz) == 2 && rnd.NextDouble() > 0.4) continue;
-                                        if (ly == groundY + treeH + 1 && (Math.Abs(lx - tx) > 1 || Math.Abs(lz - tz) > 1)) continue;
-
-                                        SetBlock(lx, ly, lz, BlockType.LEAVES);
-                                    }
-                                }
-                            }
+                            if (chunkBlocks[lx, ly, lz].type == BlockType.AIR)
+                                chunkBlocks[lx, ly, lz] = new Block(new Vector3(lx, ly, lz), BlockType.LEAVES);
                         }
                     }
                 }
             }
         }
-        // Helper to check if a block is exposed to sky
-        private float CalculateAO(int x, int y, int z, Faces face)
-        {
-            // Simple Voxel Light approximation:
-            // If we are deep down, it's dark.
-            // Ideally, we need a light map propagation, but for this snippet:
 
-            // Check blocks above (up to a limit)
-            int castDistance = 5;
-            float light = 1.0f;
-
-
-            return 1.0f;
-        }
         public void BuildMesh(WorldClass world)
         {
             solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
@@ -3034,28 +3091,58 @@ namespace EarthBound.World
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world)
         {
             BlockType current = chunkBlocks[x, y, z].type;
+            byte currentData = chunkBlocks[x, y, z].Data;
 
             BlockType neighbor;
+            byte neighborData = 0;
+
             int nx = x + ox, ny = y + oy, nz = z + oz;
 
+            // Получаем данные соседа (безопасно)
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
+            {
                 neighbor = chunkBlocks[nx, ny, nz].type;
+                neighborData = chunkBlocks[nx, ny, nz].Data;
+            }
             else
-                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
+            {
+                // Если сосед в другом чанке - берем из мира (чуть медленнее, но надежно для швов)
+                Vector3 nPos = wPos + new Vector3(ox, oy, oz);
+                neighbor = world.GetBlock(nPos);
+                neighborData = world.GetBlockData(nPos);
+            }
 
             bool draw = false;
 
             if (current == BlockType.WATER)
             {
-                if (neighbor == BlockType.WATER) draw = false;
-                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true;
-                else draw = false;
+                if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES)
+                {
+                    draw = true;
+                }
+                else if (neighbor == BlockType.WATER)
+                {
+                    // ФИКС СТЫКОВ:
+                    // Если сосед тоже вода, но его уровень МЕНЬШЕ, мы должны нарисовать стенку,
+                    // иначе будет видно сквозь воду.
+                    // Исключение: Если мы смотрим ВВЕРХ (Face.TOP), и сверху тоже вода, то не рисуем никогда.
+                    if (face == Faces.TOP)
+                        draw = false;
+                    else if (neighborData < currentData)
+                        draw = true; // Рисуем, чтобы закрыть дырку к соседу, который ниже
+                    else
+                        draw = false;
+                }
+                else
+                {
+                    draw = false; // Сосед твердый блок
+                }
             }
             else if (current == BlockType.LEAVES)
             {
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
             }
-            else
+            else // Обычные блоки
             {
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER || neighbor == BlockType.LEAVES) draw = true;
                 else draw = false;
@@ -3076,57 +3163,20 @@ namespace EarthBound.World
                     color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
 
-                // --- ADVANCED LIGHTING (SKY CHECK) ---
-                // No simplifications. We check shadows properly.
-
+                // --- ПРОСТОЕ ЗАТЕНЕНИЕ (Без сложного Raycast для скорости) ---
                 float lightLevel = 1.0f;
+                if (face == Faces.BOTTOM) lightLevel = 0.5f;
+                else if (face != Faces.TOP) lightLevel = 0.8f;
 
-                // 1. Directional shading (Standard voxel look)
-                if (face == Faces.BOTTOM) lightLevel *= 0.5f;
-                else if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.8f;
-                else if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.8f;
-
-                // 2. Sky Access / Shadow Casting
-                // We check the block directly above the FACE being drawn.
-                // For a side face, the "neighbor" is the air block next to it. We check above THAT air.
-
-                int checkX = nx;
-                int checkY = ny;
-                int checkZ = nz;
-
-                // If looking UP, we check above the neighbor (which is already above)
-                // If looking SIDE, we check above the empty space next to the block.
-
-                // We raycast up to 8 blocks to find shade
-                float shadowFactor = 1.0f;
-                int maxCheckDist = 8;
-
-                // Start checking from the block ABOVE the face
-                for (int i = 1; i <= maxCheckDist; i++)
+                // Простейшая проверка: если над блоком что-то твердое - затемняем
+                if (y < HEIGHT - 1)
                 {
-                    int ly = checkY + i;
-                    if (ly >= HEIGHT) break; // Sky reached
-
-                    // Handle boundary checks for X/Z inside the chunk logic is tricky, 
-                    // so we use world.GetBlock to be safe across chunk borders.
-                    // This is heavier but accurate.
-
-                    Vector3 checkPos = Position + new Vector3(checkX, ly, checkZ);
-                    BlockType bAbove = world.GetBlock(checkPos);
-
-                    if (bAbove != BlockType.AIR && bAbove != BlockType.WATER)
-                    {
-                        // Found a solid block above!
-                        if (bAbove == BlockType.LEAVES) shadowFactor = 0.7f; // Leaves cast soft shadow
-                        else shadowFactor = 0.2f; // Solid block casts hard shadow
-                        break; // Stop checking, we found the roof
-                    }
+                    BlockType above = GetBlockType(x, y + 1, z);
+                    if (above != BlockType.AIR && above != BlockType.WATER) lightLevel *= 0.6f;
                 }
 
-                lightLevel *= shadowFactor;
-                // -------------------------------------
-
                 color *= lightLevel;
+                // -------------------------------------
 
                 if (current == BlockType.WATER)
                 {
@@ -3150,6 +3200,7 @@ namespace EarthBound.World
                 }
             }
         }
+
         public void UploadBuffers()
         {
             if (solidVerts.Count > 0)
@@ -3195,12 +3246,6 @@ namespace EarthBound.World
             iboWater.Bind();
             texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
-        }
-
-        public BlockType GetBlockType(int x, int y, int z)
-        {
-            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
-            return chunkBlocks[x, y, z].type;
         }
     }
 }
@@ -4067,6 +4112,10 @@ namespace EarthBound.World
         public FastNoiseLite TerrainNoise;
         public FastNoiseLite BiomeNoise;
         public FastNoiseLite RiverNoise;
+        private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
+        private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
+        private float liquidTimer = 0.0f;
+        private const float LIQUID_TICK_RATE = 0.15f; // Speed of water flow
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
@@ -4225,23 +4274,182 @@ namespace EarthBound.World
             {
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
-
-                // ВАЖНО: При установке блока корректируем отрицательные координаты внутри чанка
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
-                Chunks[coord].SetBlock(lx, y, lz, type);
+                // If placing water, it starts as Source (8)
+                byte data = (type == BlockType.WATER) ? (byte)8 : (byte)0;
+
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
-                // Обновляем соседей, если на краю
+                // Trigger fluid update at this position and neighbors
+                ScheduleFluidUpdate(new Vector3i(x, y, z));
+                ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+
+                // Border updates (Chunk Mesh) logic remains...
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
                 if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
                 if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
             }
         }
+        public void ScheduleFluidUpdate(Vector3i pos)
+        {
+            if (!liquidUpdateSet.Contains(pos))
+            {
+                liquidUpdateSet.Add(pos);
+                activeLiquidQueue.Enqueue(pos);
+            }
+        }
 
+        public void TickLiquids(float dt)
+        {
+            liquidTimer += dt;
+            if (liquidTimer < LIQUID_TICK_RATE) return;
+            liquidTimer = 0;
+
+            int updatesToProcess = activeLiquidQueue.Count; // Process snapshot
+            if (updatesToProcess == 0) return;
+
+            // Use a temporary list to avoid infinite loops in one frame
+            List<Vector3i> currentBatch = new List<Vector3i>();
+            for (int i = 0; i < Math.Min(updatesToProcess, 500); i++) // Limit updates per tick
+            {
+                if (activeLiquidQueue.Count > 0)
+                {
+                    Vector3i pos = activeLiquidQueue.Dequeue();
+                    liquidUpdateSet.Remove(pos);
+                    currentBatch.Add(pos);
+                }
+            }
+
+            foreach (var pos in currentBatch)
+            {
+                ProcessSingleLiquidBlock(pos);
+            }
+        }
+
+        private void ProcessSingleLiquidBlock(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            // We only simulate water for now
+            if (type != BlockType.WATER) return;
+
+            byte currentData = GetBlockData(pos);
+            if (currentData == 0) return; // Should not happen for water
+
+            // 1. Try to flow DOWN
+            Vector3i down = pos - Vector3i.UnitY;
+            BlockType downBlock = GetBlock(down);
+
+            if (downBlock == BlockType.AIR)
+            {
+                // Falling water keeps the same level (or resets to 8 for falling visual)
+                SetBlockSimple(down.X, down.Y, down.Z, BlockType.WATER, 8);
+                return; // Prioritize falling
+            }
+            else if (downBlock == BlockType.WATER)
+            {
+                // Merge or just stop if full
+                return;
+            }
+
+            // 2. If can't flow down, flow SIDEWAYS
+            // But only if we have enough volume (Data > 1)
+            if (currentData > 1)
+            {
+                byte nextData = (byte)(currentData - 1);
+                FlowTo(pos + Vector3i.UnitX, nextData);
+                FlowTo(pos - Vector3i.UnitX, nextData);
+                FlowTo(pos + Vector3i.UnitZ, nextData);
+                FlowTo(pos - Vector3i.UnitZ, nextData);
+            }
+        }
+
+        private void FlowTo(Vector3i pos, byte level)
+        {
+            BlockType target = GetBlock(pos);
+
+            // Flow into Air
+            if (target == BlockType.AIR)
+            {
+                SetBlockSimple(pos.X, pos.Y, pos.Z, BlockType.WATER, level);
+            }
+            // Merge with smaller water (if we are creating a bigger wave)
+            else if (target == BlockType.WATER)
+            {
+                byte targetLevel = GetBlockData(pos);
+                if (targetLevel < level)
+                {
+                    SetBlockSimple(pos.X, pos.Y, pos.Z, BlockType.WATER, level);
+                }
+            }
+        }
+
+        // Helper to set block without full mesh rebuilds immediately (for physics speed)
+        // But for simplicity, we call the main SetBlock logic or a lighter version
+        private void SetBlockSimple(int x, int y, int z, BlockType type, byte data)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
+
+                // Rebuild mesh later or now? Now for visual correctness.
+                QueueUpdate(coord);
+
+                // Continue Physics
+                ScheduleFluidUpdate(new Vector3i(x, y, z));
+                // Notify neighbors
+                ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z)); // Notify below
+            }
+        }
+
+        public byte GetBlockData(Vector3i pos)
+        {
+            return GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
+        }
+
+        public byte GetBlockData(Vector3 pos)
+        {
+            int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
+            int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
+            Vector2i chunkCoord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(chunkCoord))
+            {
+                int lx = (int)pos.X - (cx * Chunk.SIZE);
+                int lz = (int)pos.Z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                // We need to expose Data via Chunk or make Chunk Blocks public
+                // Adding a helper in Chunk class:
+                return Chunks[chunkCoord].GetBlockData(lx, (int)pos.Y, lz);
+            }
+            return 0;
+        }
         private void QueueUpdate(Vector2i coord)
         {
             if (Chunks.ContainsKey(coord) && !chunksToBuildMesh.Contains(Chunks[coord]))
