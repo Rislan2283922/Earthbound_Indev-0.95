@@ -9,12 +9,8 @@ namespace EarthBound.Graphics
 {
     public class SkyRenderer
     {
-        private VAO vaoQuad;
-        private VBO vboQuad;
-
-        // New VAO for Skybox (Stars)
-        private VAO vaoBox;
-        private VBO vboBox;
+        private VAO vaoQuad; // For Sun and Moon
+        private VAO vaoBox;  // For Stars (Skybox) doesn't need extra VBO, we reuse quad logic logically
 
         private ShaderProgram shader;
         private int textureSun, textureMoon, textureStars;
@@ -33,9 +29,8 @@ namespace EarthBound.Graphics
 
             vaoQuad = new VAO();
             vaoQuad.Bind();
-            vboQuad = new VBO(new List<Vector3>()); // dummy constructor call
 
-            // Manually upload data
+            // Manually upload data (reusing VBO logic manually to keep it simple)
             int vboID = GL.GenBuffer();
             GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
             GL.BufferData(BufferTarget.ArrayBuffer, quad.Length * sizeof(float), quad, BufferUsageHint.StaticDraw);
@@ -45,14 +40,6 @@ namespace EarthBound.Graphics
             GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
             GL.EnableVertexAttribArray(1);
             vaoQuad.Unbind();
-
-            // --- 2. SETUP CUBE (For Stars Skybox) ---
-            // 36 vertices (6 faces * 2 triangles * 3 verts)
-            // Format: X, Y, U, V (Z is calculated in shader or assumed, but here we use simple 2D logic extended)
-            // Actually, we reuse UI shader which takes vec2 pos. We need 3D pos for skybox? 
-            // No, we will just draw 6 quads manually using transforms.
-            // So we can reuse the QUAD VAO for the skybox faces! 
-            // We just draw the Quad 6 times with different rotations.
 
             textureSun = CreateCircleTexture(255, 255, 200, 255);
             textureMoon = CreateCircleTexture(200, 200, 200, 255);
@@ -79,7 +66,7 @@ namespace EarthBound.Graphics
                 GL.BindTexture(TextureTarget.Texture2D, textureStars);
                 vaoQuad.Bind();
 
-                // Define 6 rotations for the cube faces
+                // To make a skybox from a single quad, we draw it 6 times with rotations
                 Matrix4[] faces = new Matrix4[]
                 {
                     Matrix4.CreateTranslation(0, 0, -0.5f), // Front

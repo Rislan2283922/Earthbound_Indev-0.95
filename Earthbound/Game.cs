@@ -69,10 +69,9 @@ namespace EarthBound
         float playerHealth = 20.0f;
         // --- ДЛЯ ТРЕЩИН ---
         VAO crackVAO;
-        VBO crackVBO, crackUV;
         IBO crackIBO;
         bool crackInit = false;
-
+        VBO crackVBO, crackUV, crackColor;
         // --- ДЛЯ ОБВОДКИ (OUTLINE) ---
         VAO outlineVAO;
         VBO outlineVBO;
@@ -186,18 +185,31 @@ namespace EarthBound
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
             // Инициализация трещин
+            // Инициализация трещин (Breaking Animation)
             crackVAO = new VAO();
             crackVAO.Bind();
+
             crackVBO = new VBO(new List<Vector3>());
             crackUV = new VBO(new List<Vector2>());
-            crackIBO = new IBO(new List<uint> { 0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4, 8, 9, 10, 10, 11, 8, 12, 13, 14, 14, 15, 12, 16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20 });
+            crackColor = new VBO(new List<Vector3>()); // <--- Теперь это поле класса
 
-            crackVAO.LinkToVAO(0, 3, crackVBO);
-            crackVAO.LinkToVAO(1, 2, crackUV);
-            VBO dummyColor = new VBO(new List<Vector3>());
-            crackVAO.LinkToVAO(2, 3, dummyColor);
+            // Индексы для куба (36 вершин)
+            crackIBO = new IBO(new List<uint> {
+                0, 1, 2, 2, 3, 0,
+                4, 5, 6, 6, 7, 4,
+                8, 9, 10, 10, 11, 8,
+                12, 13, 14, 14, 15, 12,
+                16, 17, 18, 18, 19, 16,
+                20, 21, 22, 22, 23, 20
+            });
+
+            crackVAO.LinkToVAO(0, 3, crackVBO);   // Позиция
+            crackVAO.LinkToVAO(1, 2, crackUV);    // Текстура
+            crackVAO.LinkToVAO(2, 3, crackColor); // Цвет (чтобы не было черным)
+
             crackVAO.Unbind();
             crackInit = true;
+
 
             // Инициализация обводки (Outline)
             outlineVAO = new VAO();
@@ -610,6 +622,7 @@ namespace EarthBound
             // ----------------------------------------
 
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
 
             Matrix4 model = Matrix4.Identity;
             Matrix4 view = camera.GetViewMatrix();
@@ -1096,7 +1109,11 @@ namespace EarthBound
         private void RenderBreakOverlay(Vector3i pos, int stage)
         {
             List<Vector2> uvs = TextureData.GetUVs(stage, 15);
-            float size = 0.505f;
+
+            // Размер чуть больше 0.5, чтобы не мерцало (Z-fighting), 
+            // но не слишком много, чтобы не казалось, что куб висит в воздухе.
+            // 0.501f достаточно.
+            float size = 0.502f;
             float x = pos.X + 0.5f, y = pos.Y + 0.5f, z = pos.Z + 0.5f;
 
             List<Vector3> verts = new List<Vector3>() {
@@ -1111,18 +1128,32 @@ namespace EarthBound
             List<Vector2> allUVs = new List<Vector2>();
             for (int i = 0; i < 6; i++) allUVs.AddRange(uvs);
 
+            // Белый цвет, чтобы трещины были видны
+            List<Vector3> colors = new List<Vector3>();
+            for (int i = 0; i < verts.Count; i++) colors.Add(Vector3.One);
+
             crackVAO.Bind();
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector2.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
+            GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
 
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
+            // --- ВАЖНО: ВКЛЮЧАЕМ РЕЖИМ ТРЕЩИН ---
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 1);
+            // ------------------------------------
+
             crackIBO.Bind();
             GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
             crackVAO.Unbind();
+
+            // --- ВАЖНО: ВЫКЛЮЧАЕМ РЕЖИМ ТРЕЩИН ---
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
+            // ------------------------------------
         }
     }
 }
