@@ -87,27 +87,60 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
-       
+
             try
             {
-                // StbImageSharp плохо читает .ico. Лучше использовать .png для iconPath
-                string iconPath = "assets/game_icon.png";
-                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.png";
+                string iconPath = Path.Combine(
+                    AppContext.BaseDirectory,
+                    "assets",
+                    "game_icon.png"
+                );
 
-                if (File.Exists(iconPath))
+                Console.WriteLine($"[ICON] Trying to load: {iconPath}");
+
+                if (!File.Exists(iconPath))
                 {
-                    using (var stream = File.OpenRead(iconPath))
-                    {
-                        var image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
-                        Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
-                    }
+                    Console.WriteLine("[ICON ERROR] File does not exist");
+                }
+                else
+                {
+                    byte[] raw = File.ReadAllBytes(iconPath);
+
+                    Console.WriteLine($"[ICON] File size: {raw.Length} bytes");
+
+                    // Печатаем первые 16 байт (сигнатура файла)
+                    Console.Write("[ICON] Header bytes: ");
+                    for (int i = 0; i < Math.Min(16, raw.Length); i++)
+                        Console.Write($"{raw[i]:X2} ");
+                    Console.WriteLine();
+
+                    using var ms = new MemoryStream(raw);
+
+                    var image = ImageResult.FromStream(
+                        ms,
+                        ColorComponents.RedGreenBlueAlpha
+                    );
+
+                    Icon = new WindowIcon(
+                        new OpenTK.Windowing.Common.Input.Image(
+                            image.Width,
+                            image.Height,
+                            image.Data
+                        )
+                    );
+
+                    Console.WriteLine($"[ICON] Loaded OK: {image.Width}x{image.Height}");
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // Игнорируем ошибку иконки, чтобы не спамило в консоль
-                Console.WriteLine("[Warning] Could not load window icon (format not supported by StbImage?).");
+                Console.WriteLine("========== ICON LOAD EXCEPTION ==========");
+                Console.WriteLine(ex.GetType().FullName);
+                Console.WriteLine(ex.Message);
+                Console.WriteLine(ex.StackTrace);
+                Console.WriteLine("========================================");
             }
+
         }
 
         protected override void OnFocusedChanged(FocusedChangedEventArgs e)

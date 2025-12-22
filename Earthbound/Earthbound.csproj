@@ -15,9 +15,6 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <None Update="assets\game_icon.png">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </None>
 	  <None Update="assets\UI\HUD\inventory\hotbar.png">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>
