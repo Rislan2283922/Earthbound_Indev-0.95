@@ -185,7 +185,20 @@ namespace EarthBound.World
                 }
             }
         }
+        // Helper to check if a block is exposed to sky
+        private float CalculateAO(int x, int y, int z, Faces face)
+        {
+            // Simple Voxel Light approximation:
+            // If we are deep down, it's dark.
+            // Ideally, we need a light map propagation, but for this snippet:
 
+            // Check blocks above (up to a limit)
+            int castDistance = 5;
+            float light = 1.0f;
+
+
+            return 1.0f;
+        }
         public void BuildMesh(WorldClass world)
         {
             solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
@@ -251,15 +264,35 @@ namespace EarthBound.World
                 if (current == BlockType.GRASS)
                 {
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
-                    else if (face == Faces.BOTTOM) color = new Vector3(1f, 1f, 1f);
+                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f); // Darker bottom
                 }
-                // === ТЕМНАЯ ЛИСТВА ===
                 else if (current == BlockType.LEAVES)
                 {
-                    // Делаем её темно-зеленой, чтобы не выглядела как неон
                     color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
 
+                // --- VOXEL LIGHTING (FAKE AO) ---
+                float lightLevel = 1.0f;
+
+                // 1. Darken lower faces
+                if (face == Faces.BOTTOM) lightLevel *= 0.6f;
+                if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.85f;
+                if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.85f;
+
+                int upY = y + 1;
+                if (upY < HEIGHT)
+                {
+                    BlockType upBlock = chunkBlocks[x, upY, z].type;
+                    if (upBlock != BlockType.AIR && upBlock != BlockType.WATER && upBlock != BlockType.LEAVES)
+                    {
+                        // If we are covered by something solid, reduce light significantly
+                        lightLevel *= 0.4f;
+                    }
+                }
+
+                // Apply light level to color
+                color *= lightLevel;
+                // -------------------------------
 
                 if (current == BlockType.WATER)
                 {

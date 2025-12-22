@@ -66,7 +66,23 @@ namespace EarthBound.World
             }
             return worlds;
         }
-
+        public static float LoadWorldTime(string folderName)
+        {
+            try
+            {
+                string path = Path.Combine(SavesPath, folderName, "level.dat");
+                if (File.Exists(path))
+                {
+                    string[] lines = File.ReadAllLines(path);
+                    if (lines.Length >= 5)
+                    {
+                        if (float.TryParse(lines[4], out float t)) return t;
+                    }
+                }
+            }
+            catch { }
+            return 300.0f; // Default day
+        }
         public static void CreateWorld(string name, int seed)
         {
             string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
@@ -84,7 +100,8 @@ namespace EarthBound.World
             Directory.CreateDirectory(Path.Combine(worldPath, "regions"));
             Directory.CreateDirectory(Path.Combine(worldPath, "playerdata"));
 
-            SaveLevelData(worldPath, name, seed, "Survival");
+            // Default time 300 (Day)
+            SaveLevelData(worldPath, name, seed, "Survival", 300.0f);
 
             using (Bitmap bmp = new Bitmap(64, 64))
             {
@@ -93,16 +110,16 @@ namespace EarthBound.World
             }
         }
 
-        public static void UpdateWorldData(string folderName, string prettyName, int seed)
+        public static void UpdateWorldData(string folderName, string prettyName, int seed, float time)
         {
             string path = Path.Combine(SavesPath, folderName);
             if (Directory.Exists(path))
             {
-                SaveLevelData(path, prettyName, seed, "Survival");
+                SaveLevelData(path, prettyName, seed, "Survival", time);
             }
         }
 
-        private static void SaveLevelData(string path, string name, int seed, string mode)
+        private static void SaveLevelData(string path, string name, int seed, string mode, float time)
         {
             using (StreamWriter sw = new StreamWriter(Path.Combine(path, "level.dat")))
             {
@@ -110,9 +127,9 @@ namespace EarthBound.World
                 sw.WriteLine(seed);
                 sw.WriteLine(DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
                 sw.WriteLine(mode);
+                sw.WriteLine(time.ToString("0.00")); // Save time on line 5
             }
         }
-
         public static void DeleteWorld(string folderName)
         {
             string path = Path.Combine(SavesPath, folderName);

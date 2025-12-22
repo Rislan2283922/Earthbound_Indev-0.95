@@ -34,6 +34,8 @@ namespace EarthBound
         WorldClass world;
         UIRenderer uiRenderer;
         TextRenderer textRenderer;
+        SkyRenderer skyRenderer;
+        WorldTime worldTime;
 
         public GameState CurrentState = GameState.MainMenu;
         bool isGameLoaded = false;
@@ -210,6 +212,8 @@ namespace EarthBound
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
+            skyRenderer = new SkyRenderer();
+            worldTime = new WorldTime();
         }
 
         protected override void OnUpdateFrame(FrameEventArgs args)
@@ -267,6 +271,7 @@ namespace EarthBound
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         world.UpdateChunksAroundPlayer(camera.position, 8);
                     }
+                    worldTime.Update(dt);
 
                     world.UpdateEntities(dt, camera.position, inventory);
 
@@ -520,7 +525,7 @@ namespace EarthBound
 
                 if (selectedWorldIndex >= 0 && selectedWorldIndex < savedWorlds.Count)
                 {
-                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
+                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed, worldTime.CurrentTime);
                 }
             }
         }
@@ -565,13 +570,28 @@ namespace EarthBound
             GL.Enable(EnableCap.CullFace);
 
             bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
-            if (isUnderwater) GL.ClearColor(0.0f, 0.1f, 0.4f, 1.0f);
-            else GL.ClearColor(0.5f, 0.7f, 1.0f, 1.0f);
+
+            // Set Sky Color based on time (if not underwater)
+            Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
+            GL.ClearColor(finalFogColor.X, finalFogColor.Y, finalFogColor.Z, 1.0f);
+
+            // 1. RENDER SKY FIRST (Behind everything)
+            if (!isUnderwater && world != null)
+            {
+                skyRenderer.Render(camera, worldTime);
+            }
 
             shader.Bind();
-            GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));    
+
+            // --- NEW: Pass Global Light to Shader ---
+            // If underwater, dim light a bit
+            Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
+            // ----------------------------------------
+
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));
 
             Matrix4 model = Matrix4.Identity;
             Matrix4 view = camera.GetViewMatrix();
@@ -830,6 +850,9 @@ namespace EarthBound
             camera.rawRotation = new Vector3(0, -90, 0);
 
             isGameLoaded = false;
+            // Load time from file
+            float t = SaveManager.LoadWorldTime(currentWorldFolder);
+            worldTime.SetTime(t);
             CurrentState = GameState.Loading;
         }
 
@@ -1021,7 +1044,7 @@ namespace EarthBound
                 world.SaveWorld(currentWorldFolder);
 
                 // --- 5. ОБНОВЛЯЕМ МЕТАДАННЫЕ МИРА ---
-                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed);
+                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed, worldTime.CurrentTime);
             }
 
             // --- 6. ОЧИСТКА И ВЫХОД ---
