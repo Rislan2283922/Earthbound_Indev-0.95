@@ -623,8 +623,17 @@ namespace EarthBound
             {
                 GL.Disable(EnableCap.Blend);
                 world.RenderSolid(shader);
+
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader);
+
+                // --- ФИКС ВОДЫ (FIX WATER) ---
+                // Сбрасываем матрицу модели в Identity (0,0,0), 
+                // иначе вода будет рисоваться с позицией последнего предмета!
+                Matrix4 modelReset = Matrix4.Identity;
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
+                // -----------------------------
+
                 world.RenderTransparent(shader);
 
                 // --- РЕНДЕР ОБВОДКИ (OUTLINE) ---
