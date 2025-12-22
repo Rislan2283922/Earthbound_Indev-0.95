@@ -21,6 +21,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private const float MAX_SPEED_SPRINT = 7.5f;
         private const float JUMP_FORCE = 9.0f;
         private const float GRAVITY = 28.0f;
+        private float safetyTimer = 0.0f; // Таймер безопасности
 
         // -- CAMERA FEEL --
         private const float MOUSE_SENSITIVITY = 0.12f;
@@ -76,7 +77,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             airPeakY = position.Y;
             velocity = Vector3.Zero;
             PendingDamage = 0;
-            wasGrounded = true; // Считаем, что мы на земле, чтобы не считать урон
+            wasGrounded = true;
+            safetyTimer = 1.0f; // <-- Даем 1 секунду неуязвимости к гравитации
         }
 
         // Если мы мертвы, камера летает где попало. 
@@ -271,20 +273,30 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 velocity.Z = horizontalVel.Y;
             }
 
-            if (inWater)
+            if (safetyTimer > 0)
             {
-                velocity.Y -= GRAVITY * 0.2f * dt;
-                if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f;
-                velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
+                safetyTimer -= dt;
+                velocity.Y = 0; // Держим игрока в воздухе
             }
             else
             {
-                velocity.Y -= GRAVITY * dt;
-                if (onGround && input.IsKeyDown(Keys.Space))
+                // Стандартная логика гравитации
+                if (inWater)
                 {
-                    velocity.Y = JUMP_FORCE;
+                    velocity.Y -= GRAVITY * 0.2f * dt;
+                    if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f;
+                    velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
+                }
+                else
+                {
+                    velocity.Y -= GRAVITY * dt;
+                    if (onGround && input.IsKeyDown(Keys.Space))
+                    {
+                        velocity.Y = JUMP_FORCE;
+                    }
                 }
             }
+
 
             // Collisions
             position.X += velocity.X * dt;
@@ -367,7 +379,7 @@ Earthbound.csproj
 	</ItemGroup>
 
 	<ItemGroup>
-	  <None Update="assets\game_icon.ico">
+	  <None Update="assets\game_icon.png">
 	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 	  </None>
 	  <None Update="assets\UI\HUD\inventory\hotbar.png">
@@ -473,15 +485,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
-
-            // ... внутри конструктора Game ...
-
-            // --- ФИКС ИКОНКИ: Оборачиваем в try-catch и ищем PNG, если ICO не читается ---
+       
             try
             {
                 // StbImageSharp плохо читает .ico. Лучше использовать .png для iconPath
                 string iconPath = "assets/game_icon.png";
-                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.ico";
+                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.png";
 
                 if (File.Exists(iconPath))
                 {
@@ -499,6 +508,26 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
         }
 
+        protected override void OnFocusedChanged(FocusedChangedEventArgs e)
+        {
+            base.OnFocusedChanged(e);
+            // Если потеряли фокус и мы в игре - ставим паузу
+            if (!e.IsFocused && CurrentState == GameState.Playing)
+            {
+                CurrentState = GameState.Paused;
+                CursorState = CursorState.Normal;
+            }
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            // Если мы в игре, меню или паузе - пытаемся сохраниться
+            if (world != null && (CurrentState == GameState.Playing || CurrentState == GameState.Paused || CurrentState == GameState.Dead))
+            {
+                PerformSaveAndExit();
+            }
+            base.OnClosing(e);
+        }
 
         protected override void OnLoad()
         {
@@ -1342,11 +1371,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             savedWorlds = SaveManager.GetWorlds();
         }
 
-        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
-        {
-            base.OnClosing(e);
-            if (CurrentState == GameState.Playing || CurrentState == GameState.Paused) PerformSaveAndExit();
-        }
+        
 
         private double TimeSinceStart() => GLFW.GetTime();
 
@@ -1409,50 +1434,6 @@ Program.cs
         }
     }
 }
-
-assets\game_icon.ico
-            ,     PNG
-
-   
-IHDR         \rf   IDATx)vdG'ƹaz
-
-
-
-0*\n*Yՙ2_f嘾/Be         = O_lrQk~*P
--dпG`
-An6/IpH_x4Z;A
- _<D-TەH k\eu
- *2@PBSm>U( hLT: 4 ~KV_6
- S t3 ) nku+voT
- ?wa@ 
-`!>D0ġ?d=P 8o.) hLKp: 10ȱ[aPB86_1 4 pǺmOÀ.@@c
- ce 6Xm)ޒU留@PnjBV%4UQ.{x:@ew'
- la6ޮ@"YBe,tD=[?;H*-m<|ϡ@3@k e2zo
-º*wnnn>m1(4@t׸	1
-
-R{~2+ี֡?E2u 2Yc-R=)k
-`.ÿ/)I*e
-`"%Ze{	T
-V t-y
- n%mQل*9|*5w%Z%^Z#+
- 쯁$5p{lK$@3`B	D(rFv@Q,o?1(y 
-8OK j$!Hq+ ҈2WJP-Kq* ҉瓀Hg^ %tQƱ o k) Jٺ*~aہ_S Q=I@hL@c
- S И 4 1 ) hL@c
- S И 4 1 ) hL@c~$X1w[ٟ_V"@"?=)P9(A1Ģ &5ޚRG-x&
-a1_O! 6 ׵_p9pū|
-`ϫ`tK|7!ٿiw88x
-ɾ8 }x
-<b(aʾ+ ߺ o>O:yyyhY ]7u<-
- xҮ :<v>Z@<I ) hMtzq.M ) hL@c
- S И]K ^S X2IX^zG etkyN\,eټyh[ w9.e,AW]0bX7tqP	!/78$5,^	 pxr8+x
-!HgPq	:B`>?E0_n@lGbna|Y݀Ek@!p¿_g[!^Ѭ|Sֆ-;xKbƭ.۳]Q#?i@NcQ 9>c)	Y 4 &qs('a0Y}) hL:H@mQ)@<3P ИX}~(2S AU
-KT 1X[<*R eOW D@c
- liv ,D=\! )޲Q@Rm<F$%tQz
- S ;}g(`V??P0
-
- S u(bע 
-*_@Q׾5)®ZKwix6 )ν)&ֆY{P jC@c
-cۿ{!~@S/.=) ng                                    ;Vք    IENDB`
 
 Graphics\IBO.cs
 ﻿using System;
@@ -2309,7 +2290,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
 
                 float slotStep = 20 * scale;
-                float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
+                float selX = hbX + (selectedSlot * slotStep) - (1 * scale); 
                 DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
@@ -2456,9 +2437,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public byte[] Serialize()
         {
-            // SIZE=16, HEIGHT=128
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
             int i = 0;
+            // Порядок: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -2476,6 +2457,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public void Deserialize(byte[] data)
         {
             int i = 0;
+            // Порядок должен быть ТАКИМ ЖЕ: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -3243,30 +3225,32 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             string regionPath = Path.Combine("saves", worldFolder, "regions");
             if (!Directory.Exists(regionPath)) Directory.CreateDirectory(regionPath);
 
-            // 1. Группируем ТЕКУЩИЕ чанки по регионам
-            Dictionary<Vector2i, List<Chunk>> regionsToSave = new Dictionary<Vector2i, List<Chunk>>();
+            // 1. Группируем чанки по файлам регионов (32x32 чанка)
+            var regionsToUpdate = new Dictionary<Vector2i, List<Chunk>>();
 
             foreach (var chunk in activeChunks.Values)
             {
+                // Если чанк не менялся (IsModified), можно было бы пропускать, но для надежности пишем всё
                 int rx = (int)Math.Floor((double)chunk.Coord.X / 32.0);
                 int rz = (int)Math.Floor((double)chunk.Coord.Y / 32.0);
                 Vector2i rCoord = new Vector2i(rx, rz);
 
-                if (!regionsToSave.ContainsKey(rCoord)) regionsToSave[rCoord] = new List<Chunk>();
-                regionsToSave[rCoord].Add(chunk);
+                if (!regionsToUpdate.ContainsKey(rCoord)) regionsToUpdate[rCoord] = new List<Chunk>();
+                regionsToUpdate[rCoord].Add(chunk);
             }
 
-            // 2. Для каждого региона...
-            foreach (var kvp in regionsToSave)
+            // 2. Проходим по каждому региону
+            foreach (var kvp in regionsToUpdate)
             {
                 Vector2i rCoord = kvp.Key;
-                List<Chunk> newChunks = kvp.Value;
+                List<Chunk> chunksInMemory = kvp.Value;
                 string filename = Path.Combine(regionPath, $"r.{rCoord.X}.{rCoord.Y}.bin");
 
-                // Словарь для слияния: Ключ = Координаты чанка, Значение = Байты данных
-                Dictionary<Vector2i, byte[]> mergedData = new Dictionary<Vector2i, byte[]>();
+                // Словарь: Координата -> Байты данных
+                // Сюда мы сложим ВСЕ чанки (и старые с диска, и новые из памяти)
+                Dictionary<Vector2i, byte[]> finalData = new Dictionary<Vector2i, byte[]>();
 
-                // А. Сначала читаем то, что УЖЕ было в файле (чтобы не стереть старое)
+                // А. СЧИТЫВАЕМ СТАРЫЙ ФАЙЛ (чтобы не потерять чанки, которые сейчас не загружены, но были там)
                 if (File.Exists(filename))
                 {
                     try
@@ -3281,34 +3265,48 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                                 int cz = reader.ReadInt32();
                                 int len = reader.ReadInt32();
                                 byte[] data = reader.ReadBytes(len);
-                                mergedData[new Vector2i(cx, cz)] = data;
+                                finalData[new Vector2i(cx, cz)] = data;
                             }
                         }
                     }
                     catch (Exception e)
                     {
-                        Console.WriteLine($"[ERROR] Corrupt region file {filename}: {e.Message}");
+                        Console.WriteLine($"[SAVE ERROR] Corrupt region file {filename}: {e.Message}");
                     }
                 }
 
-                // Б. Перезаписываем/Добавляем НОВЫЕ данные из памяти (они важнее)
-                foreach (Chunk c in newChunks)
+                // Б. ОБНОВЛЯЕМ ДАННЫМИ ИЗ ИГРЫ
+                foreach (Chunk c in chunksInMemory)
                 {
-                    mergedData[c.Coord] = c.Serialize();
+                    // Serialize превращает блоки в байты. 
+                    // Если ты поставил блок, он в chunkBlocks, и Serialize это вернет.
+                    finalData[c.Coord] = c.Serialize();
                 }
 
-                // В. Записываем итоговый файл
-                using (FileStream fs = new FileStream(filename, FileMode.Create))
-                using (BinaryWriter writer = new BinaryWriter(fs))
+                // В. ЗАПИСЫВАЕМ ВСЁ В ФАЙЛ (через временный)
+                string tempFile = filename + ".tmp";
+                try
                 {
-                    writer.Write(mergedData.Count);
-                    foreach (var chunkEntry in mergedData)
+                    using (FileStream fs = new FileStream(tempFile, FileMode.Create))
+                    using (BinaryWriter writer = new BinaryWriter(fs))
                     {
-                        writer.Write(chunkEntry.Key.X);
-                        writer.Write(chunkEntry.Key.Y);
-                        writer.Write(chunkEntry.Value.Length);
-                        writer.Write(chunkEntry.Value);
+                        writer.Write(finalData.Count);
+                        foreach (var entry in finalData)
+                        {
+                            writer.Write(entry.Key.X);
+                            writer.Write(entry.Key.Y);
+                            writer.Write(entry.Value.Length);
+                            writer.Write(entry.Value);
+                        }
                     }
+
+                    // Атомарная замена файла
+                    if (File.Exists(filename)) File.Delete(filename);
+                    File.Move(tempFile, filename);
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[SAVE ERROR] Failed to write {filename}: {e.Message}");
                 }
             }
         }
@@ -3334,7 +3332,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
                         Vector2i coord = new Vector2i(cx, cz);
 
-                        // Если чанк еще не загружен в игру - создаем его
+                        // Если чанка нет в памяти, создаем и наполняем его
                         if (!loadedChunks.ContainsKey(coord))
                         {
                             Chunk chunk = new Chunk(coord);
@@ -3346,7 +3344,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
             catch (Exception e)
             {
-                Console.WriteLine($"[ERROR] Failed to load region {rX}.{rZ}: {e.Message}");
+                Console.WriteLine($"[LOAD ERROR] Failed to load region {rX}.{rZ}: {e.Message}");
             }
         }
     }
@@ -3703,30 +3701,36 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
+            // Если чанк уже есть в памяти - выходим
             if (Chunks.ContainsKey(coord)) return;
 
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
             Vector2i regionCoord = new Vector2i(rx, rz);
 
+            // 1. Пробуем загрузить регион (это загрузит данные из файла в Chunks)
             if (!loadedRegions.Contains(regionCoord))
             {
                 RegionManager.LoadRegion(worldName, rx, rz, Chunks);
                 loadedRegions.Add(regionCoord);
             }
 
-            bool generated = false;
+            bool justCreated = false;
+
+            // 2. ПРОВЕРЯЕМ СНОВА: Загрузился ли чанк из файла?
             if (!Chunks.ContainsKey(coord))
             {
+                // НЕТ, в файле его не было -> Генерируем с нуля
                 Chunk c = new Chunk(coord);
-                c.GenerateBlocks(this);
+                c.GenerateBlocks(this); // <--- ЭТО ЗАПУСКАЕТСЯ ТОЛЬКО ДЛЯ НОВЫХ ЧАНКОВ
                 Chunks.Add(coord, c);
-                generated = true;
+                justCreated = true;
             }
+            // ИНАЧЕ (если он есть), значит он загрузился из файла.
+            // МЫ НЕ ВЫЗЫВАЕМ GenerateBlocks, чтобы не стереть твои постройки!
 
-            // === ФИКС ВОДЫ: Если чанк только что появился (загрузился или сгенерировался) ===
-            // Мы должны обновить его соседей, чтобы они увидели воду/землю на границе
-            if (generated || Chunks.ContainsKey(coord))
+            // Обновляем соседей (чтобы убрать дыры между чанками)
+            if (justCreated || Chunks.ContainsKey(coord))
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X - 1, coord.Y));

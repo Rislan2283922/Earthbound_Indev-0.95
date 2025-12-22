@@ -87,15 +87,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
-
-            // ... внутри конструктора Game ...
-
-            // --- ФИКС ИКОНКИ: Оборачиваем в try-catch и ищем PNG, если ICO не читается ---
+       
             try
             {
                 // StbImageSharp плохо читает .ico. Лучше использовать .png для iconPath
                 string iconPath = "assets/game_icon.png";
-                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.ico";
+                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.png";
 
                 if (File.Exists(iconPath))
                 {
@@ -935,31 +932,48 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         }
         private void PerformSaveAndExit()
         {
-            if (selectedWorldIndex >= 0 && world != null)
+            if (world != null && !string.IsNullOrEmpty(currentWorldFolder))
             {
+                // --- 1. РЕНДЕР ДЛЯ ИКОНКИ МИРА ---
                 GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
                 shader.Bind();
-                bool u = world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
-                GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), u ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), u ? 0.15f : 0.007f);
 
-                Matrix4 m = Matrix4.Identity;
-                Matrix4 v = camera.GetViewMatrix();
-                Matrix4 p = camera.GetProjectionMatrix();
+                bool underwater = world.IsWater(
+                    camera.position.X,
+                    camera.position.Y + 1.62f,
+                    camera.position.Z
+                );
 
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref m);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref v);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref p);
+                GL.Uniform3(
+                    GL.GetUniformLocation(shader.ID, "fogColor"),
+                    underwater
+                        ? new Vector3(0, 0.1f, 0.4f)
+                        : new Vector3(0.5f, 0.7f, 1f)
+                );
+
+                GL.Uniform1(
+                    GL.GetUniformLocation(shader.ID, "fogDensity"),
+                    underwater ? 0.15f : 0.007f
+                );
+
+                Matrix4 model = Matrix4.Identity;
+                Matrix4 view = camera.GetViewMatrix();
+                Matrix4 projection = camera.GetProjectionMatrix();
+
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
                 world.RenderSolid(shader);
                 world.RenderTransparent(shader);
 
-                SaveManager.CaptureIcon(savedWorlds[selectedWorldIndex].FolderName, Size.X, Size.Y);
+                // --- 2. СОХРАНЯЕМ ИКОНКУ ---
+                SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);
 
+                // --- 3. СОХРАНЯЕМ ИГРОКА ---
                 PlayerData pd = new PlayerData();
                 pd.SetFromGame(camera, inventory);
 
-                // --- ФИКС: Если мертв, берем координаты тела, а не летающей камеры ---
                 if (CurrentState == GameState.Dead)
                 {
                     Vector3 bodyPos = camera.GetPositionForSave(true);
@@ -969,14 +983,24 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
 
                 pd.Health = playerHealth;
-                SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
+                SaveManager.SavePlayer(currentWorldFolder, "Player", pd);
+
+                // --- 4. СОХРАНЯЕМ МИР (ЧАНКИ / БЛОКИ) ---
+                Console.WriteLine($"[GAME] Saving world to: {currentWorldFolder}");
+                world.SaveWorld(currentWorldFolder);
+
+                // --- 5. ОБНОВЛЯЕМ МЕТАДАННЫЕ МИРА ---
+                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed);
             }
+
+            // --- 6. ОЧИСТКА И ВЫХОД ---
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();
         }
 
-        
+
+
 
         private double TimeSinceStart() => GLFW.GetTime();
 

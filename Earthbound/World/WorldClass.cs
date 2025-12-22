@@ -77,30 +77,36 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
+            // Если чанк уже есть в памяти - выходим
             if (Chunks.ContainsKey(coord)) return;
 
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
             Vector2i regionCoord = new Vector2i(rx, rz);
 
+            // 1. Пробуем загрузить регион (это загрузит данные из файла в Chunks)
             if (!loadedRegions.Contains(regionCoord))
             {
                 RegionManager.LoadRegion(worldName, rx, rz, Chunks);
                 loadedRegions.Add(regionCoord);
             }
 
-            bool generated = false;
+            bool justCreated = false;
+
+            // 2. ПРОВЕРЯЕМ СНОВА: Загрузился ли чанк из файла?
             if (!Chunks.ContainsKey(coord))
             {
+                // НЕТ, в файле его не было -> Генерируем с нуля
                 Chunk c = new Chunk(coord);
-                c.GenerateBlocks(this);
+                c.GenerateBlocks(this); // <--- ЭТО ЗАПУСКАЕТСЯ ТОЛЬКО ДЛЯ НОВЫХ ЧАНКОВ
                 Chunks.Add(coord, c);
-                generated = true;
+                justCreated = true;
             }
+            // ИНАЧЕ (если он есть), значит он загрузился из файла.
+            // МЫ НЕ ВЫЗЫВАЕМ GenerateBlocks, чтобы не стереть твои постройки!
 
-            // === ФИКС ВОДЫ: Если чанк только что появился (загрузился или сгенерировался) ===
-            // Мы должны обновить его соседей, чтобы они увидели воду/землю на границе
-            if (generated || Chunks.ContainsKey(coord))
+            // Обновляем соседей (чтобы убрать дыры между чанками)
+            if (justCreated || Chunks.ContainsKey(coord))
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X - 1, coord.Y));

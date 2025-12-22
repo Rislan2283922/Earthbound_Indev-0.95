@@ -10,9 +10,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public byte[] Serialize()
         {
-            // SIZE=16, HEIGHT=128
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
             int i = 0;
+            // Порядок: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -30,6 +30,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
         public void Deserialize(byte[] data)
         {
             int i = 0;
+            // Порядок должен быть ТАКИМ ЖЕ: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)

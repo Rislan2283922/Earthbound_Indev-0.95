@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using OpenTK.Mathematics;
 
 namespace Minecraft_Clone_Tutorial_Series_videoproj.World
@@ -14,30 +13,32 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             string regionPath = Path.Combine("saves", worldFolder, "regions");
             if (!Directory.Exists(regionPath)) Directory.CreateDirectory(regionPath);
 
-            // 1. Группируем чанки по регионам
-            var regionsToSave = new Dictionary<Vector2i, List<Chunk>>();
+            // 1. Группируем чанки по файлам регионов (32x32 чанка)
+            var regionsToUpdate = new Dictionary<Vector2i, List<Chunk>>();
 
             foreach (var chunk in activeChunks.Values)
             {
+                // Если чанк не менялся (IsModified), можно было бы пропускать, но для надежности пишем всё
                 int rx = (int)Math.Floor((double)chunk.Coord.X / 32.0);
                 int rz = (int)Math.Floor((double)chunk.Coord.Y / 32.0);
                 Vector2i rCoord = new Vector2i(rx, rz);
 
-                if (!regionsToSave.ContainsKey(rCoord)) regionsToSave[rCoord] = new List<Chunk>();
-                regionsToSave[rCoord].Add(chunk);
+                if (!regionsToUpdate.ContainsKey(rCoord)) regionsToUpdate[rCoord] = new List<Chunk>();
+                regionsToUpdate[rCoord].Add(chunk);
             }
 
-            // 2. Обрабатываем каждый регион
-            foreach (var kvp in regionsToSave)
+            // 2. Проходим по каждому региону
+            foreach (var kvp in regionsToUpdate)
             {
                 Vector2i rCoord = kvp.Key;
-                List<Chunk> newChunks = kvp.Value;
+                List<Chunk> chunksInMemory = kvp.Value;
                 string filename = Path.Combine(regionPath, $"r.{rCoord.X}.{rCoord.Y}.bin");
 
-                // Словарь всех данных региона: Координата -> Байты
-                Dictionary<Vector2i, byte[]> allRegionData = new Dictionary<Vector2i, byte[]>();
+                // Словарь: Координата -> Байты данных
+                // Сюда мы сложим ВСЕ чанки (и старые с диска, и новые из памяти)
+                Dictionary<Vector2i, byte[]> finalData = new Dictionary<Vector2i, byte[]>();
 
-                // А. СЧИТЫВАЕМ СТАРЫЕ ДАННЫЕ (если файл есть)
+                // А. СЧИТЫВАЕМ СТАРЫЙ ФАЙЛ (чтобы не потерять чанки, которые сейчас не загружены, но были там)
                 if (File.Exists(filename))
                 {
                     try
@@ -52,33 +53,33 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                                 int cz = reader.ReadInt32();
                                 int len = reader.ReadInt32();
                                 byte[] data = reader.ReadBytes(len);
-                                allRegionData[new Vector2i(cx, cz)] = data;
+                                finalData[new Vector2i(cx, cz)] = data;
                             }
                         }
                     }
                     catch (Exception e)
                     {
-                        Console.WriteLine($"[SAVE ERROR] Reading region {filename} failed: {e.Message}");
+                        Console.WriteLine($"[SAVE ERROR] Corrupt region file {filename}: {e.Message}");
                     }
                 }
 
-                // Б. ОБНОВЛЯЕМ ДАННЫМИ ИЗ ПАМЯТИ (Твои изменения)
-                foreach (Chunk c in newChunks)
+                // Б. ОБНОВЛЯЕМ ДАННЫМИ ИЗ ИГРЫ
+                foreach (Chunk c in chunksInMemory)
                 {
-                    // Serialize вернет массив байтов текущего состояния (сломанные блоки и т.д.)
-                    allRegionData[c.Coord] = c.Serialize();
+                    // Serialize превращает блоки в байты. 
+                    // Если ты поставил блок, он в chunkBlocks, и Serialize это вернет.
+                    finalData[c.Coord] = c.Serialize();
                 }
 
-                // В. ЗАПИСЫВАЕМ ВСЕ ОБРАТНО
+                // В. ЗАПИСЫВАЕМ ВСЁ В ФАЙЛ (через временный)
+                string tempFile = filename + ".tmp";
                 try
                 {
-                    // Пишем во временный файл, чтобы не повредить основной при сбое
-                    string tempFile = filename + ".tmp";
                     using (FileStream fs = new FileStream(tempFile, FileMode.Create))
                     using (BinaryWriter writer = new BinaryWriter(fs))
                     {
-                        writer.Write(allRegionData.Count);
-                        foreach (var entry in allRegionData)
+                        writer.Write(finalData.Count);
+                        foreach (var entry in finalData)
                         {
                             writer.Write(entry.Key.X);
                             writer.Write(entry.Key.Y);
@@ -87,13 +88,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
                         }
                     }
 
-                    // Если запись прошла успешно, заменяем старый файл
+                    // Атомарная замена файла
                     if (File.Exists(filename)) File.Delete(filename);
                     File.Move(tempFile, filename);
                 }
                 catch (Exception e)
                 {
-                    Console.WriteLine($"[SAVE ERROR] Writing region {filename} failed: {e.Message}");
+                    Console.WriteLine($"[SAVE ERROR] Failed to write {filename}: {e.Message}");
                 }
             }
         }
@@ -119,6 +120,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
 
                         Vector2i coord = new Vector2i(cx, cz);
 
+                        // Если чанка нет в памяти, создаем и наполняем его
                         if (!loadedChunks.ContainsKey(coord))
                         {
                             Chunk chunk = new Chunk(coord);
@@ -130,7 +132,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
             }
             catch (Exception e)
             {
-                Console.WriteLine($"[LOAD ERROR] Region {rX}.{rZ}: {e.Message}");
+                Console.WriteLine($"[LOAD ERROR] Failed to load region {rX}.{rZ}: {e.Message}");
             }
         }
     }
