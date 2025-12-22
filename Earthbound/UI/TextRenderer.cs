@@ -38,8 +38,12 @@ namespace EarthBound.UI
 
         public void UpdateText(string text)
         {
-            int w = 512; int h = 128;
+            // БЫЛО: int w = 512; int h = 128;
+            // СТАЛО (увеличили ширину в 2 раза):
+            int w = 1024; int h = 128;
+
             bmpW = w; bmpH = h;
+
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))

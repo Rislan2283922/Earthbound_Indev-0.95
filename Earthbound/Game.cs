@@ -807,9 +807,13 @@ namespace EarthBound
 
             // --- RENDER DISTANCE SLIDER LOGIC ---
 
-            // 1. Draw Label
-            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance} Chunks");
-            textRenderer.Render(cx, sliderY - 30, 0.5f, uiRenderer.GetProjection());
+            // 1. Draw Label (Убрали слово Chunks)
+            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance}");
+
+            // Центрируем текст над слайдером
+            // (Сдвигаем X чуть левее, так как текст стал короче, или оставляем cx)
+            textRenderer.Render(cx + 80, sliderY - 30, 0.5f, uiRenderer.GetProjection());
+
 
             // 2. Draw and Interact with Slider
             float sliderW = 400;
@@ -877,10 +881,18 @@ namespace EarthBound
                 };
                 uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
 
-                textRenderer.UpdateText($"{w.Name}\n{w.LastPlayed}");
+                // --- ФИКС ДЛИННОГО ИМЕНИ ---
+                string displayName = w.Name;
+                if (displayName.Length > 25)
+                {
+                    displayName = displayName.Substring(0, 25) + "...";
+                }
+
+                textRenderer.UpdateText($"{displayName}\n{w.LastPlayed}");
                 textRenderer.Render(lx + 90, y + 20, 0.4f, uiRenderer.GetProjection());
 
                 Vector2 m = MouseState.Position;
+
                 if (m.X >= lx && m.X <= lx + lw && m.Y >= y && m.Y <= y + 80 && MouseState.IsButtonPressed(MouseButton.Left))
                 {
                     if (selectedWorldIndex == i && (TimeSinceStart() - lastClickTime) < 0.5f) LoadWorld(i);
