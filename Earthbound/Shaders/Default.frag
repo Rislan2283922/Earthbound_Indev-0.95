@@ -9,39 +9,41 @@ uniform sampler2D texture0;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec4 overlayColor;
-uniform vec3 globalLight;
+uniform vec3 globalLight; 
 
-// --- NEW: Flag that indicates whether we are rendering a crack texture ---
-uniform int isCrack;
+// Flag: 1 = render crack texture, 0 = render normal block
+uniform int isCrack; 
 
-void main()
+void main() 
 {
     vec4 texColor = texture(texture0, texCoord);
     
-    // 1. Discard fragments with very low alpha (transparent pixels)
-    if (texColor.a < 0.1)
-        discard;
+    // Discard fully transparent pixels
+    if(texColor.a < 0.1) discard;
 
-    // 2. SPECIAL LOGIC FOR CRACK TEXTURES
-    if (isCrack == 1)
+    // --- CRACK LOGIC ---
+    if (isCrack == 1) 
     {
-        // In the crack atlas, cracks are dark and the background is light/gray.
-        // If the pixel is brighter than a certain threshold, treat it as background and discard it.
-        // This keeps only dark crack lines.
-        if (texColor.r > 0.5 && texColor.g > 0.5 && texColor.b > 0.5)
-            discard;
+        // Compute pixel brightness.
+        // In Minecraft-style textures, the gray background is usually around 0.5.
+        // Cracks are dark (close to 0.0).
+        
+        // If the average pixel brightness is above 0.35 (gray background or noise),
+        // discard it. Keep only dark crack lines.
+        float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
+        
+        if (brightness > 0.35) discard;
     }
+    // ------------------
 
     vec3 lighting = vertColor * globalLight;
-    
-    // Apply lighting to the texture color
     vec3 tintedColor = texColor.rgb * lighting;
 
-    // Apply overlay color (used for damage flash, effects, etc.)
+    // Apply overlay color (damage / effects)
     tintedColor = mix(tintedColor, overlayColor.rgb, overlayColor.a);
 
     // Fog calculation based on depth
-    float z = gl_FragCoord.z / gl_FragCoord.w;
+    float z = gl_FragCoord.z / gl_FragCoord.w; 
     float fogFactor = exp(-pow(z * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
 

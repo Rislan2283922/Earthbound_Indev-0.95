@@ -316,25 +316,7 @@ namespace EarthBound
                         CurrentState = GameState.Paused;
                         CursorState = CursorState.Normal;
                     }
-                    // --- DEBUG ВРЕМЕНИ ---
-                    // Удерживай стрелку ВПРАВО, чтобы ускорить время в 100 раз
-                    if (KeyboardState.IsKeyDown(Keys.Right))
-                    {
-                        worldTime.Update((float)args.Time * 100.0f);
-                    }
-
-                    // Нажми N, чтобы сразу включить НОЧЬ
-                    if (KeyboardState.IsKeyPressed(Keys.N))
-                    {
-                        worldTime.SetTime(900.0f); // 900 сек = глухая ночь
-                    }
-
-                    // Нажми M, чтобы включить ДЕНЬ
-                    if (KeyboardState.IsKeyPressed(Keys.M))
-                    {
-                        worldTime.SetTime(300.0f); // 300 сек = утро/день
-                    }
-                    // ---------------------
+                    
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
 
                     if (MouseState.IsButtonDown(MouseButton.Left))
@@ -1110,11 +1092,14 @@ namespace EarthBound
         {
             List<Vector2> uvs = TextureData.GetUVs(stage, 15);
 
-            // Размер чуть больше 0.5, чтобы не мерцало (Z-fighting), 
-            // но не слишком много, чтобы не казалось, что куб висит в воздухе.
-            // 0.501f достаточно.
-            float size = 0.502f;
-            float x = pos.X + 0.5f, y = pos.Y + 0.5f, z = pos.Z + 0.5f;
+            // Размер чуть больше 0.5, чтобы оверлей был СНАРУЖИ блока
+            float size = 0.503f;
+
+            // ИСПРАВЛЕНИЕ: Убрали "+ 0.5f". 
+            // Твои блоки имеют центр в координате (X, Y, Z), а не (X+0.5, ...).
+            float x = pos.X;
+            float y = pos.Y;
+            float z = pos.Z;
 
             List<Vector3> verts = new List<Vector3>() {
                 new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size), new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
@@ -1128,7 +1113,6 @@ namespace EarthBound
             List<Vector2> allUVs = new List<Vector2>();
             for (int i = 0; i < 6; i++) allUVs.AddRange(uvs);
 
-            // Белый цвет, чтобы трещины были видны
             List<Vector3> colors = new List<Vector3>();
             for (int i = 0; i < verts.Count; i++) colors.Add(Vector3.One);
 
@@ -1143,17 +1127,15 @@ namespace EarthBound
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
-            // --- ВАЖНО: ВКЛЮЧАЕМ РЕЖИМ ТРЕЩИН ---
+            // Включаем удаление серого фона
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 1);
-            // ------------------------------------
 
             crackIBO.Bind();
             GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
             crackVAO.Unbind();
 
-            // --- ВАЖНО: ВЫКЛЮЧАЕМ РЕЖИМ ТРЕЩИН ---
+            // Выключаем
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
-            // ------------------------------------
         }
     }
 }
