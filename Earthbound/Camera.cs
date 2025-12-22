@@ -20,6 +20,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private const float MAX_SPEED_SPRINT = 7.5f;
         private const float JUMP_FORCE = 9.0f;
         private const float GRAVITY = 28.0f;
+        private float safetyTimer = 0.0f; // Таймер безопасности
 
         // -- CAMERA FEEL --
         private const float MOUSE_SENSITIVITY = 0.12f;
@@ -75,7 +76,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             airPeakY = position.Y;
             velocity = Vector3.Zero;
             PendingDamage = 0;
-            wasGrounded = true; // Считаем, что мы на земле, чтобы не считать урон
+            wasGrounded = true;
+            safetyTimer = 1.0f; // <-- Даем 1 секунду неуязвимости к гравитации
         }
 
         // Если мы мертвы, камера летает где попало. 
@@ -270,20 +272,30 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 velocity.Z = horizontalVel.Y;
             }
 
-            if (inWater)
+            if (safetyTimer > 0)
             {
-                velocity.Y -= GRAVITY * 0.2f * dt;
-                if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f;
-                velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
+                safetyTimer -= dt;
+                velocity.Y = 0; // Держим игрока в воздухе
             }
             else
             {
-                velocity.Y -= GRAVITY * dt;
-                if (onGround && input.IsKeyDown(Keys.Space))
+                // Стандартная логика гравитации
+                if (inWater)
                 {
-                    velocity.Y = JUMP_FORCE;
+                    velocity.Y -= GRAVITY * 0.2f * dt;
+                    if (input.IsKeyDown(Keys.Space)) velocity.Y += ACCELERATION * dt * 0.5f;
+                    velocity.Y = Math.Clamp(velocity.Y, -4f, 4f);
+                }
+                else
+                {
+                    velocity.Y -= GRAVITY * dt;
+                    if (onGround && input.IsKeyDown(Keys.Space))
+                    {
+                        velocity.Y = JUMP_FORCE;
+                    }
                 }
             }
+
 
             // Collisions
             position.X += velocity.X * dt;

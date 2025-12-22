@@ -113,6 +113,26 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
         }
 
+        protected override void OnFocusedChanged(FocusedChangedEventArgs e)
+        {
+            base.OnFocusedChanged(e);
+            // Если потеряли фокус и мы в игре - ставим паузу
+            if (!e.IsFocused && CurrentState == GameState.Playing)
+            {
+                CurrentState = GameState.Paused;
+                CursorState = CursorState.Normal;
+            }
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            // Если мы в игре, меню или паузе - пытаемся сохраниться
+            if (world != null && (CurrentState == GameState.Playing || CurrentState == GameState.Paused || CurrentState == GameState.Dead))
+            {
+                PerformSaveAndExit();
+            }
+            base.OnClosing(e);
+        }
 
         protected override void OnLoad()
         {
@@ -956,11 +976,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             savedWorlds = SaveManager.GetWorlds();
         }
 
-        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
-        {
-            base.OnClosing(e);
-            if (CurrentState == GameState.Playing || CurrentState == GameState.Paused) PerformSaveAndExit();
-        }
+        
 
         private double TimeSinceStart() => GLFW.GetTime();
 

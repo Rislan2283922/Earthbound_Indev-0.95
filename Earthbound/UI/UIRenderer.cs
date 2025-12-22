@@ -363,7 +363,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
 
                 float slotStep = 20 * scale;
-                float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
+                float selX = hbX + (selectedSlot * slotStep) - (1 * scale); 
                 DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)

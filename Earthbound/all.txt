@@ -34,23 +34,31 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         public Vector3 smoothRotation;
         public Vector3 velocity;
 
-        // Добавили публичное свойство для вектора взгляда
         public Vector3 Front { get; private set; }
 
         // -- COLLISION --
-        // ИСПРАВЛЕНИЕ 1: Уменьшили ширину с 0.8 до 0.6 (стандарт Minecraft)
-        // Это решит проблему, когда ты упираешься в воздух или камера входит в блоки
         private const float PLAYER_WIDTH = 0.6f;
         private const float PLAYER_HEIGHT = 1.8f;
         private const float EYE_LEVEL = 1.62f;
 
         private float currentFov = 75.0f;
         private float bobTimer = 0.0f;
-        // Сохраняем текущее смещение от качания, чтобы использовать в Raycast
         private float currentBobOffset = 0.0f;
 
         private bool firstMove = true;
         private Vector2 lastPos;
+
+        // --- DAMAGE & FALLING ---
+        public float DamageFlash = 0.0f; // 0 to 1 (Red overlay alpha)
+        public float DamageTilt = 0.0f;  // Angle in degrees
+
+        private bool wasGrounded = false;
+        private float airPeakY = 0.0f;
+        public int PendingDamage = 0; // Read by Game.cs
+
+        // --- DEATH CAM ---
+        private float deathTimer = 0.0f;
+        private Vector3 deathCenter = Vector3.Zero;
 
         public Camera(float width, float height, Vector3 position)
         {
@@ -59,16 +67,40 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             this.position = position;
             this.rawRotation = new Vector3(0, -90, 0);
             this.smoothRotation = rawRotation;
-            UpdateVectors(); // Инициализируем вектор Front
+            this.airPeakY = position.Y;
+            UpdateVectors();
+        }
+        // Вызывать сразу после телепортации или загрузки!
+        public void ResetFallState()
+        {
+            airPeakY = position.Y;
+            velocity = Vector3.Zero;
+            PendingDamage = 0;
+            wasGrounded = true; // Считаем, что мы на земле, чтобы не считать урон
         }
 
+        // Если мы мертвы, камера летает где попало. 
+        // Сохранять эту позицию нельзя, иначе при загрузке мы будем в небе.
+        // Возвращаем позицию тела (центра смерти).
+        public Vector3 GetPositionForSave(bool isDead)
+        {
+            return isDead ? deathCenter : position;
+        }
+
+        // Чтобы при загрузке мертвого сохранения камера сразу начинала крутиться
+        public void SetDeathState(Vector3 bodyPos)
+        {
+            deathCenter = bodyPos;
+            deathTimer = 0.0f;
+            // Ставим камеру чуть выше, чтобы сразу начать облет
+            position = bodyPos + new Vector3(0, 5, 0);
+        }
         public void UpdateSize(float width, float height)
         {
             SCREENWIDTH = width;
             SCREENHEIGHT = height;
         }
 
-        // Метод для получения точной позиции глаз (для Raycast)
         public Vector3 GetEyePosition()
         {
             return position + new Vector3(0, EYE_LEVEL + currentBobOffset, 0);
@@ -88,29 +120,85 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
         public Matrix4 GetViewMatrix()
         {
-            // Обновляем векторы перед созданием матрицы
             UpdateVectors();
 
-            // Рассчитываем качание камеры
             currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
             if (velocity.Length < 0.5f) currentBobOffset = 0;
 
             Vector3 eyePos = GetEyePosition();
 
-            return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY);
+            // Apply Damage Tilt (Rotate Z)
+            Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt));
+
+            return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY) * tiltMat;
         }
 
         public Matrix4 GetProjectionMatrix()
         {
-            // ИСПРАВЛЕНИЕ 2: Увеличили ближнюю плоскость с 0.05f до 0.1f
-            // Это помогает уменьшить эффект X-Ray при втыкании в стену
             return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
         }
 
-        internal void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world)
+        public void TriggerDamageEffect()
+        {
+            DamageFlash = 0.8f; // Bright red flash
+            DamageTilt = 10.0f; // Tilt left
+        }
+
+        public void Reset()
+        {
+            velocity = Vector3.Zero;
+            DamageFlash = 0;
+            DamageTilt = 0;
+            PendingDamage = 0;
+            airPeakY = position.Y;
+            smoothRotation = rawRotation;
+            deathTimer = 0;
+        }
+
+        internal void Update(KeyboardState input, MouseState mouse, FrameEventArgs e, WorldClass world, bool isDead)
         {
             float dt = (float)e.Time;
             if (dt > 0.1f) dt = 0.1f;
+
+            // --- DAMAGE EFFECTS DECAY ---
+            if (DamageFlash > 0)
+            {
+                DamageFlash -= dt * 2.0f; // Fade out red
+                if (DamageFlash < 0) DamageFlash = 0;
+            }
+
+            if (MathF.Abs(DamageTilt) > 0.1f)
+            {
+                // Smoothly return tilt to 0
+                DamageTilt = MathHelper.Lerp(DamageTilt, 0, dt * 5.0f);
+            }
+
+            // --- DEATH CAMERA LOGIC ---
+            if (isDead)
+            {
+                if (deathTimer == 0) deathCenter = position; // Capture death spot
+                deathTimer += dt;
+
+                // Spiral up and around
+                float radius = 5.0f;
+                float speed = 0.5f;
+                float height = Math.Min(deathTimer * 2.0f, 10.0f);
+
+                position.X = deathCenter.X + MathF.Cos(deathTimer * speed) * radius;
+                position.Z = deathCenter.Z + MathF.Sin(deathTimer * speed) * radius;
+                position.Y = deathCenter.Y + height;
+
+                // Look at death body (center)
+                Vector3 direction = (deathCenter - position).Normalized();
+                rawRotation.Y = MathHelper.RadiansToDegrees(MathF.Atan2(direction.Z, direction.X));
+                rawRotation.X = MathHelper.RadiansToDegrees(MathF.Asin(direction.Y));
+
+                smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * 5.0f);
+                return; // Stop processing movement
+            }
+
+
+            // --- NORMAL MOVEMENT ---
 
             if (firstMove) { lastPos = new Vector2(mouse.X, mouse.Y); firstMove = false; }
             float deltaX = mouse.X - lastPos.X;
@@ -126,6 +214,35 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             bool isSprinting = input.IsKeyDown(Keys.LeftAlt);
             bool inWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
             bool onGround = IsGrounded(world);
+
+            // --- FALL DAMAGE LOGIC ---
+            if (!onGround && !inWater)
+            {
+                // In air: track highest point
+                if (position.Y > airPeakY) airPeakY = position.Y;
+            }
+
+            if (onGround && !wasGrounded && !inWater)
+            {
+                // Just landed
+                float fallDistance = airPeakY - position.Y;
+                if (fallDistance > 4.0f)
+                {
+                    // Damage calculation: 1 dmg per block after 3 blocks? 
+                    // Let's do: (Distance - 3)
+                    int dmg = (int)(fallDistance - 3.0f);
+                    if (dmg > 0) PendingDamage += dmg;
+                }
+                airPeakY = position.Y;
+            }
+            else if (onGround || inWater)
+            {
+                // Reset peak if on ground/water to prevent accumulation
+                airPeakY = position.Y;
+            }
+
+            wasGrounded = onGround;
+            // -------------------------
 
             float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
             Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
@@ -169,15 +286,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 }
             }
 
-            // Коллизия X
+            // Collisions
             position.X += velocity.X * dt;
             if (CheckCollision(position, world)) position.X -= velocity.X * dt;
 
-            // Коллизия Z
             position.Z += velocity.Z * dt;
             if (CheckCollision(position, world)) position.Z -= velocity.Z * dt;
 
-            // Коллизия Y
             position.Y += velocity.Y * dt;
             if (CheckCollision(position, world))
             {
@@ -201,7 +316,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         private bool IsGrounded(WorldClass world)
         {
             if (world == null) return false;
-            // Проверяем чуть ниже ног
             return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
         }
 
@@ -209,19 +323,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         {
             if (world == null) return false;
 
-            // Радиус игрока (половина ширины)
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
-            // Проверяем углы bounding box'а игрока
-            // Floor важен, чтобы корректно работать с отрицательными координатами
             int minX = (int)MathF.Floor(pos.X - r);
             int maxX = (int)MathF.Floor(pos.X + r);
             int minZ = (int)MathF.Floor(pos.Z - r);
             int maxZ = (int)MathF.Floor(pos.Z + r);
 
             int minY = (int)MathF.Floor(pos.Y);
-            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f); // Чуть меньше высоты, чтобы головой не цеплять верхний блок при прыжке
+            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f);
 
             for (int x = minX; x <= maxX; x++)
             {
@@ -298,7 +409,8 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         Loading,
         Playing,
         Paused,
-        InventoryOpen
+        InventoryOpen,
+        Dead
     }
 
     internal class Game : GameWindow
@@ -338,7 +450,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
         float handSwing = 0.0f;
-
+        float playerHealth = 20.0f;
         // --- ДЛЯ ТРЕЩИН ---
         VAO crackVAO;
         VBO crackVBO, crackUV;
@@ -362,10 +474,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
 
-            string iconPath = "assets/game_icon.ico";
-            if (File.Exists(iconPath))
+            // ... внутри конструктора Game ...
+
+            // --- ФИКС ИКОНКИ: Оборачиваем в try-catch и ищем PNG, если ICO не читается ---
+            try
             {
-                try
+                // StbImageSharp плохо читает .ico. Лучше использовать .png для iconPath
+                string iconPath = "assets/game_icon.png";
+                if (!File.Exists(iconPath)) iconPath = "assets/game_icon.ico";
+
+                if (File.Exists(iconPath))
                 {
                     using (var stream = File.OpenRead(iconPath))
                     {
@@ -373,12 +491,14 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         Icon = new WindowIcon(new OpenTK.Windowing.Common.Input.Image(image.Width, image.Height, image.Data));
                     }
                 }
-                catch (Exception e)
-                {
-                    Console.WriteLine($"Icon error: {e.Message}");
-                }
+            }
+            catch
+            {
+                // Игнорируем ошибку иконки, чтобы не спамило в консоль
+                Console.WriteLine("[Warning] Could not load window icon (format not supported by StbImage?).");
             }
         }
+
 
         protected override void OnLoad()
         {
@@ -451,7 +571,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 if (handSwing < 0) handSwing = 0;
             }
 
-            // Обработка перетаскивания предметов
+            // Inventory logic
             if (CurrentState == GameState.InventoryOpen)
             {
                 HandleInventoryInput();
@@ -466,13 +586,29 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 case GameState.Playing:
                     if (IsFocused && CursorState == CursorState.Grabbed)
                     {
-                        camera.Update(KeyboardState, MouseState, args, world);
+                        // Check Fall Damage from Camera
+                        if (camera.PendingDamage > 0)
+                        {
+                            playerHealth -= camera.PendingDamage;
+                            camera.PendingDamage = 0;
+                            camera.TriggerDamageEffect(); // Red flash & Tilt
+
+                            if (playerHealth <= 0)
+                            {
+                                playerHealth = 0;
+                                CurrentState = GameState.Dead;
+                                CursorState = CursorState.Normal;
+                            }
+                        }
+
+                        // Pass 'false' for isDead
+                        camera.Update(KeyboardState, MouseState, args, world, false);
                         world.UpdateChunksAroundPlayer(camera.position, 8);
                     }
 
                     world.UpdateEntities(dt, camera.position, inventory);
 
-                    // Скролл хотбара
+                    // --- Scroll, Inputs, Breaking/Placing Logic (Same as before) ---
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
                     if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
@@ -480,7 +616,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                     for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
 
-                    // Выкинуть предмет (G)
                     if (KeyboardState.IsKeyPressed(Keys.G))
                     {
                         ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -503,14 +638,11 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         CursorState = CursorState.Normal;
                     }
 
-                    // --- ФИКС КАМЕРЫ: Используем GetEyePosition и Front ---
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
 
-                    // Ломание (ЛКМ)
                     if (MouseState.IsButtonDown(MouseButton.Left))
                     {
                         if (handSwing == 0) handSwing = 1.0f;
-
                         if (hit.Hit)
                         {
                             if (!isBreaking || breakingTarget != hit.BlockPos)
@@ -519,12 +651,9 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                                 breakingTarget = hit.BlockPos;
                                 breakingTimer = 0;
                             }
-
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
-
                             breakingTimer += dt;
-
                             if (breakingTimer >= hardness)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
@@ -533,23 +662,13 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                                 breakingTimer = 0;
                             }
                         }
-                        else
-                        {
-                            isBreaking = false;
-                            breakingTimer = 0;
-                        }
+                        else { isBreaking = false; breakingTimer = 0; }
                     }
-                    else
-                    {
-                        isBreaking = false;
-                        breakingTimer = 0;
-                    }
+                    else { isBreaking = false; breakingTimer = 0; }
 
-                    // Установка (ПКМ)
                     if (MouseState.IsButtonPressed(MouseButton.Right))
                     {
                         if (handSwing == 0) handSwing = 1.0f;
-
                         if (hit.Hit)
                         {
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -557,8 +676,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                             {
                                 Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                 Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-
-                                // Уменьшил дистанцию проверки коллизии, чтобы не ставить блок в себя
                                 if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
@@ -569,16 +686,19 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                     }
                     break;
 
+                case GameState.Dead:
+                    // Camera updates in Dead mode (Orbiting)
+                    camera.Update(KeyboardState, MouseState, args, world, true);
+                    break;
+
                 case GameState.InventoryOpen:
                     if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
                     {
-                        // Если предмет "в руке" (перетаскивается), возвращаем его в инвентарь
                         if (inventory.DragStack != null)
                         {
                             inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
                             inventory.DragStack = null;
                         }
-
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
                     }
@@ -683,25 +803,36 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 if (loadedData != null && loadedData.Y > -50)
                 {
                     loadedData.ApplyToGame(camera, inventory);
+                    playerHealth = loadedData.Health;
+
+                    // --- ФИКС: Сбрасываем физику падения, чтобы не умереть при входе ---
+                    camera.ResetFallState();
+
+                    // --- ФИКС: Если загрузились мертвыми ---
+                    if (playerHealth <= 0)
+                    {
+                        playerHealth = 0;
+                        // Говорим камере, где кружиться (вокруг загруженной позиции)
+                        camera.SetDeathState(camera.position);
+                        CurrentState = GameState.Dead;
+                        CursorState = CursorState.Normal;
+                        return; // Прерываем загрузку игры, идем в экран смерти
+                    }
                 }
                 else
                 {
+                    // Логика поиска спавна для нового игрока
                     int sX = 0;
                     int sZ = 0;
-                    // Ищем землю сверху вниз
                     for (int y = 120; y > 0; y--)
                     {
                         BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
-
-                        // Если нашли твердый блок (не воздух, не воду, не листву и не бревно)
-                        // Спавнимся только на земле/камне/песке
                         if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                         {
-                            // Проверяем, что над головой чисто
                             BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
                             BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
 
-                            if (up1 != BlockType.LOG && up2 != BlockType.LOG) // Чтобы головой в дерево не попасть
+                            if (up1 != BlockType.LOG && up2 != BlockType.LOG)
                             {
                                 camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
                                 break;
@@ -709,10 +840,16 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                         }
                     }
 
+                    // --- ФИКС: Сбрасываем физику для нового игрока ---
+                    camera.ResetFallState();
+                    playerHealth = 20.0f;
+
                     PlayerData newData = new PlayerData();
                     newData.SetFromGame(camera, inventory);
+                    newData.Health = playerHealth;
                     SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
                 }
+
 
                 world.BuildAllMeshes();
                 isGameLoaded = true;
@@ -750,8 +887,10 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
                 case GameState.Playing:
                 case GameState.InventoryOpen:
                 case GameState.Paused:
+                case GameState.Dead: // <--- ADDED
                     RenderGame();
                     if (CurrentState == GameState.Paused) RenderPauseMenu();
+                    if (CurrentState == GameState.Dead) RenderDeathScreen(); // <--- ADDED
                     break;
             }
 
@@ -770,7 +909,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             shader.Bind();
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), isUnderwater ? new Vector3(0, 0.1f, 0.4f) : new Vector3(0.5f, 0.7f, 1f));
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));    
 
             Matrix4 model = Matrix4.Identity;
             Matrix4 view = camera.GetViewMatrix();
@@ -831,11 +970,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
 
             uiRenderer.Prepare();
-            if (CurrentState == GameState.Playing) uiRenderer.RenderCrosshair(Size.X, Size.Y);
+            if (CurrentState == GameState.Playing)
+            {
+                uiRenderer.RenderCrosshair(Size.X, Size.Y);
+                // --- DRAW HP HEARTS ---
+                uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
+            }
 
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
 
-            // Если тащим предмет, рисуем его поверх всего под курсором
             if (CurrentState == GameState.InventoryOpen && inventory.DragStack != null)
             {
                 uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer);
@@ -1108,7 +1251,54 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
             }
             if (DrawButton("Quit", (Size.X - 300) / 2, 370, 300, 50)) PerformSaveAndExit();
         }
+        private void RenderDeathScreen()
+        {
+            uiRenderer.Prepare();
+            // Фон
+            uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0.5f, 0, 0), 0.6f);
 
+            // Текст "YOU DIED"
+            // Смещаем сильнее влево. (Size.X / 2) - 220
+            textRenderer.UpdateText("YOU DIED");
+            textRenderer.Render((Size.X / 2) - 220, Size.Y / 3, 2.0f, uiRenderer.GetProjection());
+
+            float btnW = 300;
+            float btnX = (Size.X - btnW) / 2;
+            float btnStart = Size.Y / 2;
+
+            if (DrawButton("Respawn", btnX, btnStart, btnW, 50))
+            {
+                RespawnPlayer();
+            }
+            if (DrawButton("Back to Menu", btnX, btnStart + 70, btnW, 50))
+            {
+                PerformSaveAndExit();
+            }
+        }
+
+        private void RespawnPlayer()
+        {
+            // Reset logic
+            playerHealth = 20.0f;
+
+            // Find world spawn (same logic as Loading)
+            int sX = 0; int sZ = 0;
+            for (int y = 120; y > 0; y--)
+            {
+                BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
+                if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
+                {
+                    camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
+                    break;
+                }
+            }
+
+            camera.Reset();
+
+            camera.ResetFallState();
+            CurrentState = GameState.Playing;
+            CursorState = CursorState.Grabbed;
+        }
         private void PerformSaveAndExit()
         {
             if (selectedWorldIndex >= 0 && world != null)
@@ -1134,9 +1324,18 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj
 
                 PlayerData pd = new PlayerData();
                 pd.SetFromGame(camera, inventory);
+
+                // --- ФИКС: Если мертв, берем координаты тела, а не летающей камеры ---
+                if (CurrentState == GameState.Dead)
+                {
+                    Vector3 bodyPos = camera.GetPositionForSave(true);
+                    pd.X = bodyPos.X;
+                    pd.Y = bodyPos.Y;
+                    pd.Z = bodyPos.Z;
+                }
+
+                pd.Health = playerHealth;
                 SaveManager.SavePlayer(savedWorlds[selectedWorldIndex].FolderName, "Player", pd);
-                world.SaveWorld(savedWorlds[selectedWorldIndex].FolderName);
-                SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed);
             }
             world = null;
             CurrentState = GameState.MainMenu;
@@ -1212,40 +1411,48 @@ Program.cs
 }
 
 assets\game_icon.ico
-            ,     PNG
+            ,     PNG
 
-   
-IHDR         \rf  IDATx)vdG'ƹaz
+   
+IHDR         \rf   IDATx)vdG'ƹaz
 
 
 
-0*\n*Yՙ2_f嘾/Be         = O_lrQk~*P
--dпG`An6/IpH_x4Z;A _<D-TەH k\eu
- *2@PBSm>U( hLT: 4 ~KV_6
- S t3 ) nku+voT
- ?wa@ 
-`!>D0ġ?d=P 8o.) hLKp: 10ȱ[aPB86_1 4 pǺmOÀ.@@c
- ce 6Xm)ޒU留@PnjBV%4UQ.{x:@ew'
- la6ޮ@"YBe,tD=[?;H*-m<|ϡ@3@k e2zoº*wnnn>m1(4@t׸	1
-R{~2+ี֡?E2u 2Yc-R=)k`.ÿ/)I*e
+0*\n*Yՙ2_f嘾/Be         = O_lrQk~*P
+-dпG`
+An6/IpH_x4Z;A
+ _<D-TەH k\eu
+ *2@PBSm>U( hLT: 4 ~KV_6
+ S t3 ) nku+voT
+ ?wa@ 
+`!>D0ġ?d=P 8o.) hLKp: 10ȱ[aPB86_1 4 pǺmOÀ.@@c
+ ce 6Xm)ޒU留@PnjBV%4UQ.{x:@ew'
+ la6ޮ@"YBe,tD=[?;H*-m<|ϡ@3@k e2zo
+º*wnnn>m1(4@t׸	1
+
+R{~2+ี֡?E2u 2Yc-R=)k
+`.ÿ/)I*e
 `"%Ze{	T
-V t-y
- n%mQل*9|*5w%Z%^Z#+ 쯁$5p{lK$@3`B	D(rFv@Q,o?1(y 
-8OK j$!Hq+ ҈2WJP-Kq* ҉瓀Hg^ %tQƱ o k) Jٺ*~aہ_S Q=I@hL@c
- S И 4 1 ) hL@c
- S И 4 1 ) hL@c~$X1w[ٟ_V"@"?=)P9(A1Ģ &5ޚRG-x&
-a1_O! 6 ׵_p9pū|
+V t-y
+ n%mQل*9|*5w%Z%^Z#+
+ 쯁$5p{lK$@3`B	D(rFv@Q,o?1(y 
+8OK j$!Hq+ ҈2WJP-Kq* ҉瓀Hg^ %tQƱ o k) Jٺ*~aہ_S Q=I@hL@c
+ S И 4 1 ) hL@c
+ S И 4 1 ) hL@c~$X1w[ٟ_V"@"?=)P9(A1Ģ &5ޚRG-x&
+a1_O! 6 ׵_p9pū|
 `ϫ`tK|7!ٿiw88x
 ɾ8 }x
-<b(aʾ+ ߺ o>O:yyyhY ]7u<- xҮ :<v>Z@<I ) hMtzq.M ) hL@c
- S И]K ^S X2IX^zG etkyN\,eټyh[ w9.e,AW]0bX7tqP	!/78$5,^	 pxr8+x
-!HgPq	:B`>?E0_n@lGbna|Y݀Ek@!p¿_g[!^Ѭ|Sֆ-;xKbƭ.۳]Q#?i@NcQ 9>c)	Y 4 &qs('a0Y}) hL:H@mQ)@<3P ИX}~(2S AUKT 1X[<*R eOW D@c
- liv ,D=\! )޲Q@Rm<F$%tQz
- S ;}g(`V??P0
+<b(aʾ+ ߺ o>O:yyyhY ]7u<-
+ xҮ :<v>Z@<I ) hMtzq.M ) hL@c
+ S И]K ^S X2IX^zG etkyN\,eټyh[ w9.e,AW]0bX7tqP	!/78$5,^	 pxr8+x
+!HgPq	:B`>?E0_n@lGbna|Y݀Ek@!p¿_g[!^Ѭ|Sֆ-;xKbƭ.۳]Q#?i@NcQ 9>c)	Y 4 &qs('a0Y}) hL:H@mQ)@<3P ИX}~(2S AU
+KT 1X[<*R eOW D@c
+ liv ,D=\! )޲Q@Rm<F$%tQz
+ S ;}g(`V??P0
 
- S u(bע 
-*_@Q׾5)®ZKwix6 )ν)&ֆY{P jC@c
-cۿ{!~@S/.=) ng                                    ;Vք    IENDB`
+ S u(bע 
+*_@Q׾5)®ZKwix6 )ν)&ֆY{P jC@c
+cۿ{!~@S/.=) ng                                    ;Vք    IENDB`
 
 Graphics\IBO.cs
 ﻿using System;
@@ -1765,6 +1972,12 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
         public Texture TexPanelBig;
         public Texture TexAtlas;
+        public Texture TexSlot;
+
+        // --- HP TEXTURES ---
+        public Texture TexHeartFull;
+        public Texture TexHeartHalf;
+        public Texture TexHeartEmpty;
 
         private int whiteTextureID;
 
@@ -1779,10 +1992,15 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             TexCrosshair = new Texture("UI/HUD/crosshair.png");
 
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
-            TexInventoryGrid = new Texture("UI/HUD/inventory/inventory_grid_8x6.png");
+            TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
             TexAtlas = new Texture("atlas.png");
+
+            // Load Hearts
+            TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
+            TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
+            TexHeartEmpty = new Texture("UI/HUD/hp/heart_empty.png");
 
             whiteTextureID = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
@@ -1894,8 +2112,49 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
         }
 
-        // === 3D ИКОНКА БЛОКА ===
-        // === 3D ИКОНКА БЛОКА (ИСПРАВЛЕННАЯ) ===
+        // --- RENDER HEARTS (UPDATED) ---
+        public void RenderHearts(float currentHP, float maxHP, float screenW, float screenH)
+        {
+            float scale = 3.0f;
+            float heartSize = 9 * scale;
+            float padding = 2 * scale;
+
+            // Размеры хотбара (182 пикселя * скейл)
+            float hotbarWidth = 182 * scale;
+
+            // Начало хотбара по X (он центрирован)
+            float hotbarStartX = (screenW - hotbarWidth) / 2.0f;
+
+            float hbH = 22 * scale;
+            float hbY = screenH - hbH - 50;
+
+            // Рисуем сердечки НАД хотбаром
+            float heartsY = hbY - heartSize - (5 * scale);
+
+            // Теперь startX равен началу хотбара (слева)
+            float startX = hotbarStartX;
+
+            for (int i = 0; i < 10; i++)
+            {
+                // i=0 (0-2 hp), i=1 (2-4 hp)...
+                float hpThreshold = (i * 2) + 1;
+
+                Texture texToDraw = TexHeartEmpty;
+
+                if (currentHP >= hpThreshold + 1)
+                {
+                    texToDraw = TexHeartFull;
+                }
+                else if (currentHP >= hpThreshold)
+                {
+                    texToDraw = TexHeartHalf;
+                }
+
+                RenderQuad(startX + (i * (heartSize + padding)), heartsY, heartSize, heartSize, texToDraw, Vector3.One, 1.0f, new Vector2(1, 1));
+            }
+        }
+
+        // === 3D ИКОНКА БЛОКА (ВЫСОТА ИСПРАВЛЕНА) ===
         public void RenderIcon3D(float x, float y, float size, BlockType type)
         {
             Prepare();
@@ -1915,59 +2174,41 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                 topUV = uvs[Faces.TOP];
             }
 
-            // Центр иконки
+            // Центр иконки по X
             float cx = x + size / 2.0f;
-            // Чуть опускаем центр, чтобы иконка была ровно в слоте
-            float cy = y + size / 2.0f + (size * 0.1f);
 
+            // ФИКС ВЫСОТЫ:
+            // Было y + size/2. Делаем y + size * 0.35f. 
+            // Чем меньше множитель, тем выше будет блок.
+            float cy = y + (size * 0.35f);
 
-            // Размеры для изометрии
-            // w = ширина половинки, h = высота "ромба" сверху
-            float w = size * 0.43f; // ~cos(30) * 0.5
-            float h = size * 0.22f; // ~sin(30) * 0.5
-            float drop = size * 0.45f; // Высота боковых граней
+            // Размеры
+            float w = size * 0.43f;
+            float h = size * 0.22f;
+            float drop = size * 0.45f;
 
-            // Сдвинем чуть вниз, чтобы влезло
-            cy += h * 0.5f;
-
-            // 1. ВЕРХНЯЯ ГРАНЬ (Top)
+            // 1. ВЕРХНЯЯ ГРАНЬ
             Vector3 topTint = tint;
             if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
 
-            // Вершины ромба: Top, Right, Bot, Left (относительно центра cx, cy)
-            // Top: (cx, cy - h)
-            // Right: (cx + w, cy)
-            // Bot: (cx, cy + h)
-            // Left: (cx - w, cy)
-
             float[] topVerts = {
-                cx - w, cy,      topUV[0].X, topUV[0].Y, // Left
-                cx,     cy + h,  topUV[1].X, topUV[1].Y, // Bot
-                cx + w, cy,      topUV[2].X, topUV[2].Y, // Right
-                cx,     cy - h,  topUV[3].X, topUV[3].Y  // Top
+                cx - w, cy,      topUV[0].X, topUV[0].Y,
+                cx,     cy + h,  topUV[1].X, topUV[1].Y,
+                cx + w, cy,      topUV[2].X, topUV[2].Y,
+                cx,     cy - h,  topUV[3].X, topUV[3].Y
             };
             RenderQuadCustomVerts(topVerts, TexAtlas, topTint, 1.0f);
 
-            // 2. ПРАВАЯ ГРАНЬ (Right Face) - Темнее
-            // TopLeft: (cx, cy + h) - это Bot верхней грани
-            // TopRight: (cx + w, cy) - это Right верхней грани
-            // BotRight: (cx + w, cy + drop)
-            // BotLeft: (cx, cy + h + drop)
-
+            // 2. ПРАВАЯ ГРАНЬ
             float[] rightVerts = {
-                cx,      cy + h + drop, sideUV[0].X, sideUV[0].Y, // BotLeft
-                cx + w,  cy + drop,     sideUV[1].X, sideUV[1].Y, // BotRight
-                cx + w,  cy,            sideUV[2].X, sideUV[2].Y, // TopRight
-                cx,      cy + h,        sideUV[3].X, sideUV[3].Y  // TopLeft
+                cx,      cy + h + drop, sideUV[0].X, sideUV[0].Y,
+                cx + w,  cy + drop,     sideUV[1].X, sideUV[1].Y,
+                cx + w,  cy,            sideUV[2].X, sideUV[2].Y,
+                cx,      cy + h,        sideUV[3].X, sideUV[3].Y
             };
             RenderQuadCustomVerts(rightVerts, TexAtlas, tint * 0.5f, 1.0f);
 
-            // 3. ЛЕВАЯ ГРАНЬ (Left Face) - Средняя
-            // TopLeft: (cx - w, cy)
-            // TopRight: (cx, cy + h)
-            // BotRight: (cx, cy + h + drop)
-            // BotLeft: (cx - w, cy + drop)
-
+            // 3. ЛЕВАЯ ГРАНЬ
             float[] leftVerts = {
                 cx - w,  cy + drop,     sideUV[0].X, sideUV[0].Y,
                 cx,      cy + h + drop, sideUV[1].X, sideUV[1].Y,
@@ -1977,107 +2218,89 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             RenderQuadCustomVerts(leftVerts, TexAtlas, tint * 0.75f, 1.0f);
         }
 
-        // Рисует боковую грань (параллелограмм)
-        private void DrawQuadSide(float cx, float cy, float dx, float dy, float sx, float sy, List<Vector2> uv, Vector3 color)
-        {
-            // Центр - это верхняя точка шва
-            // dx, dy - смещение к краю (влево-вверх или вправо-вверх)
-            // sx, sy - смещение вниз (высота)
-
-            // Для правой грани: dx>0, dy>0. 
-            // TopLeft = cx, cy
-            // TopRight = cx+dx, cy-dy (на самом деле cy+dy так как Y вниз растет? Нет, в UI Y вниз.
-            // Давай проще: 
-            // V0: Center (Top Left/Right local) -> cx, cy
-            // V1: Outer Top -> cx+dx, cy+dy
-            // V2: Outer Bot -> cx+dx, cy+dy+sy
-            // V3: Center Bot -> cx, cy+sy
-
-            float[] verts = {
-               cx,      cy + sy,      uv[0].X, uv[0].Y, // Bot-Inner
-               cx + dx, cy + dy + sy, uv[1].X, uv[1].Y, // Bot-Outer
-               cx + dx, cy + dy,      uv[2].X, uv[2].Y, // Top-Outer
-               cx,      cy,           uv[3].X, uv[3].Y  // Top-Inner
-            };
-            RenderQuadCustomVerts(verts, TexAtlas, color, 1.0f);
-        }
-
-
-        // ВНИМАНИЕ: Тут правим координаты сетки, чтобы они совпали с картинкой
         public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH)
         {
             float scale = 3.0f;
 
             if (showBigInv)
             {
+                // Затемнение
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
 
-                float panelW = 176 * scale; // Ширина текстуры инвентаря
-                float panelH = 166 * scale; // Высота текстуры
+                float panelW = 176 * scale;
+                float panelH = 166 * scale;
 
-                // Центрируем панель
+                // Центр
                 float panelX = (screenW - panelW) / 2;
                 float panelY = (screenH - panelH) / 2;
 
-                // Рисуем сам фон (Grid)
-                RenderQuad(panelX, panelY, panelW, panelH, TexInventoryGrid, Vector3.One, 1f, new Vector2(1, 1));
+                // 1. ФОНОВАЯ ПАНЕЛЬ
+                RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
 
-                float cellSize = 18 * scale; // Размер слота 18x18 пикселей
+                float slotSize = 18 * scale;
 
-                // Отступы внутри текстуры (стандарт Minecraft)
-                float gridStartX = panelX + (7 * scale); // Отступ слева ~7px
-                float gridStartY = panelY + (17 * scale); // Отступ сверху ~17px (для основного инвентаря)
+                // Начало сетки инвентаря (стандартные отступы: X=7, Y=17)
+                float gridStartX = panelX + (7 * scale);
+                float gridStartY = panelY + (17 * scale);
 
-                // 1. ОСНОВНОЙ ИНВЕНТАРЬ (3 ряда по 9)
-                for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
+                // 2. РИСУЕМ СЕТКУ ИЗ СЛОТОВ (9 колонок x 3 ряда)
+                // Сначала рисуем пустые слоты (картинки), потом предметы
+                for (int row = 0; row < 3; row++)
                 {
-                    int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                    int row = gridIndex / 9; // В ряду 9 слотов! (у тебя было 8, это ошибка для MC текстур)
-                    int col = gridIndex % 9;
-
-                    float ix = gridStartX + (col * cellSize);
-                    float iy = gridStartY + (row * cellSize);
-
-                    ItemStack stack = inv.GetStack(i);
-                    if (stack != null && stack != inv.DragStack)
+                    for (int col = 0; col < 9; col++)
                     {
-                        // Рисуем иконку чуть меньше слота
-                        RenderIcon3D(ix + (2 * scale), iy + (2 * scale), 16 * scale, stack.Type);
-                        if (stack.Count > 1)
+                        float sx = gridStartX + (col * slotSize);
+                        float sy = gridStartY + (row * slotSize);
+
+                        // Рисуем квадратик слота
+                        RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
+
+                        // Вычисляем индекс в инвентаре (9 - это начало основного инвентаря)
+                        int index = InventorySystem.HOTBAR_SIZE + (row * 9) + col;
+
+                        // Рисуем предмет, если есть
+                        ItemStack stack = inv.GetStack(index);
+                        if (stack != null && stack != inv.DragStack)
                         {
-                            textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                            RenderIcon3D(sx, sy, 16 * scale, stack.Type);
+                            if (stack.Count > 1)
+                            {
+                                textRenderer.UpdateText(stack.Count.ToString());
+                                textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
+                            }
                         }
                     }
                 }
 
-                // 2. ХОТБАР В ИНВЕНТАРЕ (внизу)
-                // Отступ сверху для хотбара ~142px
+                // 3. РИСУЕМ ХОТБАР ВНИЗУ (1 ряд, 9 колонок)
+                // Отступ Y=142
                 float hbY = panelY + (142 * scale);
 
-                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+                for (int i = 0; i < 9; i++)
                 {
-                    float ix = gridStartX + (i * cellSize);
-                    float iy = hbY;
+                    float sx = gridStartX + (i * slotSize);
+                    float sy = hbY;
 
-                    // Подсветка хотбара в инвентаре не нужна, или можно добавить
-                    if (i == selectedSlot) DrawRect(ix, iy, cellSize, cellSize, new Vector3(1, 1, 1), 0.2f);
+                    // Рисуем слот
+                    RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
+
+                    if (i == selectedSlot) DrawRect(sx, sy, slotSize, slotSize, new Vector3(1, 1, 1), 0.2f);
 
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(ix + (2 * scale), iy + (2 * scale), 16 * scale, stack.Type);
+                        RenderIcon3D(sx, sy, 16 * scale, stack.Type);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(ix, iy, 0.3f, projectionMatrix);
+                            textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
                         }
                     }
                 }
             }
-
             else
             {
+                // --- ОБЫЧНЫЙ ХУД (Во время игры) ---
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
                 float hbX = (screenW - hbW) / 2;
@@ -2087,7 +2310,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
 
                 float slotStep = 20 * scale;
                 float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
-                DrawRect(selX + (2 * scale), hbY, 20 * scale, 22 * scale, new Vector3(1, 1, 1), 0.25f);
+                DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
@@ -2097,7 +2320,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
                         float ix = hbX + (3 * scale) + (i * 20 * scale);
                         float iy = hbY + (3 * scale);
 
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type); // 3D ICONS
+                        RenderIcon3D(ix, iy, 16 * scale, stack.Type);
 
                         if (stack.Count > 1)
                         {
@@ -2109,7 +2332,6 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.UI
             }
         }
 
-        // Рисует предмет, который мы тащим мышкой
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr)
         {
             if (stack == null) return;
@@ -2234,6 +2456,7 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     {
         public byte[] Serialize()
         {
+            // SIZE=16, HEIGHT=128
             byte[] data = new byte[SIZE * HEIGHT * SIZE];
             int i = 0;
             for (int x = 0; x < SIZE; x++)
@@ -3015,87 +3238,115 @@ namespace Minecraft_Clone_Tutorial_Series_videoproj.World
     internal static class RegionManager
     {
         // === СОХРАНЕНИЕ ===
-        public static void SaveChunks(string worldFolder, Dictionary<Vector2i, Chunk> chunks)
+        public static void SaveChunks(string worldFolder, Dictionary<Vector2i, Chunk> activeChunks)
         {
             string regionPath = Path.Combine("saves", worldFolder, "regions");
             if (!Directory.Exists(regionPath)) Directory.CreateDirectory(regionPath);
 
-            // 1. Группируем чанки по файлам регионов (32x32)
-            Dictionary<Vector2i, List<Chunk>> regions = new Dictionary<Vector2i, List<Chunk>>();
+            // 1. Группируем ТЕКУЩИЕ чанки по регионам
+            Dictionary<Vector2i, List<Chunk>> regionsToSave = new Dictionary<Vector2i, List<Chunk>>();
 
-            foreach (var chunk in chunks.Values)
+            foreach (var chunk in activeChunks.Values)
             {
-                // Вычисляем координаты региона: floor(chunk / 32)
                 int rx = (int)Math.Floor((double)chunk.Coord.X / 32.0);
                 int rz = (int)Math.Floor((double)chunk.Coord.Y / 32.0);
                 Vector2i rCoord = new Vector2i(rx, rz);
 
-                if (!regions.ContainsKey(rCoord)) regions[rCoord] = new List<Chunk>();
-                regions[rCoord].Add(chunk);
+                if (!regionsToSave.ContainsKey(rCoord)) regionsToSave[rCoord] = new List<Chunk>();
+                regionsToSave[rCoord].Add(chunk);
             }
 
-            // 2. Пишем файлы
-            foreach (var kvp in regions)
+            // 2. Для каждого региона...
+            foreach (var kvp in regionsToSave)
             {
-                SaveRegionFile(regionPath, kvp.Key, kvp.Value);
-            }
-        }
+                Vector2i rCoord = kvp.Key;
+                List<Chunk> newChunks = kvp.Value;
+                string filename = Path.Combine(regionPath, $"r.{rCoord.X}.{rCoord.Y}.bin");
 
-        private static void SaveRegionFile(string path, Vector2i rCoord, List<Chunk> chunks)
-        {
-            string filename = Path.Combine(path, $"r.{rCoord.X}.{rCoord.Y}.bin");
+                // Словарь для слияния: Ключ = Координаты чанка, Значение = Байты данных
+                Dictionary<Vector2i, byte[]> mergedData = new Dictionary<Vector2i, byte[]>();
 
-            // Формат файла:
-            // [Int32: Количество чанков]
-            // Для каждого чанка:
-            //   [Int32: ChunkX], [Int32: ChunkZ]
-            //   [Int32: Длина данных в байтах]
-            //   [Byte[]: Сырые данные]
-
-            using (FileStream fs = new FileStream(filename, FileMode.Create))
-            using (BinaryWriter writer = new BinaryWriter(fs))
-            {
-                writer.Write(chunks.Count);
-                foreach (Chunk c in chunks)
+                // А. Сначала читаем то, что УЖЕ было в файле (чтобы не стереть старое)
+                if (File.Exists(filename))
                 {
-                    byte[] data = c.Serialize();
-                    writer.Write(c.Coord.X);
-                    writer.Write(c.Coord.Y);
-                    writer.Write(data.Length);
-                    writer.Write(data);
+                    try
+                    {
+                        using (FileStream fs = new FileStream(filename, FileMode.Open))
+                        using (BinaryReader reader = new BinaryReader(fs))
+                        {
+                            int count = reader.ReadInt32();
+                            for (int i = 0; i < count; i++)
+                            {
+                                int cx = reader.ReadInt32();
+                                int cz = reader.ReadInt32();
+                                int len = reader.ReadInt32();
+                                byte[] data = reader.ReadBytes(len);
+                                mergedData[new Vector2i(cx, cz)] = data;
+                            }
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[ERROR] Corrupt region file {filename}: {e.Message}");
+                    }
+                }
+
+                // Б. Перезаписываем/Добавляем НОВЫЕ данные из памяти (они важнее)
+                foreach (Chunk c in newChunks)
+                {
+                    mergedData[c.Coord] = c.Serialize();
+                }
+
+                // В. Записываем итоговый файл
+                using (FileStream fs = new FileStream(filename, FileMode.Create))
+                using (BinaryWriter writer = new BinaryWriter(fs))
+                {
+                    writer.Write(mergedData.Count);
+                    foreach (var chunkEntry in mergedData)
+                    {
+                        writer.Write(chunkEntry.Key.X);
+                        writer.Write(chunkEntry.Key.Y);
+                        writer.Write(chunkEntry.Value.Length);
+                        writer.Write(chunkEntry.Value);
+                    }
                 }
             }
         }
 
-        // === ЗАГРУЗКА (Базовая реализация) ===
-        // Вызывай этот метод при загрузке мира, если хочешь грузить сохраненные чанки
+        // === ЗАГРУЗКА ===
         public static void LoadRegion(string worldFolder, int rX, int rZ, Dictionary<Vector2i, Chunk> loadedChunks)
         {
             string path = Path.Combine("saves", worldFolder, "regions", $"r.{rX}.{rZ}.bin");
             if (!File.Exists(path)) return;
 
-            using (FileStream fs = new FileStream(path, FileMode.Open))
-            using (BinaryReader reader = new BinaryReader(fs))
+            try
             {
-                int count = reader.ReadInt32();
-                for (int i = 0; i < count; i++)
+                using (FileStream fs = new FileStream(path, FileMode.Open))
+                using (BinaryReader reader = new BinaryReader(fs))
                 {
-                    int cx = reader.ReadInt32();
-                    int cz = reader.ReadInt32();
-                    int len = reader.ReadInt32();
-                    byte[] data = reader.ReadBytes(len);
-
-                    Vector2i coord = new Vector2i(cx, cz);
-
-                    // Создаем и наполняем чанк
-                    Chunk chunk = new Chunk(coord);
-                    chunk.Deserialize(data);
-
-                    if (!loadedChunks.ContainsKey(coord))
+                    int count = reader.ReadInt32();
+                    for (int i = 0; i < count; i++)
                     {
-                        loadedChunks[coord] = chunk;
+                        int cx = reader.ReadInt32();
+                        int cz = reader.ReadInt32();
+                        int len = reader.ReadInt32();
+                        byte[] data = reader.ReadBytes(len);
+
+                        Vector2i coord = new Vector2i(cx, cz);
+
+                        // Если чанк еще не загружен в игру - создаем его
+                        if (!loadedChunks.ContainsKey(coord))
+                        {
+                            Chunk chunk = new Chunk(coord);
+                            chunk.Deserialize(data);
+                            loadedChunks[coord] = chunk;
+                        }
                     }
                 }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[ERROR] Failed to load region {rX}.{rZ}: {e.Message}");
             }
         }
     }
