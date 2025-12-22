@@ -304,7 +304,25 @@ namespace EarthBound
                         CurrentState = GameState.Paused;
                         CursorState = CursorState.Normal;
                     }
+                    // --- DEBUG ВРЕМЕНИ ---
+                    // Удерживай стрелку ВПРАВО, чтобы ускорить время в 100 раз
+                    if (KeyboardState.IsKeyDown(Keys.Right))
+                    {
+                        worldTime.Update((float)args.Time * 100.0f);
+                    }
 
+                    // Нажми N, чтобы сразу включить НОЧЬ
+                    if (KeyboardState.IsKeyPressed(Keys.N))
+                    {
+                        worldTime.SetTime(900.0f); // 900 сек = глухая ночь
+                    }
+
+                    // Нажми M, чтобы включить ДЕНЬ
+                    if (KeyboardState.IsKeyPressed(Keys.M))
+                    {
+                        worldTime.SetTime(300.0f); // 300 сек = утро/день
+                    }
+                    // ---------------------
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
 
                     if (MouseState.IsButtonDown(MouseButton.Left))

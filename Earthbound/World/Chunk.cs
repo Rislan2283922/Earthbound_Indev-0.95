@@ -240,14 +240,11 @@ namespace EarthBound.World
             if (current == BlockType.WATER)
             {
                 if (neighbor == BlockType.WATER) draw = false;
-                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true; // Видно через листву
+                else if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES) draw = true;
                 else draw = false;
             }
             else if (current == BlockType.LEAVES)
             {
-                // Листву рисуем, если сосед воздух, вода или другая листва (для объема)
-                // Но чтобы сэкономить FPS, часто не рисуют грани между листвой. 
-                // Для простоты: рисуем, если сосед не солидный.
                 if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
             }
             else
@@ -264,35 +261,64 @@ namespace EarthBound.World
                 if (current == BlockType.GRASS)
                 {
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
-                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f); // Darker bottom
+                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f);
                 }
                 else if (current == BlockType.LEAVES)
                 {
                     color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
 
-                // --- VOXEL LIGHTING (FAKE AO) ---
+                // --- ADVANCED LIGHTING (SKY CHECK) ---
+                // No simplifications. We check shadows properly.
+
                 float lightLevel = 1.0f;
 
-                // 1. Darken lower faces
-                if (face == Faces.BOTTOM) lightLevel *= 0.6f;
-                if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.85f;
-                if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.85f;
+                // 1. Directional shading (Standard voxel look)
+                if (face == Faces.BOTTOM) lightLevel *= 0.5f;
+                else if (face == Faces.LEFT || face == Faces.RIGHT) lightLevel *= 0.8f;
+                else if (face == Faces.FRONT || face == Faces.BACK) lightLevel *= 0.8f;
 
-                int upY = y + 1;
-                if (upY < HEIGHT)
+                // 2. Sky Access / Shadow Casting
+                // We check the block directly above the FACE being drawn.
+                // For a side face, the "neighbor" is the air block next to it. We check above THAT air.
+
+                int checkX = nx;
+                int checkY = ny;
+                int checkZ = nz;
+
+                // If looking UP, we check above the neighbor (which is already above)
+                // If looking SIDE, we check above the empty space next to the block.
+
+                // We raycast up to 8 blocks to find shade
+                float shadowFactor = 1.0f;
+                int maxCheckDist = 8;
+
+                // Start checking from the block ABOVE the face
+                for (int i = 1; i <= maxCheckDist; i++)
                 {
-                    BlockType upBlock = chunkBlocks[x, upY, z].type;
-                    if (upBlock != BlockType.AIR && upBlock != BlockType.WATER && upBlock != BlockType.LEAVES)
+                    int ly = checkY + i;
+                    if (ly >= HEIGHT) break; // Sky reached
+
+                    // Handle boundary checks for X/Z inside the chunk logic is tricky, 
+                    // so we use world.GetBlock to be safe across chunk borders.
+                    // This is heavier but accurate.
+
+                    Vector3 checkPos = Position + new Vector3(checkX, ly, checkZ);
+                    BlockType bAbove = world.GetBlock(checkPos);
+
+                    if (bAbove != BlockType.AIR && bAbove != BlockType.WATER)
                     {
-                        // If we are covered by something solid, reduce light significantly
-                        lightLevel *= 0.4f;
+                        // Found a solid block above!
+                        if (bAbove == BlockType.LEAVES) shadowFactor = 0.7f; // Leaves cast soft shadow
+                        else shadowFactor = 0.2f; // Solid block casts hard shadow
+                        break; // Stop checking, we found the roof
                     }
                 }
 
-                // Apply light level to color
+                lightLevel *= shadowFactor;
+                // -------------------------------------
+
                 color *= lightLevel;
-                // -------------------------------
 
                 if (current == BlockType.WATER)
                 {
@@ -316,7 +342,6 @@ namespace EarthBound.World
                 }
             }
         }
-
         public void UploadBuffers()
         {
             if (solidVerts.Count > 0)
