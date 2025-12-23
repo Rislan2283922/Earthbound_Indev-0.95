@@ -411,6 +411,7 @@ START OF FILE 'Earthbound.csproj'
 	</ItemGroup>
 
 </Project>
+
 END OF FILE 'Earthbound.csproj'
 
 START OF FILE 'earthbound.ico'
@@ -477,6 +478,8 @@ namespace EarthBound
         int fps = 0;
         int frames = 0;
         double frameTime = 0;
+        // To remember where to return after clicking "Back" in Settings
+        private GameState previousState = GameState.MainMenu;
 
         Dictionary<string, Texture> worldIcons = new Dictionary<string, Texture>();
 
@@ -701,10 +704,10 @@ namespace EarthBound
                                 CursorState = CursorState.Normal;
                             }
                         }
-
                         // Pass 'false' for isDead
                         camera.Update(KeyboardState, MouseState, args, world, false);
-                        world.UpdateChunksAroundPlayer(camera.position, 8);
+                        // USE SETTINGS VALUE HERE
+                        world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
                     worldTime.Update(dt);
 
@@ -1040,22 +1043,23 @@ namespace EarthBound
 
             if (world != null)
             {
+                Matrix4 viewProj = view * projection;
+
                 GL.Disable(EnableCap.Blend);
-                world.RenderSolid(shader);
+                // Передаем camera.position
+                world.RenderSolid(shader, viewProj, camera.position);
 
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader);
 
-                // --- ФИКС ВОДЫ (FIX WATER) ---
-                // Сбрасываем матрицу модели в Identity (0,0,0), 
-                // иначе вода будет рисоваться с позицией последнего предмета!
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
-                // -----------------------------
 
-                world.RenderTransparent(shader);
+                // Передаем camera.position
+                world.RenderTransparent(shader, viewProj, camera.position);
 
-                // --- РЕНДЕР ОБВОДКИ (OUTLINE) ---
+
+                // --- OUTLINE RENDER ---
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {
@@ -1191,6 +1195,7 @@ namespace EarthBound
             }
             if (DrawButton("SETTINGS", cx, Size.Y / 2 + 10, 400, 50))
             {
+                previousState = GameState.MainMenu; // Remember we came from Main Menu
                 CurrentState = GameState.Settings;
             }
             if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
@@ -1202,12 +1207,65 @@ namespace EarthBound
         private void RenderSettings()
         {
             uiRenderer.Prepare();
-            uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-            textRenderer.UpdateText("Nothing here yet...");
-            textRenderer.Render((Size.X / 2) - 200, Size.Y / 2, 0.8f, uiRenderer.GetProjection());
-            if (DrawButton("Back", (Size.X / 2) - 200, Size.Y - 100, 400, 50))
+
+            // Background logic:
+            // If we came from Main Menu -> Draw opaque tiled background
+            // If we came from Pause -> Draw transparent overlay (so we see the game behind)
+            if (previousState == GameState.MainMenu)
             {
-                CurrentState = GameState.MainMenu;
+                uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+            }
+            else
+            {
+                // Dark overlay over the game world
+                uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
+            }
+
+            textRenderer.UpdateText("SETTINGS");
+            textRenderer.Render((Size.X / 2) - 100, 50, 1.0f, uiRenderer.GetProjection());
+
+            float cx = (Size.X - 400) / 2;
+            float sliderY = 200;
+
+            // --- RENDER DISTANCE SLIDER LOGIC ---
+
+            // 1. Draw Label (Убрали слово Chunks)
+            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance}");
+
+            // Центрируем текст над слайдером
+            // (Сдвигаем X чуть левее, так как текст стал короче, или оставляем cx)
+            textRenderer.Render(cx + 80, sliderY - 30, 0.5f, uiRenderer.GetProjection());
+
+
+            // 2. Draw and Interact with Slider
+            float sliderW = 400;
+            float sliderH = 50;
+
+            uiRenderer.RenderSlider(cx, sliderY, sliderW, sliderH, Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance);
+
+            // Interaction
+            if (MouseState.IsButtonDown(MouseButton.Left))
+            {
+                float mx = MouseState.Position.X;
+                float my = MouseState.Position.Y;
+
+                // Check if mouse is roughly over the slider area (with some padding for ease of use)
+                if (mx >= cx - 20 && mx <= cx + sliderW + 20 && my >= sliderY && my <= sliderY + sliderH)
+                {
+                    // Calculate percentage (0.0 to 1.0)
+                    float t = (mx - cx) / sliderW;
+                    t = Math.Clamp(t, 0.0f, 1.0f);
+
+                    // Map to Range
+                    int newVal = (int)(Settings.MinRenderDistance + (t * (Settings.MaxRenderDistance - Settings.MinRenderDistance)));
+                    Settings.RenderDistance = newVal;
+                }
+            }
+            // ------------------------------------
+
+            if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
+            {
+                CurrentState = previousState; // Return to where we came from
             }
         }
 
@@ -1245,10 +1303,18 @@ namespace EarthBound
                 };
                 uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
 
-                textRenderer.UpdateText($"{w.Name}\n{w.LastPlayed}");
+                // --- ФИКС ДЛИННОГО ИМЕНИ ---
+                string displayName = w.Name;
+                if (displayName.Length > 25)
+                {
+                    displayName = displayName.Substring(0, 25) + "...";
+                }
+
+                textRenderer.UpdateText($"{displayName}\n{w.LastPlayed}");
                 textRenderer.Render(lx + 90, y + 20, 0.4f, uiRenderer.GetProjection());
 
                 Vector2 m = MouseState.Position;
+
                 if (m.X >= lx && m.X <= lx + lw && m.Y >= y && m.Y <= y + 80 && MouseState.IsButtonPressed(MouseButton.Left))
                 {
                     if (selectedWorldIndex == i && (TimeSinceStart() - lastClickTime) < 0.5f) LoadWorld(i);
@@ -1375,12 +1441,24 @@ namespace EarthBound
             textRenderer.UpdateText("PAUSED");
             textRenderer.Render((Size.X / 2) - 100, 100, 1.2f, uiRenderer.GetProjection());
 
-            if (DrawButton("Resume", (Size.X - 300) / 2, 300, 300, 50))
+            float btnW = 300;
+            float btnX = (Size.X - btnW) / 2;
+
+            if (DrawButton("Resume", btnX, 300, btnW, 50))
             {
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
             }
-            if (DrawButton("Quit", (Size.X - 300) / 2, 370, 300, 50)) PerformSaveAndExit();
+
+            // --- NEW SETTINGS BUTTON ---
+            if (DrawButton("Settings", btnX, 370, btnW, 50))
+            {
+                previousState = GameState.Paused; // Remember we came from Pause
+                CurrentState = GameState.Settings;
+            }
+            // ---------------------------
+
+            if (DrawButton("Quit", btnX, 440, btnW, 50)) PerformSaveAndExit();
         }
         private void RenderDeathScreen()
         {
@@ -1464,8 +1542,11 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
-                world.RenderSolid(shader);
-                world.RenderTransparent(shader);
+                Matrix4 viewProj = view * projection;
+                // Передаем camera.position
+                world.RenderSolid(shader, viewProj, camera.position);
+                world.RenderTransparent(shader, viewProj, camera.position);
+
 
                 // --- 2. СОХРАНЯЕМ ИКОНКУ ---
                 SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);
@@ -1583,6 +1664,21 @@ START OF FILE 'Program.cs'
     }
 }
 END OF FILE 'Program.cs'
+
+START OF FILE 'Settings.cs'
+﻿namespace EarthBound
+{
+    public static class Settings
+    {
+        // Render distance in chunks (radius)
+        public static int RenderDistance = 8;
+
+        // Minimum and Maximum allowed values
+        public const int MinRenderDistance = 2;
+        public const int MaxRenderDistance = 32;
+    }
+}
+END OF FILE 'Settings.cs'
 
 START OF FILE 'Graphics\IBO.cs'
 ﻿using System;
@@ -2094,6 +2190,108 @@ namespace EarthBound.Graphics
 
 END OF FILE 'Graphics\VBO.cs'
 
+START OF FILE 'Graphics\ViewFrustum.cs'
+﻿using OpenTK.Mathematics;
+using System;
+
+namespace EarthBound.Graphics
+{
+    public class ViewFrustum
+    {
+        private float[] _clipMatrix = new float[16];
+        private float[][] _frustum = new float[6][];
+
+        public ViewFrustum()
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                _frustum[i] = new float[4];
+            }
+        }
+
+        public void Update(Matrix4 viewProjection)
+        {
+            // Load matrix into array
+            _clipMatrix[0] = viewProjection.M11; _clipMatrix[1] = viewProjection.M12; _clipMatrix[2] = viewProjection.M13; _clipMatrix[3] = viewProjection.M14;
+            _clipMatrix[4] = viewProjection.M21; _clipMatrix[5] = viewProjection.M22; _clipMatrix[6] = viewProjection.M23; _clipMatrix[7] = viewProjection.M24;
+            _clipMatrix[8] = viewProjection.M31; _clipMatrix[9] = viewProjection.M32; _clipMatrix[10] = viewProjection.M33; _clipMatrix[11] = viewProjection.M34;
+            _clipMatrix[12] = viewProjection.M41; _clipMatrix[13] = viewProjection.M42; _clipMatrix[14] = viewProjection.M43; _clipMatrix[15] = viewProjection.M44;
+
+            // Extract the RIGHT plane
+            _frustum[0][0] = _clipMatrix[3] - _clipMatrix[0];
+            _frustum[0][1] = _clipMatrix[7] - _clipMatrix[4];
+            _frustum[0][2] = _clipMatrix[11] - _clipMatrix[8];
+            _frustum[0][3] = _clipMatrix[15] - _clipMatrix[12];
+            NormalizePlane(0);
+
+            // Extract the LEFT plane
+            _frustum[1][0] = _clipMatrix[3] + _clipMatrix[0];
+            _frustum[1][1] = _clipMatrix[7] + _clipMatrix[4];
+            _frustum[1][2] = _clipMatrix[11] + _clipMatrix[8];
+            _frustum[1][3] = _clipMatrix[15] + _clipMatrix[12];
+            NormalizePlane(1);
+
+            // Extract the BOTTOM plane
+            _frustum[2][0] = _clipMatrix[3] + _clipMatrix[1];
+            _frustum[2][1] = _clipMatrix[7] + _clipMatrix[5];
+            _frustum[2][2] = _clipMatrix[11] + _clipMatrix[9];
+            _frustum[2][3] = _clipMatrix[15] + _clipMatrix[13];
+            NormalizePlane(2);
+
+            // Extract the TOP plane
+            _frustum[3][0] = _clipMatrix[3] - _clipMatrix[1];
+            _frustum[3][1] = _clipMatrix[7] - _clipMatrix[5];
+            _frustum[3][2] = _clipMatrix[11] - _clipMatrix[9];
+            _frustum[3][3] = _clipMatrix[15] - _clipMatrix[13];
+            NormalizePlane(3);
+
+            // Extract the FAR plane
+            _frustum[4][0] = _clipMatrix[3] - _clipMatrix[2];
+            _frustum[4][1] = _clipMatrix[7] - _clipMatrix[6];
+            _frustum[4][2] = _clipMatrix[11] - _clipMatrix[10];
+            _frustum[4][3] = _clipMatrix[15] - _clipMatrix[14];
+            NormalizePlane(4);
+
+            // Extract the NEAR plane
+            _frustum[5][0] = _clipMatrix[3] + _clipMatrix[2];
+            _frustum[5][1] = _clipMatrix[7] + _clipMatrix[6];
+            _frustum[5][2] = _clipMatrix[11] + _clipMatrix[10];
+            _frustum[5][3] = _clipMatrix[15] + _clipMatrix[14];
+            NormalizePlane(5);
+        }
+
+        private void NormalizePlane(int side)
+        {
+            float magnitude = MathF.Sqrt((_frustum[side][0] * _frustum[side][0]) + (_frustum[side][1] * _frustum[side][1]) + (_frustum[side][2] * _frustum[side][2]));
+            _frustum[side][0] /= magnitude;
+            _frustum[side][1] /= magnitude;
+            _frustum[side][2] /= magnitude;
+            _frustum[side][3] /= magnitude;
+        }
+
+        // Check if a box (Chunk) is within the frustum
+        public bool IsBoxVisible(float minX, float minY, float minZ, float maxX, float maxY, float maxZ)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                if ((_frustum[i][0] * minX + _frustum[i][1] * minY + _frustum[i][2] * minZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * maxX + _frustum[i][1] * minY + _frustum[i][2] * minZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * minX + _frustum[i][1] * maxY + _frustum[i][2] * minZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * maxX + _frustum[i][1] * maxY + _frustum[i][2] * minZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * minX + _frustum[i][1] * minY + _frustum[i][2] * maxZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * maxX + _frustum[i][1] * minY + _frustum[i][2] * maxZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * minX + _frustum[i][1] * maxY + _frustum[i][2] * maxZ + _frustum[i][3] <= 0) &&
+                    (_frustum[i][0] * maxX + _frustum[i][1] * maxY + _frustum[i][2] * maxZ + _frustum[i][3] <= 0))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+}
+END OF FILE 'Graphics\ViewFrustum.cs'
+
 START OF FILE 'Shaders\Default.frag'
 ﻿#version 330 core
 
@@ -2249,8 +2447,12 @@ namespace EarthBound.UI
 
         public void UpdateText(string text)
         {
-            int w = 512; int h = 128;
+            // БЫЛО: int w = 512; int h = 128;
+            // СТАЛО (увеличили ширину в 2 раза):
+            int w = 1024; int h = 128;
+
             bmpW = w; bmpH = h;
+
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
@@ -2331,7 +2533,8 @@ namespace EarthBound.UI
         private int vao;
         private int vbo;
         private int ebo;
-
+        public Texture TexSliderTrack;
+        public Texture TexSliderHandle;
         private ShaderProgram uiShader;
         private Matrix4 projectionMatrix;
 
@@ -2369,7 +2572,9 @@ namespace EarthBound.UI
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
             TexAtlas = new Texture("atlas.png");
-
+            // --- LOAD SLIDER TEXTURES ---
+            TexSliderTrack = new Texture("UI/sliders/slider_track.png");
+            TexSliderHandle = new Texture("UI/sliders/slider_handle.png");
             // Load Hearts
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
@@ -2704,7 +2909,24 @@ namespace EarthBound.UI
                 }
             }
         }
+        public void RenderSlider(float x, float y, float w, float h, float value, float min, float max)
+        {
+            Prepare(); // Enable blending
 
+            // 1. Draw Track (Stretched horizontally)
+            RenderQuad(x, y + (h / 2) - 10, w, 20, TexSliderTrack, new Vector3(1f), 1.0f, new Vector2(1, 1));
+
+            // 2. Calculate Handle Position
+            // Normalize value (0.0 to 1.0)
+            float t = (value - min) / (max - min);
+
+            float handleSize = 40.0f; // Size of the handle button
+            float handleX = x + (t * w) - (handleSize / 2);
+            float handleY = y + (h / 2) - (handleSize / 2);
+
+            // 3. Draw Handle
+            RenderQuad(handleX, handleY, handleSize, handleSize, TexSliderHandle, new Vector3(1f), 1.0f, new Vector2(1, 1));
+        }
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr)
         {
             if (stack == null) return;
@@ -2843,34 +3065,65 @@ using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using System.Collections.Generic;
 using System;
-
+using System.IO;
+using System.IO.Compression;
 namespace EarthBound.World
 {
     internal class Chunk
     {
-        // --- SERIALIZATION UPDATED FOR DATA/METADATA ---
+        // --- COMPRESSION UPDATE ---
         public byte[] Serialize()
         {
-            // Now storing 2 bytes per block (Type + Data)
-            byte[] data = new byte[SIZE * HEIGHT * SIZE * 2];
+            // 1. Create raw byte array (Old way)
+            byte[] rawData = new byte[SIZE * HEIGHT * SIZE * 2];
             int i = 0;
-            // Order: X -> Z -> Y
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
                 {
                     for (int y = 0; y < HEIGHT; y++)
                     {
-                        data[i] = (byte)chunkBlocks[x, y, z].type;
-                        data[i + 1] = chunkBlocks[x, y, z].Data; // Save fluid level
+                        rawData[i] = (byte)chunkBlocks[x, y, z].type;
+                        rawData[i + 1] = chunkBlocks[x, y, z].Data;
                         i += 2;
                     }
                 }
             }
-            return data;
+
+            // 2. Compress using GZip
+            using (MemoryStream output = new MemoryStream())
+            {
+                using (GZipStream dstream = new GZipStream(output, CompressionLevel.Optimal))
+                {
+                    dstream.Write(rawData, 0, rawData.Length);
+                }
+                return output.ToArray();
+            }
         }
 
         public void Deserialize(byte[] data)
+        {
+            // 1. Try to Decompress (New Format)
+            try
+            {
+                using (MemoryStream input = new MemoryStream(data))
+                using (GZipStream dstream = new GZipStream(input, CompressionMode.Decompress))
+                using (MemoryStream output = new MemoryStream())
+                {
+                    dstream.CopyTo(output);
+                    byte[] rawData = output.ToArray();
+                    ApplyRawData(rawData);
+                }
+            }
+            catch
+            {
+                // 2. If decompression fails, it's an Old Save (Raw Bytes)
+                // Load it directly
+                ApplyRawData(data);
+            }
+        }
+
+        private void ApplyRawData(byte[] data)
         {
             int i = 0;
             for (int x = 0; x < SIZE; x++)
@@ -2879,6 +3132,9 @@ namespace EarthBound.World
                 {
                     for (int y = 0; y < HEIGHT; y++)
                     {
+                        // Safety check in case array size changed
+                        if (i + 1 >= data.Length) break;
+
                         BlockType type = (BlockType)data[i];
                         byte meta = data[i + 1];
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, meta);
@@ -3228,23 +3484,37 @@ namespace EarthBound.World
             if (texture == null) texture = new Texture("atlas.png");
         }
 
+        // Expose texture binding so WorldClass can do it ONCE
+        public static void BindChunkTexture()
+        {
+            if (texture == null) texture = new Texture("atlas.png");
+            texture.Bind();
+        }
+
+        // REMOVED texture.Bind() from here to reduce draw calls overhead
         public void RenderSolid(ShaderProgram program)
         {
             if (solidIndices.Count == 0 || vaoSolid == null) return;
-            program.Bind();
+            // Texture is already bound by WorldClass
+
+            // Note: Program and VAO binding still needed per chunk
+            // but removing Texture bind saves a lot of state changes.
+            // program.Bind() is redundant if WorldClass already bound it, 
+            // but we keep it safe or move it out too. 
+            // Better optimization: assume program is bound.
+
             vaoSolid.Bind();
             iboSolid.Bind();
-            texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, solidIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
 
         public void RenderWater(ShaderProgram program)
         {
             if (waterIndices.Count == 0 || vaoWater == null) return;
-            program.Bind();
+            // Texture is already bound by WorldClass
+
             vaoWater.Bind();
             iboWater.Bind();
-            texture.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
     }
@@ -4105,6 +4375,8 @@ namespace EarthBound.World
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
+        // --- OPTIMIZATION: Frustum Helper ---
+        private ViewFrustum viewFrustum = new ViewFrustum();
 
         // Список загруженных регионов, чтобы не грузить файл 100 раз
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
@@ -4492,14 +4764,63 @@ namespace EarthBound.World
             return BlockType.AIR;
         }
 
-        public void RenderSolid(ShaderProgram shader)
+        // --- OPTIMIZED RENDER: Solid ---
+        // Добавили camPos в аргументы
+        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
         {
-            foreach (var c in Chunks.Values) c.RenderSolid(shader);
+            viewFrustum.Update(viewProjection);
+            shader.Bind();
+            Chunk.BindChunkTexture();
+
+            // Вычисляем квадрат максимальной дистанции (чтобы не использовать медленный корень)
+            // Добавляем небольшой запас (+16), чтобы чанки не исчезали прямо перед носом
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+            float maxDistSq = maxDist * maxDist;
+
+            foreach (var c in Chunks.Values)
+            {
+                // --- FIX RENDER DISTANCE ---
+                // Считаем дистанцию от игрока до центра чанка (примерно)
+                float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
+
+                // Если чанк слишком далеко — пропускаем его
+                if (distSq > maxDistSq) continue;
+                // ---------------------------
+
+                if (viewFrustum.IsBoxVisible(
+                    c.Position.X, 0, c.Position.Z,
+                    c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                {
+                    c.RenderSolid(shader);
+                }
+            }
         }
 
-        public void RenderTransparent(ShaderProgram shader)
+        // То же самое для воды
+        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
         {
-            foreach (var c in Chunks.Values) c.RenderWater(shader);
+            // (Frustum обновлять второй раз не обязательно, если он тот же, но оставим для надежности)
+            // viewFrustum.Update(viewProjection); 
+
+            shader.Bind();
+            Chunk.BindChunkTexture();
+
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+            float maxDistSq = maxDist * maxDist;
+
+            foreach (var c in Chunks.Values)
+            {
+                // Дистанция
+                float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
+                if (distSq > maxDistSq) continue;
+
+                if (viewFrustum.IsBoxVisible(
+                    c.Position.X, 0, c.Position.Z,
+                    c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                {
+                    c.RenderWater(shader);
+                }
+            }
         }
 
         public void SpawnItem(Vector3 pos, BlockType type)
