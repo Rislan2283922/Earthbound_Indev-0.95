@@ -247,58 +247,71 @@ namespace EarthBound.World
         private void ProcessSingleLiquidBlock(Vector3i pos)
         {
             BlockType type = GetBlock(pos);
-            // We only simulate water for now
-            if (type != BlockType.WATER) return;
+            if (type != BlockType.WATER && type != BlockType.LAVA) return;
 
             byte currentData = GetBlockData(pos);
-            if (currentData == 0) return; // Should not happen for water
+            if (currentData == 0) return;
 
-            // 1. Try to flow DOWN
+            // --- ЛОГИКА ЛАВЫ (МЕДЛЕННОСТЬ) ---
+            if (type == BlockType.LAVA)
+            {
+                // 75% шанс пропустить тик (течет в 4 раза медленнее)
+                if (new Random().NextDouble() > 0.25)
+                {
+                    // Но всё равно держим в очереди, чтобы попробовать в след раз
+                    ScheduleFluidUpdate(pos);
+                    return;
+                }
+            }
+
+            // 1. Течем ВНИЗ
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            if (downBlock == BlockType.AIR)
+            if (downBlock == BlockType.AIR || (downBlock != BlockType.WATER && downBlock != BlockType.LAVA && !IsBlockSolid(down.X, down.Y, down.Z)))
             {
-                // Falling water keeps the same level (or resets to 8 for falling visual)
-                SetBlockSimple(down.X, down.Y, down.Z, BlockType.WATER, 8);
-                return; // Prioritize falling
-            }
-            else if (downBlock == BlockType.WATER)
-            {
-                // Merge or just stop if full
+                // При падении восстанавливаем уровень до 8 (источник падения)
+                SetBlockSimple(down.X, down.Y, down.Z, type, 8);
                 return;
             }
-
-            // 2. If can't flow down, flow SIDEWAYS
-            // But only if we have enough volume (Data > 1)
-            if (currentData > 1)
+            else if (downBlock == type)
             {
-                byte nextData = (byte)(currentData - 1);
-                FlowTo(pos + Vector3i.UnitX, nextData);
-                FlowTo(pos - Vector3i.UnitX, nextData);
-                FlowTo(pos + Vector3i.UnitZ, nextData);
-                FlowTo(pos - Vector3i.UnitZ, nextData);
+                return; // Внизу уже то же самое
+            }
+
+            // 2. Течем В БОКА
+            // Лава течет короче (теряет 2 уровня за блок), Вода - 1
+            int decay = (type == BlockType.LAVA) ? 2 : 1;
+
+            if (currentData > decay)
+            {
+                byte nextData = (byte)(currentData - decay);
+                FlowTo(pos + Vector3i.UnitX, nextData, type);
+                FlowTo(pos - Vector3i.UnitX, nextData, type);
+                FlowTo(pos + Vector3i.UnitZ, nextData, type);
+                FlowTo(pos - Vector3i.UnitZ, nextData, type);
             }
         }
 
-        private void FlowTo(Vector3i pos, byte level)
+        private void FlowTo(Vector3i pos, byte level, BlockType fluidType)
         {
             BlockType target = GetBlock(pos);
 
-            // Flow into Air
-            if (target == BlockType.AIR)
+            // Течем в воздух или замещаем траву/кусты (если добавишь логику замещения)
+            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH)
             {
-                SetBlockSimple(pos.X, pos.Y, pos.Z, BlockType.WATER, level);
+                SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
-            // Merge with smaller water (if we are creating a bigger wave)
-            else if (target == BlockType.WATER)
+            // Сливаемся с меньшим потоком той же жидкости
+            else if (target == fluidType)
             {
                 byte targetLevel = GetBlockData(pos);
                 if (targetLevel < level)
                 {
-                    SetBlockSimple(pos.X, pos.Y, pos.Z, BlockType.WATER, level);
+                    SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
                 }
             }
+            // Взаимодействие Вода + Лава = Камень/Обсидиан (Можно добавить позже)
         }
 
         // Helper to set block without full mesh rebuilds immediately (for physics speed)

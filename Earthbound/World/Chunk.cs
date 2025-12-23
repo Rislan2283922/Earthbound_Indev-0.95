@@ -292,7 +292,6 @@ namespace EarthBound.World
 
             int nx = x + ox, ny = y + oy, nz = z + oz;
 
-            // Получаем данные соседа (безопасно)
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
             {
                 neighbor = chunkBlocks[nx, ny, nz].type;
@@ -300,7 +299,6 @@ namespace EarthBound.World
             }
             else
             {
-                // Если сосед в другом чанке - берем из мира (чуть медленнее, но надежно для швов)
                 Vector3 nPos = wPos + new Vector3(ox, oy, oz);
                 neighbor = world.GetBlock(nPos);
                 neighborData = world.GetBlockData(nPos);
@@ -308,37 +306,39 @@ namespace EarthBound.World
 
             bool draw = false;
 
-            if (current == BlockType.WATER)
+            // --- ЛОГИКА ВИДИМОСТИ ЖИДКОСТЕЙ ---
+            if (current == BlockType.WATER || current == BlockType.LAVA)
             {
-                if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES)
+                if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES || neighbor == BlockType.GLASS || neighbor == BlockType.DEAD_BUSH)
                 {
                     draw = true;
                 }
-                else if (neighbor == BlockType.WATER)
+                else if (neighbor == current) // Если сосед та же жидкость
                 {
-                    // ФИКС СТЫКОВ:
-                    // Если сосед тоже вода, но его уровень МЕНЬШЕ, мы должны нарисовать стенку,
-                    // иначе будет видно сквозь воду.
-                    // Исключение: Если мы смотрим ВВЕРХ (Face.TOP), и сверху тоже вода, то не рисуем никогда.
-                    if (face == Faces.TOP)
-                        draw = false;
-                    else if (neighborData < currentData)
-                        draw = true; // Рисуем, чтобы закрыть дырку к соседу, который ниже
-                    else
-                        draw = false;
+                    if (face == Faces.TOP) draw = false;
+                    else if (neighborData < currentData) draw = true;
+                    else draw = false;
+                }
+                else if (neighbor == BlockType.WATER || neighbor == BlockType.LAVA)
+                {
+                    draw = true; // Видим границу между водой и лавой
                 }
                 else
                 {
-                    draw = false; // Сосед твердый блок
+                    draw = false; // Твердый блок
                 }
             }
-            else if (current == BlockType.LEAVES)
+            // --- ЛОГИКА ПРОЗРАЧНЫХ БЛОКОВ (Листва, Стекло, Кусты) ---
+            else if (!IsOpaque(current))
             {
-                if (neighbor == BlockType.AIR || neighbor == BlockType.WATER) draw = true;
+                // Если сосед прозрачный - рисуем (упрощенно)
+                // Или если сосед воздух/жидкость
+                if (!IsOpaque(neighbor)) draw = true;
             }
-            else // Обычные блоки
+            // --- ТВЕРДЫЕ БЛОКИ ---
+            else
             {
-                if (neighbor == BlockType.AIR || neighbor == BlockType.WATER || neighbor == BlockType.LEAVES) draw = true;
+                if (!IsOpaque(neighbor)) draw = true;
                 else draw = false;
             }
 
@@ -347,52 +347,70 @@ namespace EarthBound.World
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
                 Vector3 color = Vector3.One;
 
+                // --- ЦВЕТА БИОМОВ ---
                 if (current == BlockType.GRASS)
                 {
+                    // ВАЖНО: Красим верх И бока в зеленый
                     if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
-                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f);
+                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f); // Низ - земля
+                    else color = new Vector3(0.45f, 0.85f, 0.35f); // <--- БОКА ТЕПЕРЬ ТОЖЕ ЗЕЛЕНЫЕ (чуть светлее верха)
                 }
                 else if (current == BlockType.LEAVES)
                 {
                     color = new Vector3(0.2f, 0.6f, 0.1f);
                 }
-
-                // --- ПРОСТОЕ ЗАТЕНЕНИЕ (Без сложного Raycast для скорости) ---
-                float lightLevel = 1.0f;
-                if (face == Faces.BOTTOM) lightLevel = 0.5f;
-                else if (face != Faces.TOP) lightLevel = 0.8f;
-
-                // Простейшая проверка: если над блоком что-то твердое - затемняем
-                if (y < HEIGHT - 1)
+                else if (current == BlockType.WATER)
                 {
-                    BlockType above = GetBlockType(x, y + 1, z);
-                    if (above != BlockType.AIR && above != BlockType.WATER) lightLevel *= 0.6f;
+                    color = new Vector3(0.8f, 0.9f, 1.0f);
                 }
 
-                color *= lightLevel;
-                // -------------------------------------
+                // --- ЗАТЕНЕНИЕ (LIGHTING) ---
+                // Лава СВЕТИТСЯ, поэтому для неё lightLevel всегда 1.0
+                if (current != BlockType.LAVA)
+                {
+                    float lightLevel = 1.0f;
+                    if (face == Faces.BOTTOM) lightLevel = 0.5f;
+                    else if (face != Faces.TOP) lightLevel = 0.8f;
+
+                    if (y < HEIGHT - 1)
+                    {
+                        BlockType above = GetBlockType(x, y + 1, z);
+                        if (above != BlockType.AIR && above != BlockType.WATER && above != BlockType.LAVA && above != BlockType.GLASS && above != BlockType.LEAVES)
+                            lightLevel *= 0.6f;
+                    }
+                    color *= lightLevel;
+                }
+                // ---------------------------
 
                 if (current == BlockType.WATER)
                 {
                     foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
                     waterUVs.AddRange(faceData.uv);
                     for (int i = 0; i < 4; i++) waterColors.Add(color);
-
-                    waterIndices.Add(waterIndexCount + 0); waterIndices.Add(waterIndexCount + 1); waterIndices.Add(waterIndexCount + 2);
-                    waterIndices.Add(waterIndexCount + 2); waterIndices.Add(waterIndexCount + 3); waterIndices.Add(waterIndexCount + 0);
-                    waterIndexCount += 4;
+                    AddIndices(waterIndices, ref waterIndexCount);
                 }
                 else
                 {
                     foreach (var v in faceData.vertices) solidVerts.Add(v + Position);
                     solidUVs.AddRange(faceData.uv);
                     for (int i = 0; i < 4; i++) solidColors.Add(color);
-
-                    solidIndices.Add(solidIndexCount + 0); solidIndices.Add(solidIndexCount + 1); solidIndices.Add(solidIndexCount + 2);
-                    solidIndices.Add(solidIndexCount + 2); solidIndices.Add(solidIndexCount + 3); solidIndices.Add(solidIndexCount + 0);
-                    solidIndexCount += 4;
+                    AddIndices(solidIndices, ref solidIndexCount);
                 }
             }
+        }
+
+        private bool IsOpaque(BlockType t)
+        {
+            return t != BlockType.AIR && t != BlockType.WATER && t != BlockType.LAVA &&
+                   t != BlockType.LEAVES && t != BlockType.GLASS &&
+                   t != BlockType.DEAD_BUSH && t != BlockType.SAPLING; // Sapling, если добавишь
+        }
+
+        private void AddIndices(List<uint> indices, ref uint count)
+        {
+            indices.Add(count + 0); indices.Add(count + 1); indices.Add(count + 2);
+            indices.Add(count + 2); indices.Add(count + 3); indices.Add(count + 0);
+            count += 4;
         }
 
         public void UploadBuffers()
