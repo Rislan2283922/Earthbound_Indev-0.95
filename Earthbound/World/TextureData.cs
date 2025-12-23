@@ -25,7 +25,7 @@ namespace EarthBound.World
 
         static TextureData()
         {
-            // --- КООРДИНАТЫ (СВЕРЯЕМ С АТЛАСОМ ИЗ gen_fix_final.py) ---
+            // --- КООРДИНАТЫ ---
             var texGrassTop = GetUVs(0, 0);
             var texStone = GetUVs(1, 0);
             var texDirt = GetUVs(2, 0);
@@ -34,7 +34,7 @@ namespace EarthBound.World
             var texBrick = GetUVs(7, 0);
 
             var texTntSide = GetUVs(8, 0);
-            var texTntTop = GetUVs(8, 1); // Верх ТНТ
+            var texTntTop = GetUVs(8, 1);
             var texTntBot = GetUVs(8, 1);
 
             var texBookshelf = GetUVs(9, 0);
@@ -45,24 +45,28 @@ namespace EarthBound.World
             var texCoalOre = GetUVs(2, 1);
 
             var texLogSide = GetUVs(4, 1);
-            var texLogTop = GetUVs(5, 1); // Кольца
+            var texLogTop = GetUVs(5, 1);
 
             var texGlass = GetUVs(1, 2);
             var texDiamondOre = GetUVs(2, 2);
             var texSandstoneSide = GetUVs(3, 2);
-            var texSandstoneTop = GetUVs(3, 2); // (можно потом сделать отдельный верх)
+            var texSandstoneTop = GetUVs(3, 2);
             var texMossy = GetUVs(4, 2);
             var texObsidian = GetUVs(5, 2);
             var texDeadBush = GetUVs(7, 2);
 
+            // --- ИСПРАВЛЕНИЕ ВЕРСТАКА ---
             var texWorkbenchTop = GetUVs(11, 2);
+            // Передняя часть верстака была затерта печкой. 
+            // Используем боковую текстуру для переда (11, 3), там нарисованы инструменты, выглядит ок.
             var texWorkbenchSide = GetUVs(11, 3);
-            var texWorkbenchFront = GetUVs(12, 3); // Перед верстака (из последнего скрипта)
 
-            var texFurnaceFrontOff = GetUVs(12, 2);
-            var texFurnaceSide = GetUVs(13, 2);
-            var texFurnaceFrontOn = GetUVs(12, 3); // Не использовал в скрипте генерации, но пусть будет
-            var texFurnaceTop = GetUVs(13, 3); // Использовал для верха печки
+            // --- ИСПРАВЛЕНИЕ ПЕЧКИ ---
+            // Печка занимает квадрат 2x2 начиная с (12, 2)
+            var texFurnaceFrontOff = GetUVs(12, 2); // Выкл
+            var texFurnaceSide = GetUVs(13, 2);     // Бок
+            var texFurnaceFrontOn = GetUVs(12, 3);  // Вкл (Огонь)
+            var texFurnaceTop = GetUVs(13, 3);      // Верх
 
             var texLeaves = GetUVs(4, 3);
 
@@ -75,17 +79,21 @@ namespace EarthBound.World
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
+            // ДВЕРИ (Добавляем переменные для удобства)
+            var texDoorWoodTop = GetUVs(8, 2);
+            var texDoorWoodBot = GetUVs(8, 3);
+            var texDoorIronTop = GetUVs(9, 2);
+            var texDoorIronBot = GetUVs(9, 3);
+            var texTrapdoor = GetUVs(3, 2);
 
-            // --- НАЗНАЧЕНИЕ (К НОВЫМ ПРАВИЛЬНЫМ ID) ---
+
+            // --- НАЗНАЧЕНИЕ ---
 
             blockTypeUVCoord[BlockType.DIRT] = FullBlock(texDirt);
             blockTypeUVCoord[BlockType.STONE] = FullBlock(texStone);
             blockTypeUVCoord[BlockType.SAND] = FullBlock(texSand);
-
-            // ВОЗДУХ (Используем любую, т.к. он не рендерится, но чтобы не крашнуло)
             blockTypeUVCoord[BlockType.AIR] = FullBlock(texDirt);
 
-            // СТАРЫЕ БЛОКИ (ID 6, 7)
             blockTypeUVCoord[BlockType.LOG] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texLogTop }, { Faces.BOTTOM, texLogTop },
                 { Faces.LEFT, texLogSide }, { Faces.RIGHT, texLogSide },
@@ -93,18 +101,15 @@ namespace EarthBound.World
             };
             blockTypeUVCoord[BlockType.LEAVES] = FullBlock(texLeaves);
 
-            // СЛОЖНЫЙ GRASS (ID 1)
             blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texGrassTop }, { Faces.BOTTOM, texDirt },
                 { Faces.LEFT, texGrassSide }, { Faces.RIGHT, texGrassSide },
                 { Faces.FRONT, texGrassSide }, { Faces.BACK, texGrassSide }
             };
 
-            // ЖИДКОСТИ (ID 3 + NEW)
             blockTypeUVCoord[BlockType.WATER] = FullBlock(texWater);
             blockTypeUVCoord[BlockType.LAVA] = FullBlock(texLava);
 
-            // НОВЫЕ БЛОКИ (В КОНЦЕ)
             blockTypeUVCoord[BlockType.PLANKS] = FullBlock(texPlanks);
             blockTypeUVCoord[BlockType.BRICKS] = FullBlock(texBrick);
             blockTypeUVCoord[BlockType.COBBLESTONE] = FullBlock(texCobble);
@@ -139,16 +144,19 @@ namespace EarthBound.World
                 { Faces.FRONT, texBookshelf }, { Faces.BACK, texBookshelf }
             };
 
+            // ВЕРСТАК (Исправлено)
             blockTypeUVCoord[BlockType.WORKBENCH] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texWorkbenchTop }, { Faces.BOTTOM, texPlanks },
                 { Faces.LEFT, texWorkbenchSide }, { Faces.RIGHT, texWorkbenchSide },
-                { Faces.FRONT, texWorkbenchFront }, { Faces.BACK, texWorkbenchSide }
+                { Faces.FRONT, texWorkbenchSide }, { Faces.BACK, texWorkbenchSide } // Перед = Бок (инструменты)
             };
 
+            // ПЕЧКА (Исправлено)
             blockTypeUVCoord[BlockType.FURNACE] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texFurnaceTop }, { Faces.BOTTOM, texFurnaceTop },
                 { Faces.LEFT, texFurnaceSide }, { Faces.RIGHT, texFurnaceSide },
-                { Faces.FRONT, texFurnaceFrontOff }, { Faces.BACK, texFurnaceSide }
+                { Faces.FRONT, texFurnaceFrontOff }, { Faces.BACK, texFurnaceSide } 
+                // FrontOn можно использовать, если блок активен (нужна доп. логика в BlockData, но текстура есть)
             };
         }
 

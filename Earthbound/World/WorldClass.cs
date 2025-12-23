@@ -384,9 +384,9 @@ namespace EarthBound.World
         public bool IsBlockSolid(float x, float y, float z)
         {
             BlockType t = GetBlock(new Vector3(x, y, z));
-            return t != BlockType.AIR && t != BlockType.WATER;
+            // Лава теперь НЕ твердая (как и вода, воздух, кусты)
+            return t != BlockType.AIR && t != BlockType.WATER && t != BlockType.LAVA && t != BlockType.DEAD_BUSH;
         }
-
         public bool IsWater(float x, float y, float z)
         {
             return GetBlock(new Vector3(x, y, z)) == BlockType.WATER;

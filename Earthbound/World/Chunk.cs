@@ -401,9 +401,10 @@ namespace EarthBound.World
 
         private bool IsOpaque(BlockType t)
         {
+            // Убрали && t != BlockType.SAPLING, так как саженца пока нет
             return t != BlockType.AIR && t != BlockType.WATER && t != BlockType.LAVA &&
                    t != BlockType.LEAVES && t != BlockType.GLASS &&
-                   t != BlockType.DEAD_BUSH && t != BlockType.SAPLING; // Sapling, если добавишь
+                   t != BlockType.DEAD_BUSH;
         }
 
         private void AddIndices(List<uint> indices, ref uint count)
