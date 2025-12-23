@@ -3,9 +3,25 @@ using System.Collections.Generic;
 
 namespace EarthBound.World
 {
-    // ИСПРАВЛЕНИЕ: Вернули AIR на место (5-й индекс), новые блоки добавили В КОНЕЦ.
-    // DIRT=0, GRASS=1, STONE=2, WATER=3, SAND=4, AIR=5, LOG=6, LEAVES=7
-    public enum BlockType { DIRT, GRASS, STONE, WATER, SAND, AIR, LOG, LEAVES }
+    // ВАЖНО: Порядок первых 8 блоков НЕ МЕНЯТЬ, иначе ломаются сохранения!
+    public enum BlockType
+    {
+        DIRT,   // 0
+        GRASS,  // 1
+        STONE,  // 2
+        WATER,  // 3
+        SAND,   // 4
+        AIR,    // 5  <-- Было 5, должно остаться 5!
+        LOG,    // 6
+        LEAVES, // 7
+
+        // --- НОВЫЕ БЛОКИ (Добавляем только в конец) ---
+        LAVA,
+        PLANKS, BRICKS, COBBLESTONE, BEDROCK, GRAVEL,
+        GOLD_ORE, IRON_ORE, COAL_ORE, DIAMOND_ORE,
+        GLASS, SPONGE, SANDSTONE, MOSSY_COBBLE, OBSIDIAN,
+        TNT, BOOKSHELF, WORKBENCH, FURNACE, DEAD_BUSH
+    }
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 
@@ -30,13 +46,31 @@ namespace EarthBound.World
         {
             switch (type)
             {
+                case BlockType.BEDROCK: return -1.0f;
+                case BlockType.OBSIDIAN: return 10.0f;
+                case BlockType.LEAVES:
+                case BlockType.DEAD_BUSH: return 0.1f; // Куст ломается быстро
+                case BlockType.GLASS: return 0.3f;
                 case BlockType.GRASS: return 0.6f;
-                case BlockType.DIRT: return 0.5f;
-                case BlockType.SAND: return 0.5f;
-                case BlockType.STONE: return 1.5f;
-                case BlockType.LOG: return 2.0f;
-                case BlockType.LEAVES: return 0.2f;
-                default: return 0.0f; // AIR ломается мгновенно (но мы его не бьем)
+                case BlockType.DIRT:
+                case BlockType.SAND:
+                case BlockType.GRAVEL: return 0.5f;
+                case BlockType.PLANKS:
+                case BlockType.BOOKSHELF:
+                case BlockType.TNT: return 2.0f;
+                case BlockType.LOG:
+                case BlockType.WORKBENCH: return 2.5f;
+                case BlockType.STONE:
+                case BlockType.COBBLESTONE:
+                case BlockType.SANDSTONE:
+                case BlockType.MOSSY_COBBLE:
+                case BlockType.BRICKS:
+                case BlockType.FURNACE: return 1.5f;
+                case BlockType.IRON_ORE:
+                case BlockType.DIAMOND_ORE:
+                case BlockType.GOLD_ORE:
+                case BlockType.COAL_ORE: return 3.0f;
+                default: return 0.0f;
             }
         }
     }
