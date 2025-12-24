@@ -3,7 +3,6 @@ using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using System;
-
 namespace EarthBound
 {
     public class Camera
@@ -11,9 +10,9 @@ namespace EarthBound
         private float SCREENWIDTH;
         private float SCREENHEIGHT;
 
-        // -- MOVEMENT SETTINGS --
-        // Увеличили ускорение, чтобы персонаж сразу набирал скорость (фикс "вязкого" управления)
-        private const float ACCELERATION = 80.0f;
+    // -- MOVEMENT SETTINGS --
+    // Увеличили ускорение, чтобы персонаж сразу набирал скорость (фикс "вязкого" управления)
+    private const float ACCELERATION = 80.0f;
         private const float FRICTION = 10.0f;
         private const float AIR_FRICTION = 2.0f;
 
@@ -36,6 +35,10 @@ namespace EarthBound
         public Vector3 rawRotation;
         public Vector3 smoothRotation;
         public Vector3 velocity;
+
+        // --- NEW: Walking Distance for Audio ---
+        public float WalkDistance = 0.0f;
+        // -------------------------------------
 
         public Vector3 Front { get; private set; }
 
@@ -329,10 +332,13 @@ namespace EarthBound
             if (onGround && horizontalVel.Length > 0.1f)
             {
                 bobTimer += dt * (isSprinting ? BOB_FREQUENCY * 1.3f : BOB_FREQUENCY);
+                // --- NEW: Accumulate Distance for Steps ---
+                WalkDistance += horizontalVel.Length * dt;
             }
             else
             {
                 bobTimer = 0;
+                // Не сбрасываем WalkDistance, чтобы не сбивать ритм
             }
 
             float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;

@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using StbImageSharp; // Для загрузки картинки
+using EarthBound.Audio; // <-- NEW
 
 namespace EarthBound
 {
@@ -24,7 +25,9 @@ namespace EarthBound
         Playing,
         Paused,
         InventoryOpen,
-        Dead
+        Dead,
+        LicenseMenu, // <-- NEW
+
     }
 
     internal class Game : GameWindow
@@ -36,7 +39,15 @@ namespace EarthBound
         TextRenderer textRenderer;
         SkyRenderer skyRenderer;
         WorldTime worldTime;
+        // --- AUDIO ---
+        AudioSystem audio;
+        float nextStepDistance = 0.0f;
 
+        // --- LICENSE MENU ---
+        struct LicenseFile { public string Name; public string Path; public string Content; }
+        List<LicenseFile> licenseFiles = new List<LicenseFile>();
+        float licenseScroll = 0;
+        Texture texBtnDocument;
         public GameState CurrentState = GameState.MainMenu;
         bool isGameLoaded = false;
 
@@ -162,6 +173,8 @@ namespace EarthBound
             {
                 PerformSaveAndExit();
             }
+            if (audio != null) audio.Dispose();
+
             base.OnClosing(e);
         }
 
@@ -180,7 +193,11 @@ namespace EarthBound
 
             uiRenderer = new UIRenderer(Size.X, Size.Y);
             textRenderer = new TextRenderer(Size.X, Size.Y);
+            // Init Audio
+            audio = new AudioSystem();
 
+            // Load License Button Icon (Document)
+            texBtnDocument = new Texture("UI/Buttons/document.png");
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
 
@@ -282,6 +299,38 @@ namespace EarthBound
                         }
                         // Pass 'false' for isDead
                         camera.Update(KeyboardState, MouseState, args, world, false);
+                        // --- AUDIO LISTENER UPDATE ---
+                        audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
+                        audio.UpdateAmbient((float)args.Time, world, camera.position);
+
+                        // --- FOOTSTEPS LOGIC ---
+                        if (camera.WalkDistance > nextStepDistance)
+                        {
+                            // Trigger step
+                            nextStepDistance = camera.WalkDistance + 2.5f; // Step every 2.5 meters roughly
+
+                            // Determine material below feet
+                            Vector3 below = camera.position - Vector3.UnitY * 1.6f; // Feet check
+                            BlockType bType = world.GetBlock(below);
+
+                            // Check water first
+                            if (world.IsWater(camera.position.X, camera.position.Y - 1.0f, camera.position.Z))
+                            {
+                                audio.PlayFootstep("water", camera.position, 0.7f);
+
+                                // Play muted solid sound if walking on bottom
+                                if (bType != BlockType.AIR && bType != BlockType.WATER)
+                                {
+                                    string mat = BlockStats.GetSoundCategory(bType);
+                                    audio.PlayFootstep(mat, camera.position, 0.3f); // Muted
+                                }
+                            }
+                            else if (bType != BlockType.AIR)
+                            {
+                                string mat = BlockStats.GetSoundCategory(bType);
+                                audio.PlayFootstep(mat, camera.position);
+                            }
+                        }
                         // USE SETTINGS VALUE HERE
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
@@ -340,6 +389,12 @@ namespace EarthBound
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
                                 world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+
+                                // --- AUDIO BREAK ---
+                                string mat = BlockStats.GetSoundCategory(targetType);
+                                audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                // -------------------
+
                                 isBreaking = false;
                                 breakingTimer = 0;
                             }
@@ -361,7 +416,13 @@ namespace EarthBound
                                 if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+
+                                    // --- AUDIO PLACE ---
+                                    audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                    // -------------------
+
                                     inventory.ConsumeItem(selectedHotbarSlot, 1);
+
                                 }
                             }
                         }
@@ -553,6 +614,9 @@ namespace EarthBound
             {
                 case GameState.MainMenu:
                     RenderMainMenu();
+                    break;
+                case GameState.LicenseMenu: // <-- NEW
+                    RenderLicenseMenu();
                     break;
                 case GameState.WorldSelect:
                     RenderWorldSelect();
@@ -777,6 +841,31 @@ namespace EarthBound
             if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
             {
                 Close();
+                // Document / License Button (Top Right)
+                float docSize = 40;
+                float docX = Size.X - docSize - 20;
+                float docY = 20;
+
+                // Small bg
+                uiRenderer.DrawButton(docX, docY, docSize, docSize,
+                    MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                    MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize);
+
+                // Icon
+                uiRenderer.RenderQuadCustomVerts(
+                     new float[] { docX + 5, docY + 5, 0, 1, docX + 35, docY + 5, 1, 1, docX + 35, docY + 35, 1, 0, docX + 5, docY + 35, 0, 0 },
+                     texBtnDocument, Vector3.One, 1.0f);
+
+                // Click logic
+                if (MouseState.IsButtonPressed(MouseButton.Left))
+                {
+                    if (MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                        MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize)
+                    {
+                        LoadLicenses();
+                        CurrentState = GameState.LicenseMenu;
+                    }
+                }
             }
         }
 
@@ -944,6 +1033,97 @@ namespace EarthBound
             CurrentState = GameState.Loading;
         }
 
+        private void LoadLicenses()
+        {
+            licenseFiles.Clear();
+            if (!Directory.Exists("assets")) return;
+
+            try
+            {
+                // Find all .txt and license files
+                var files = Directory.GetFiles("assets", "*.*", SearchOption.AllDirectories)
+                    .Where(s => s.EndsWith(".txt") || s.ToLower().Contains("license"));
+
+                foreach (var f in files)
+                {
+                    string content = File.ReadAllText(f);
+                    // Simplify path for display
+                    string shortPath = Path.GetRelativePath(Directory.GetCurrentDirectory(), f);
+                    licenseFiles.Add(new LicenseFile { Name = Path.GetFileName(f), Path = shortPath, Content = content });
+                }
+            }
+            catch { }
+        }
+
+        private void RenderLicenseMenu()
+        {
+            uiRenderer.Prepare();
+            uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+
+            // Header
+            textRenderer.UpdateText("LICENSES & ASSETS");
+            textRenderer.Render((Size.X / 2) - 150, 30, 1.0f, uiRenderer.GetProjection());
+
+            // Scroll Logic
+            float scrollSpeed = 30f;
+            licenseScroll += MouseState.ScrollDelta.Y * scrollSpeed;
+            if (licenseScroll > 0) licenseScroll = 0;
+
+            float startY = 100 + licenseScroll;
+            float contentHeight = 0;
+
+            // Clip Area (Virtual, just don't draw outside Y=80 to Y=Size.Y-80)
+            // Ideally use GL.Scissor, but for now just simple render
+
+            foreach (var file in licenseFiles)
+            {
+                float y = startY + contentHeight;
+
+                // Only render if visible
+                if (y > -500 && y < Size.Y + 100)
+                {
+                    // File Name Box
+                    uiRenderer.DrawRect(50, y, Size.X - 100, 40, new Vector3(0.2f), 0.8f);
+                    textRenderer.UpdateText(file.Path);
+                    textRenderer.Render(60, y + 10, 0.4f, uiRenderer.GetProjection());
+
+                    // Content
+                    string[] lines = file.Content.Split('\n');
+                    float textY = y + 50;
+                    foreach (var line in lines)
+                    {
+                        // Simple check to not render thousands of lines offscreen
+                        if (textY > 0 && textY < Size.Y)
+                        {
+                            // Very basic text wrapping/truncating would be needed for real app,
+                            // here we just render raw
+                            string safeLine = line.Length > 80 ? line.Substring(0, 80) + "..." : line;
+                            textRenderer.UpdateText(safeLine);
+                            textRenderer.Render(60, textY, 0.3f, uiRenderer.GetProjection());
+                        }
+                        textY += 20;
+                    }
+                    contentHeight += 50 + (lines.Length * 20) + 30; // Box + Text + Margin
+                }
+                else
+                {
+                    // Calculate height without rendering
+                    string[] lines = file.Content.Split('\n');
+                    contentHeight += 50 + (lines.Length * 20) + 30;
+                }
+            }
+
+            // Scroll limit bottom
+            float minScroll = -(contentHeight - (Size.Y - 150));
+            if (contentHeight < Size.Y - 150) minScroll = 0;
+            if (licenseScroll < minScroll) licenseScroll = minScroll;
+
+            // Back Button
+            if (DrawButton("Back", 20, Size.Y - 60, 100, 40))
+            {
+                CurrentState = GameState.MainMenu;
+            }
+        }
         private void RenderCreateWorld()
         {
             uiRenderer.Prepare();

@@ -1,21 +1,19 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
-
 namespace EarthBound.World
 {
     // ВАЖНО: Порядок первых 8 блоков НЕ МЕНЯТЬ, иначе ломаются сохранения!
     public enum BlockType
     {
-        DIRT,   // 0
-        GRASS,  // 1
-        STONE,  // 2
-        WATER,  // 3
-        SAND,   // 4
-        AIR,    // 5  <-- Было 5, должно остаться 5!
-        LOG,    // 6
+        DIRT, // 0
+        GRASS, // 1
+        STONE, // 2
+        WATER, // 3
+        SAND, // 4
+        AIR, // 5 <-- Было 5, должно остаться 5!
+        LOG, // 6
         LEAVES, // 7
-
-        // --- НОВЫЕ БЛОКИ (Добавляем только в конец) ---
+                // --- НОВЫЕ БЛОКИ (Добавляем только в конец) ---
         LAVA,
         PLANKS, BRICKS, COBBLESTONE, BEDROCK, GRAVEL,
         GOLD_ORE, IRON_ORE, COAL_ORE, DIAMOND_ORE,
@@ -30,18 +28,68 @@ namespace EarthBound.World
     public struct FaceDataRaw
     {
         public static readonly Dictionary<Faces, List<Vector3>> rawVertexData = new Dictionary<Faces, List<Vector3>>
-        {
-            {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
-            {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
-            {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-            {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
-            {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-            {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
-        };
+    {
+        {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
+        {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
+        {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+        {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
+        {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+        {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
+    };
     }
 
     public static class BlockStats
     {
+        // Helper to map BlockType to Audio Folder name
+        public static string GetSoundCategory(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.GRASS:
+                case BlockType.DIRT:
+                case BlockType.LEAVES:
+                case BlockType.DEAD_BUSH:
+                case BlockType.SPONGE:
+                    return "grass";
+
+                case BlockType.STONE:
+                case BlockType.COBBLESTONE:
+                case BlockType.BRICKS:
+                case BlockType.MOSSY_COBBLE:
+                case BlockType.FURNACE:
+                case BlockType.OBSIDIAN:
+                case BlockType.SANDSTONE: // No sand sound, map to tile/gravel
+                    return "tile";
+
+                case BlockType.GRAVEL:
+                case BlockType.SAND:
+                    return "gravel"; // Or dirt if gravel missing
+
+                case BlockType.PLANKS:
+                case BlockType.LOG:
+                case BlockType.WORKBENCH:
+                case BlockType.BOOKSHELF:
+                case BlockType.TNT:
+                    return "wood";
+
+                case BlockType.GOLD_ORE:
+                case BlockType.IRON_ORE:
+                case BlockType.COAL_ORE:
+                case BlockType.DIAMOND_ORE:
+                case BlockType.GLASS:
+                    return "metal"; // Sounds clinky
+
+                case BlockType.BEDROCK:
+                    return "mech"; // Why not?
+
+                case BlockType.WATER:
+                    return "water";
+
+                default:
+                    return "grass";
+            }
+        }
+
         public static float GetHardness(BlockType type)
         {
             switch (type)
@@ -49,7 +97,7 @@ namespace EarthBound.World
                 case BlockType.BEDROCK: return -1.0f;
                 case BlockType.OBSIDIAN: return 10.0f;
                 case BlockType.LEAVES:
-                case BlockType.DEAD_BUSH: return 0.1f; // Куст ломается быстро
+                case BlockType.DEAD_BUSH: return 0.1f;
                 case BlockType.GLASS: return 0.3f;
                 case BlockType.GRASS: return 0.6f;
                 case BlockType.DIRT:
@@ -74,4 +122,5 @@ namespace EarthBound.World
             }
         }
     }
+
 }
