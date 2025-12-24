@@ -633,6 +633,38 @@ namespace EarthBound
             }
         }
 
+        private void RenderItemInfoPanel(ItemStack stack)
+        {
+            float x = 20;
+            float y = 20;
+            float w = 250;
+            float h = 80;
+
+            // Фон панели (растянутый хотбар или просто темный фон)
+            uiRenderer.DrawRect(x, y, w, h, new Vector3(0.1f, 0.1f, 0.1f), 0.7f);
+
+            // Иконка предмета
+            float iconSize = 50;
+            uiRenderer.RenderIcon3D(x + 10, y + 15, iconSize, stack.Type);
+
+            // Имя
+            string name = BlockStats.GetName(stack.Type);
+            textRenderer.UpdateText(name);
+            // Рендерим имя (Scale 0.4)
+            textRenderer.Render(x + 70, y + 15, 0.4f, uiRenderer.GetProjection());
+
+            // Описание (разбиваем на строки, если есть \n)
+            string desc = BlockStats.GetDescription(stack.Type);
+            string[] lines = desc.Split('\n');
+            float textY = y + 45;
+            foreach (var line in lines)
+            {
+                textRenderer.UpdateText(line);
+                textRenderer.Render(x + 70, textY, 0.3f, uiRenderer.GetProjection()); // Мелкий шрифт
+                textY += 15;
+            }
+        }
+
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             // Если мы в игре, меню или паузе - пытаемся сохраниться
@@ -792,28 +824,37 @@ namespace EarthBound
                         {
                             nextStepDistance = camera.WalkDistance + 2.5f;
 
-                            // Проверяем воду ПРЯМО В НОГАХ (чуть ниже центра игрока)
-                            // Позиция игрока это центр тела. Ноги примерно Y - 1.5. 
-                            // IsWater проверяет блок.
-                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 1.5f, camera.position.Z);
+                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
 
                             if (feetInWater)
                             {
-                                // Звук воды (всплеск)
                                 audio.PlayFootstep("water", camera.position, 0.8f);
                             }
                             else
                             {
-                                // Обычные блоки
-                                Vector3 below = camera.position - Vector3.UnitY * 1.6f;
-                                BlockType bType = world.GetBlock(below);
-                                if (bType != BlockType.AIR)
+                                // ФИКС ЗВУКА: Сначала проверяем блок, на котором стоим (чуть ниже ног)
+                                // Ноги примерно на Y. Земля под ногами на Y-0.01.
+                                // Если там блок (напр. полублок или мы чуть утопли) - берем его.
+                                // Если там воздух - берем блок под ним (Y-1.0).
+
+                                Vector3 underFeet = camera.position - new Vector3(0, 0.1f, 0); // Чуть ниже позиции игрока
+                                BlockType bType = world.GetBlock(underFeet);
+
+                                if (bType == BlockType.AIR || bType == BlockType.WATER)
+                                {
+                                    // Если в ногах воздух, проверяем блок под ногами (полный блок)
+                                    Vector3 below = camera.position - new Vector3(0, 1.1f, 0);
+                                    bType = world.GetBlock(below);
+                                }
+
+                                if (bType != BlockType.AIR && bType != BlockType.WATER)
                                 {
                                     string mat = BlockStats.GetSoundCategory(bType);
-                                    audio.PlayFootstep(mat, camera.position, 0.5f); // Громкость 0.5 для ходьбы
+                                    audio.PlayFootstep(mat, camera.position, 0.5f);
                                 }
                             }
                         }
+
                         // USE SETTINGS VALUE HERE
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
@@ -864,34 +905,36 @@ namespace EarthBound
                                 isBreaking = true;
                                 breakingTarget = hit.BlockPos;
                                 breakingTimer = 0;
-                                hitSoundTimer = 0; // Сброс таймера звука удара
+                                hitSoundTimer = 0;
                             }
 
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
 
-                            breakingTimer += dt;
+                            // --- NEW: Calculate Breaking Speed ---
+                            ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
+                            BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
+                            float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
 
-                            // --- ЛОГИКА ЗВУКА УДАРА (HIT) ---
-                            // Воспроизводим звук каждые 0.25 секунды пока ломаем
+                            // Speed up breaking
+                            breakingTimer += dt * speedMultiplier;
+                            // -------------------------------------
+
                             hitSoundTimer -= dt;
                             if (hitSoundTimer <= 0)
                             {
                                 string mat = BlockStats.GetSoundCategory(targetType);
                                 audio.PlayHitSound(mat, camera.position);
-                                hitSoundTimer = 0.25f; // Интервал между "тук-тук"
+                                hitSoundTimer = 0.25f;
                             }
-                            // -------------------------------
 
                             if (breakingTimer >= hardness)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
                                 world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
 
-                                // --- ЛОГИКА ЗВУКА РАЗРУШЕНИЯ (BREAK) ---
                                 string mat = BlockStats.GetSoundCategory(targetType);
                                 audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                // ---------------------------------------
 
                                 isBreaking = false;
                                 breakingTimer = 0;
@@ -901,26 +944,24 @@ namespace EarthBound
                     }
                     else { isBreaking = false; breakingTimer = 0; }
 
+
                     if (MouseState.IsButtonPressed(MouseButton.Right))
                     {
                         if (handSwing == 0) handSwing = 1.0f;
                         if (hit.Hit)
                         {
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
-                            if (current != null)
+
+                            // --- ФИКС: Проверяем, что это НЕ предмет, прежде чем ставить ---
+                            if (current != null && !BlockStats.IsItem(current.Type))
                             {
                                 Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                 Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
                                 if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-
-                                    // --- AUDIO PLACE ---
                                     audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                    // -------------------
-
                                     inventory.ConsumeItem(selectedHotbarSlot, 1);
-
                                 }
                             }
                         }
@@ -1227,14 +1268,32 @@ namespace EarthBound
                 GL.Clear(ClearBufferMask.DepthBufferBit);
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
+
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
-                Matrix4 handModel = Matrix4.CreateRotationZ(swingAngle) *
-                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
-                                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
-                                    Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+
+                Matrix4 handModel;
+
+                // --- NEW: Different transform for flat items (Tools) vs Blocks ---
+                if (BlockStats.IsItem(held.Type))
+                {
+                    handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) *
+                                // ПРИБЛИЗИЛ (Z = -0.8 вместо -1.2) и ПОДНЯЛ (Y = -0.4 вместо -0.6)
+                                Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -0.8f - (swingAngle * 0.4f));
+                }
+
+                else
+                {
+                    // Blocks
+                    handModel = Matrix4.CreateRotationZ(swingAngle) *
+                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
+                                Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
+                                Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                }
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
+
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel);
             }
@@ -1243,16 +1302,18 @@ namespace EarthBound
             if (CurrentState == GameState.Playing)
             {
                 uiRenderer.RenderCrosshair(Size.X, Size.Y);
-                // --- DRAW HP HEARTS ---
                 uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
+
+                // --- NEW: HUD INFO PANEL ---
+                ItemStack helditem = inventory.GetStack(selectedHotbarSlot);
+                if (held != null)
+                {
+                    RenderItemInfoPanel(held);
+                }
             }
 
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
 
-            if (CurrentState == GameState.InventoryOpen && inventory.DragStack != null)
-            {
-                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer);
-            }
 
             GL.BindVertexArray(0);
         }
@@ -2280,6 +2341,240 @@ namespace EarthBound.Graphics
 
 END OF FILE 'Graphics\IBO.cs'
 
+START OF FILE 'Graphics\ItemMeshGenerator.cs'
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using OpenTK.Mathematics;
+using OpenTK.Graphics.OpenGL4;
+using EarthBound.World;
+
+namespace EarthBound.Graphics
+{
+    internal static class ItemMeshGenerator
+    {
+        private static Dictionary<BlockType, VAO> meshCache = new Dictionary<BlockType, VAO>();
+        private static Dictionary<BlockType, int> indexCountCache = new Dictionary<BlockType, int>();
+        private static Bitmap atlasBitmap;
+
+        public static void Init()
+        {
+            try
+            {
+                // --- ФИКС: Добавлен поиск в папке Textures и поднятие вверх по директориям ---
+                string[] possiblePaths = {
+                    "atlas.png",
+                    "assets/atlas.png",
+                    "Textures/atlas.png",           // Если папка рядом с exe
+                    "../Textures/atlas.png",
+                    "../../Textures/atlas.png",
+                    "../../../Textures/atlas.png",  // Из bin/Debug/net8.0
+                    "../../../../Textures/atlas.png"
+                };
+
+                string foundPath = null;
+                foreach (var p in possiblePaths)
+                {
+                    if (File.Exists(p))
+                    {
+                        foundPath = p;
+                        break;
+                    }
+                }
+
+                if (foundPath != null)
+                {
+                    // Используем FileStream для безопасного чтения
+                    using (FileStream fs = new FileStream(foundPath, FileMode.Open, FileAccess.Read))
+                    {
+                        atlasBitmap = new Bitmap(fs);
+                    }
+                    Console.WriteLine($"[ITEM MESH] Atlas loaded from: {foundPath}");
+                }
+                else
+                {
+                    // Выводим текущую директорию, чтобы понять, где ищем
+                    Console.WriteLine($"[ITEM MESH ERROR] Atlas NOT found! Checked CWD: {Directory.GetCurrentDirectory()}");
+                    Console.WriteLine("[ITEM MESH ERROR] Hand items will be invisible.");
+                }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[ITEM MESH ERROR] Could not load atlas: {e.Message}");
+            }
+        }
+
+        public static void RenderItem(BlockType type, ShaderProgram shader, Matrix4 modelMatrix)
+        {
+            if (!meshCache.ContainsKey(type))
+            {
+                BuildMesh(type);
+            }
+
+            if (meshCache.ContainsKey(type))
+            {
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
+
+                VAO vao = meshCache[type];
+                int count = indexCountCache[type];
+
+                if (vao != null && count > 0)
+                {
+                    GL.Disable(EnableCap.CullFace);
+                    vao.Bind();
+                    GL.DrawElements(PrimitiveType.Triangles, count, DrawElementsType.UnsignedInt, 0);
+                    vao.Unbind();
+                    GL.Enable(EnableCap.CullFace);
+                }
+            }
+        }
+
+        private static void BuildMesh(BlockType type)
+        {
+            if (atlasBitmap == null) return;
+            if (!TextureData.blockTypeUVCoord.ContainsKey(type)) return;
+
+            var uvs = TextureData.blockTypeUVCoord[type][Faces.FRONT];
+
+            float midX = (uvs[0].X + uvs[2].X) / 2.0f;
+            float midY = (uvs[0].Y + uvs[2].Y) / 2.0f;
+
+            int spriteX = (int)Math.Floor(midX * 16);
+            int spriteY = (int)Math.Floor(midY * 16);
+
+            int startX = spriteX * 16;
+            // Корректный расчет Y для Bitmap (Top-Down) из OpenGL UV (Bottom-Up)
+            int bmpRow = (int)((1.0f - midY) * 16);
+            int startY = bmpRow * 16;
+
+            bool[,] pixels = new bool[16, 16];
+
+            for (int x = 0; x < 16; x++)
+            {
+                for (int y = 0; y < 16; y++)
+                {
+                    int bx = startX + x;
+                    int by = startY + y;
+
+                    if (bx < 0 || bx >= atlasBitmap.Width || by < 0 || by >= atlasBitmap.Height) continue;
+
+                    Color c = atlasBitmap.GetPixel(bx, by);
+                    // y при сохранении инвертируем, чтобы модель строилась снизу вверх
+                    pixels[x, (15 - y)] = c.A > 0;
+                }
+            }
+
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector2> uvCoords = new List<Vector2>();
+            List<Vector3> colors = new List<Vector3>();
+            List<uint> indices = new List<uint>();
+            uint idx = 0;
+
+            float pixelSize = 1.0f / 16.0f;
+            float thickness = 1.0f / 16.0f;
+
+            for (int x = 0; x < 16; x++)
+            {
+                for (int y = 0; y < 16; y++)
+                {
+                    if (!pixels[x, y]) continue;
+
+                    float px = (x / 16.0f) - 0.5f;
+                    float py = (y / 16.0f) - 0.5f;
+
+                    float uMin = (startX + x) / 256.0f;
+                    float uMax = (startX + x + 1) / 256.0f;
+
+                    // Пересчет UV обратно в OpenGL координаты
+                    float vMin = uvs[3].Y + (y / 256.0f);
+                    float vMax = uvs[3].Y + ((y + 1) / 256.0f);
+
+                    // Front
+                    AddQuad(verts, uvCoords, colors, indices, ref idx,
+                        new Vector3(px, py, thickness / 2),
+                        new Vector3(px + pixelSize, py, thickness / 2),
+                        new Vector3(px + pixelSize, py + pixelSize, thickness / 2),
+                        new Vector3(px, py + pixelSize, thickness / 2),
+                        new Vector2(uMin, vMin), new Vector2(uMax, vMax)
+                    );
+
+                    // Back
+                    AddQuad(verts, uvCoords, colors, indices, ref idx,
+                        new Vector3(px + pixelSize, py, -thickness / 2),
+                        new Vector3(px, py, -thickness / 2),
+                        new Vector3(px, py + pixelSize, -thickness / 2),
+                        new Vector3(px + pixelSize, py + pixelSize, -thickness / 2),
+                        new Vector2(uMin, vMin), new Vector2(uMax, vMax)
+                    );
+
+                    // Sides
+                    if (x == 0 || !pixels[x - 1, y])
+                        AddSide(verts, uvCoords, colors, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax);
+                    if (x == 15 || !pixels[x + 1, y])
+                        AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py + pixelSize, px + pixelSize, py, thickness, uMax, vMax, uMax, vMin);
+                    if (y == 0 || !pixels[x, y - 1])
+                        AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py, px, py, thickness, uMax, vMin, uMin, vMin);
+                    if (y == 15 || !pixels[x, y + 1])
+                        AddSide(verts, uvCoords, colors, indices, ref idx, px, py + pixelSize, px + pixelSize, py + pixelSize, thickness, uMin, vMax, uMax, vMax);
+                }
+            }
+
+            VAO newVao = new VAO();
+            newVao.Bind();
+            VBO vboP = new VBO(verts); newVao.LinkToVAO(0, 3, vboP);
+            VBO vboU = new VBO(uvCoords); newVao.LinkToVAO(1, 2, vboU);
+            VBO vboC = new VBO(colors); newVao.LinkToVAO(2, 3, vboC);
+            IBO newIbo = new IBO(indices);
+            newVao.Unbind();
+
+            meshCache[type] = newVao;
+            indexCountCache[type] = indices.Count;
+        }
+
+        private static void AddQuad(List<Vector3> v, List<Vector2> uv, List<Vector3> c, List<uint> i, ref uint idx,
+            Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, Vector2 uvMin, Vector2 uvMax)
+        {
+            v.Add(bl); v.Add(br); v.Add(tr); v.Add(tl);
+            uv.Add(new Vector2(uvMin.X, uvMin.Y));
+            uv.Add(new Vector2(uvMax.X, uvMin.Y));
+            uv.Add(new Vector2(uvMax.X, uvMax.Y));
+            uv.Add(new Vector2(uvMin.X, uvMax.Y));
+            for (int k = 0; k < 4; k++) c.Add(Vector3.One);
+            i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
+            i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
+            idx += 4;
+        }
+
+        private static void AddSide(List<Vector3> v, List<Vector2> uv, List<Vector3> c, List<uint> i, ref uint idx,
+           Vector3 start, Vector3 end, float thick, float u1, float v1, float u2, float v2)
+        {
+            v.Add(new Vector3(start.X, start.Y, thick / 2));
+            v.Add(new Vector3(end.X, end.Y, thick / 2));
+            v.Add(new Vector3(end.X, end.Y, -thick / 2));
+            v.Add(new Vector3(start.X, start.Y, -thick / 2));
+
+            uv.Add(new Vector2(u1, v1));
+            uv.Add(new Vector2(u2, v2));
+            uv.Add(new Vector2(u2, v2));
+            uv.Add(new Vector2(u1, v1));
+
+            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.7f));
+
+            i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
+            i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
+            idx += 4;
+        }
+
+        private static void AddSide(List<Vector3> v, List<Vector2> uv, List<Vector3> c, List<uint> i, ref uint idx,
+            float x1, float y1, float x2, float y2, float thick, float u1, float v1, float u2, float v2)
+        {
+            AddSide(v, uv, c, i, ref idx, new Vector3(x1, y1, 0), new Vector3(x2, y2, 0), thick, u1, v1, u2, v2);
+        }
+    }
+}
+END OF FILE 'Graphics\ItemMeshGenerator.cs'
+
 START OF FILE 'Graphics\ShaderProgram.cs'
 ﻿using System;
 using System.IO;
@@ -3306,65 +3601,88 @@ namespace EarthBound.UI
         }
 
         // === 3D ИКОНКА БЛОКА (ВЫСОТА ИСПРАВЛЕНА) ===
+        // === 3D ИКОНКА БЛОКА ИЛИ ПЛОСКИЙ ПРЕДМЕТ ===
         public void RenderIcon3D(float x, float y, float size, BlockType type)
         {
             Prepare();
             TexAtlas.Bind();
 
+            // --- ФИКС: Если это предмет (меч, палка), рисуем плоско ---
+            if (BlockStats.IsItem(type))
+            {
+                Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
+                List<Vector2> itemUV = uvs[Faces.FRONT];
+
+                float cx = x + size / 2.0f;
+                float cy = y + size / 2.0f;
+                float w = size * 0.8f; // Чуть меньше слота
+                float h = size * 0.8f;
+
+                float[] itemVerts = {
+                    cx - w, cy + h,  itemUV[0].X, itemUV[0].Y, // TL (OpenGL texture coords)
+                    cx + w, cy + h,  itemUV[1].X, itemUV[1].Y, // TR
+                    cx + w, cy - h,  itemUV[2].X, itemUV[2].Y, // BR
+                    cx - w, cy - h,  itemUV[3].X, itemUV[3].Y  // BL
+                };
+                // ВАЖНО: В TextureData порядок UV может отличаться, проверяем Quad
+                // Обычно [0]=TL, [1]=TR, [2]=BR, [3]=BL (если GetUVs стандартный)
+                // Но у нас RenderQuadCustomVerts рисует 2 треугольника.
+                // Vertex order: TL, TR, BR, BL
+
+                RenderQuadCustomVerts(itemVerts, TexAtlas, Vector3.One, 1.0f);
+                return;
+            }
+
+            // --- ДАЛЕЕ СТАРЫЙ КОД ДЛЯ 3D БЛОКОВ (ЗЕМЛЯ, КАМЕНЬ) ---
+
             Vector3 tint = Vector3.One;
             if (type == BlockType.LEAVES) tint = new Vector3(0.3f, 0.75f, 0.2f);
             if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f);
 
-            Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
-            List<Vector2> topUV = uvs[Faces.TOP];
-            List<Vector2> sideUV = uvs[Faces.FRONT];
+            Dictionary<Faces, List<Vector2>> uvsBlock = TextureData.blockTypeUVCoord[type];
+            List<Vector2> topUV = uvsBlock[Faces.TOP];
+            List<Vector2> sideUV = uvsBlock[Faces.FRONT];
 
             if (type == BlockType.GRASS)
             {
-                sideUV = uvs[Faces.FRONT];
-                topUV = uvs[Faces.TOP];
+                sideUV = uvsBlock[Faces.FRONT];
+                topUV = uvsBlock[Faces.TOP];
             }
 
-            // Центр иконки по X
-            float cx = x + size / 2.0f;
+            float cxB = x + size / 2.0f;
+            float cyB = y + (size * 0.35f);
 
-            // ФИКС ВЫСОТЫ:
-            // Было y + size/2. Делаем y + size * 0.35f. 
-            // Чем меньше множитель, тем выше будет блок.
-            float cy = y + (size * 0.35f);
-
-            // Размеры
-            float w = size * 0.43f;
-            float h = size * 0.22f;
-            float drop = size * 0.45f;
+            float wB = size * 0.43f;
+            float hB = size * 0.22f;
+            float dropB = size * 0.45f;
 
             // 1. ВЕРХНЯЯ ГРАНЬ
             Vector3 topTint = tint;
             if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
 
             float[] topVerts = {
-                cx - w, cy,      topUV[0].X, topUV[0].Y,
-                cx,     cy + h,  topUV[1].X, topUV[1].Y,
-                cx + w, cy,      topUV[2].X, topUV[2].Y,
-                cx,     cy - h,  topUV[3].X, topUV[3].Y
+                cxB - wB, cyB,      topUV[0].X, topUV[0].Y,
+                cxB,     cyB + hB,  topUV[1].X, topUV[1].Y,
+                cxB + wB, cyB,      topUV[2].X, topUV[2].Y,
+                cxB,     cyB - hB,  topUV[3].X, topUV[3].Y
             };
             RenderQuadCustomVerts(topVerts, TexAtlas, topTint, 1.0f);
 
             // 2. ПРАВАЯ ГРАНЬ
             float[] rightVerts = {
-                cx,      cy + h + drop, sideUV[0].X, sideUV[0].Y,
-                cx + w,  cy + drop,     sideUV[1].X, sideUV[1].Y,
-                cx + w,  cy,            sideUV[2].X, sideUV[2].Y,
-                cx,      cy + h,        sideUV[3].X, sideUV[3].Y
+                cxB,      cyB + hB + dropB, sideUV[0].X, sideUV[0].Y,
+                cxB + wB,  cyB + dropB,     sideUV[1].X, sideUV[1].Y,
+                cxB + wB,  cyB,            sideUV[2].X, sideUV[2].Y,
+                cxB,      cyB + hB,        sideUV[3].X, sideUV[3].Y
             };
             RenderQuadCustomVerts(rightVerts, TexAtlas, tint * 0.5f, 1.0f);
 
             // 3. ЛЕВАЯ ГРАНЬ
             float[] leftVerts = {
-                cx - w,  cy + drop,     sideUV[0].X, sideUV[0].Y,
-                cx,      cy + h + drop, sideUV[1].X, sideUV[1].Y,
-                cx,      cy + h,        sideUV[2].X, sideUV[2].Y,
-                cx - w,  cy,            sideUV[3].X, sideUV[3].Y
+                cxB - wB,  cyB + dropB,     sideUV[0].X, sideUV[0].Y,
+                cxB,      cyB + hB + dropB, sideUV[1].X, sideUV[1].Y,
+                cxB,      cyB + hB,        sideUV[2].X, sideUV[2].Y,
+                cxB - wB,  cyB,            sideUV[3].X, sideUV[3].Y
             };
             RenderQuadCustomVerts(leftVerts, TexAtlas, tint * 0.75f, 1.0f);
         }
@@ -3589,25 +3907,17 @@ END OF FILE 'World\Block.cs'
 START OF FILE 'World\BlockData.cs'
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
+
 namespace EarthBound.World
 {
-    // ВАЖНО: Порядок первых 8 блоков НЕ МЕНЯТЬ, иначе ломаются сохранения!
     public enum BlockType
     {
-        DIRT, // 0
-        GRASS, // 1
-        STONE, // 2
-        WATER, // 3
-        SAND, // 4
-        AIR, // 5 <-- Было 5, должно остаться 5!
-        LOG, // 6
-        LEAVES, // 7
-                // --- НОВЫЕ БЛОКИ (Добавляем только в конец) ---
-        LAVA,
+        DIRT, GRASS, STONE, WATER, SAND, AIR, LOG, LEAVES, LAVA,
         PLANKS, BRICKS, COBBLESTONE, BEDROCK, GRAVEL,
         GOLD_ORE, IRON_ORE, COAL_ORE, DIAMOND_ORE,
         GLASS, SPONGE, SANDSTONE, MOSSY_COBBLE, OBSIDIAN,
-        TNT, BOOKSHELF, WORKBENCH, FURNACE, DEAD_BUSH
+        TNT, BOOKSHELF, WORKBENCH, FURNACE, DEAD_BUSH,
+        STICK, WOOD_SWORD, WOOD_PICKAXE, WOOD_SHOVEL, WOOD_AXE
     }
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
@@ -3617,21 +3927,55 @@ namespace EarthBound.World
     public struct FaceDataRaw
     {
         public static readonly Dictionary<Faces, List<Vector3>> rawVertexData = new Dictionary<Faces, List<Vector3>>
-    {
-        {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
-        {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
-        {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-        {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
-        {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-        {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
-    };
+        {
+            {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
+            {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
+            {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+            {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
+            {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+            {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
+        };
     }
 
     public static class BlockStats
     {
-        // Helper to map BlockType to Audio Folder name
-        // В файле World/BlockData.cs
-        // Замени метод GetSoundCategory на этот:
+        public static string GetName(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.WOOD_PICKAXE: return "Wooden Pickaxe";
+                case BlockType.WOOD_AXE: return "Wooden Axe";
+                case BlockType.WOOD_SHOVEL: return "Wooden Shovel";
+                case BlockType.WOOD_SWORD: return "Wooden Sword";
+                case BlockType.STICK: return "Stick";
+                case BlockType.WORKBENCH: return "Crafting Table";
+                case BlockType.LOG: return "Oak Log";
+                case BlockType.PLANKS: return "Oak Planks";
+                case BlockType.COBBLESTONE: return "Cobblestone";
+                case BlockType.STONE: return "Stone";
+                case BlockType.GRASS: return "Grass Block";
+                case BlockType.DIRT: return "Dirt";
+                default: return type.ToString().Replace('_', ' '); // Default: "IRON_ORE" -> "IRON ORE"
+            }
+        }
+
+        public static string GetDescription(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.WOOD_PICKAXE: return "Breaks stone faster.";
+                case BlockType.WOOD_AXE: return "Chops wood and\nleaves quickly.";
+                case BlockType.WOOD_SHOVEL: return "Digs dirt and\ngravel.";
+                case BlockType.WOOD_SWORD: return "Deals damage.\nBreaks leaves.";
+                case BlockType.STICK: return "Used for crafting.";
+                case BlockType.WORKBENCH: return "Essential for\ncrafting tools.";
+                case BlockType.LOG: return "Raw wood from\ntrees.";
+                case BlockType.COBBLESTONE: return "Common stone debris.";
+                case BlockType.GRASS: return "Lush green turf.";
+                case BlockType.TNT: return "Explosive!\nHandle with care.";
+                default: return "A basic material.";
+            }
+        }
 
         public static string GetSoundCategory(BlockType type)
         {
@@ -3643,39 +3987,33 @@ namespace EarthBound.World
                 case BlockType.DEAD_BUSH:
                 case BlockType.SPONGE:
                     return "grass";
-
                 case BlockType.STONE:
                 case BlockType.COBBLESTONE:
                 case BlockType.BRICKS:
                 case BlockType.MOSSY_COBBLE:
                 case BlockType.FURNACE:
                 case BlockType.OBSIDIAN:
-                case BlockType.BEDROCK: // Бедрок звучит как камень
+                case BlockType.BEDROCK:
                 case BlockType.SANDSTONE:
-                    return "tile"; // Используем tile для камня, если stone нет, или stone если есть
-
+                    return "tile";
                 case BlockType.GRAVEL:
                 case BlockType.SAND:
                     return "gravel";
-
                 case BlockType.PLANKS:
                 case BlockType.LOG:
                 case BlockType.WORKBENCH:
                 case BlockType.BOOKSHELF:
                 case BlockType.TNT:
                     return "wood";
-
                 case BlockType.GOLD_ORE:
                 case BlockType.IRON_ORE:
                 case BlockType.COAL_ORE:
                 case BlockType.DIAMOND_ORE:
                 case BlockType.GLASS:
-                    return "metal"; // Или stone/tile, если metal звучит слишком звонко
-
+                    return "metal";
                 case BlockType.WATER:
                 case BlockType.LAVA:
                     return "water";
-
                 default:
                     return "grass";
             }
@@ -3688,7 +4026,7 @@ namespace EarthBound.World
                 case BlockType.BEDROCK: return -1.0f;
                 case BlockType.OBSIDIAN: return 10.0f;
                 case BlockType.LEAVES:
-                case BlockType.DEAD_BUSH: return 0.1f;
+                case BlockType.DEAD_BUSH: return 0.2f;
                 case BlockType.GLASS: return 0.3f;
                 case BlockType.GRASS: return 0.6f;
                 case BlockType.DIRT:
@@ -3712,8 +4050,54 @@ namespace EarthBound.World
                 default: return 0.0f;
             }
         }
-    }
 
+        public static float GetMiningSpeed(BlockType tool, BlockType target)
+        {
+            float baseSpeed = 1.0f;
+            float woodMult = 3.0f;
+
+            switch (tool)
+            {
+                case BlockType.WOOD_PICKAXE:
+                    if (target == BlockType.STONE || target == BlockType.COBBLESTONE ||
+                        target == BlockType.MOSSY_COBBLE || target == BlockType.BRICKS ||
+                        target == BlockType.FURNACE || target == BlockType.OBSIDIAN ||
+                        target == BlockType.IRON_ORE || target == BlockType.GOLD_ORE ||
+                        target == BlockType.COAL_ORE || target == BlockType.DIAMOND_ORE ||
+                        target == BlockType.SANDSTONE || target == BlockType.BEDROCK)
+                    {
+                        return woodMult;
+                    }
+                    break;
+                case BlockType.WOOD_AXE:
+                    if (target == BlockType.LOG || target == BlockType.PLANKS ||
+                        target == BlockType.WORKBENCH || target == BlockType.BOOKSHELF ||
+                        target == BlockType.TNT || target == BlockType.LEAVES)
+                    {
+                        return woodMult;
+                    }
+                    break;
+                case BlockType.WOOD_SHOVEL:
+                    if (target == BlockType.DIRT || target == BlockType.GRASS ||
+                        target == BlockType.SAND || target == BlockType.GRAVEL)
+                    {
+                        return woodMult;
+                    }
+                    break;
+                case BlockType.WOOD_SWORD:
+                    if (target == BlockType.LEAVES) return 2.0f;
+                    break;
+            }
+            return baseSpeed;
+        }
+
+        public static bool IsItem(BlockType type)
+        {
+            return type == BlockType.STICK || type == BlockType.WOOD_SWORD ||
+                   type == BlockType.WOOD_PICKAXE || type == BlockType.WOOD_SHOVEL ||
+                   type == BlockType.WOOD_AXE;
+        }
+    }
 }
 END OF FILE 'World\BlockData.cs'
 
@@ -4309,10 +4693,14 @@ namespace EarthBound.World
         private float rotationY = 0;
         private const float GRAVITY = 18.0f;
 
+        // Old block render fields
         private VAO vao;
         private VBO vboPos, vboUV, vboColor;
         private IBO ibo;
         private int indexCount;
+
+        // --- NEW: Check if it uses 3D Extrusion ---
+        private bool isFlatItem = false;
 
         public ItemEntity(Vector3 pos, BlockType type, int count = 1)
         {
@@ -4324,6 +4712,7 @@ namespace EarthBound.World
             float rx = (float)rnd.NextDouble() * 2f - 1f;
             float rz = (float)rnd.NextDouble() * 2f - 1f;
             Velocity = new Vector3(rx * 1.5f, 4.0f, rz * 1.5f);
+
             BuildMesh();
         }
 
@@ -4339,6 +4728,18 @@ namespace EarthBound.World
 
         private void BuildMesh()
         {
+            // --- Determine Render Mode ---
+            isFlatItem = BlockStats.IsItem(Type);
+
+            if (isFlatItem)
+            {
+                // Initialize the generator (lazy load atlas)
+                ItemMeshGenerator.Init();
+                // We don't build VAO here, we rely on the static Cache in ItemMeshGenerator
+                return;
+            }
+
+            // --- OLD CUBE RENDER LOGIC FOR BLOCKS ---
             List<Vector3> verts = new List<Vector3>();
             List<Vector2> uvs = new List<Vector2>();
             List<Vector3> colors = new List<Vector3>();
@@ -4347,25 +4748,16 @@ namespace EarthBound.World
 
             float scale = 0.25f;
 
-            // === ЦВЕТА ===
             Vector3 baseColor = Vector3.One;
-            // Делаем листву темнее и зеленее
             if (Type == BlockType.LEAVES) baseColor = new Vector3(0.2f, 0.6f, 0.1f);
-            // Трава (блок в руке)
             if (Type == BlockType.GRASS) baseColor = new Vector3(0.8f, 0.8f, 0.8f);
 
             foreach (Faces face in Enum.GetValues(typeof(Faces)))
             {
                 var raw = FaceDataRaw.rawVertexData[face];
                 var tex = TextureData.blockTypeUVCoord[Type][face];
-
                 Vector3 faceColor = baseColor;
-
-                // Верх травы красим сочнее
-                if (Type == BlockType.GRASS && face == Faces.TOP)
-                {
-                    faceColor = new Vector3(0.35f, 0.85f, 0.25f);
-                }
+                if (Type == BlockType.GRASS && face == Faces.TOP) faceColor = new Vector3(0.35f, 0.85f, 0.25f);
 
                 foreach (var v in raw) verts.Add(v * scale);
                 uvs.AddRange(tex);
@@ -4433,17 +4825,42 @@ namespace EarthBound.World
 
         public void Render(ShaderProgram shader)
         {
-            if (vao == null) return;
             Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
+
+            if (isFlatItem)
+            {
+                // Render as 3D Extruded Item
+                // Scale up slightly as they are smaller pixels
+                model = Matrix4.CreateScale(0.5f) * model;
+                ItemMeshGenerator.RenderItem(Type, shader, model);
+            }
+            else
+            {
+                // Render as Mini-Block
+                if (vao == null) return;
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+                vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
+            }
         }
 
+        // Render in Hand (Game.cs calls this)
         public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix)
         {
-            if (vao == null) return;
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
-            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
+            if (isFlatItem)
+            {
+                // Apply specific scaling/rotation for hand items to look like Minecraft tools
+                // Usually they are rotated 45 degrees or so, but modelMatrix from Game.cs handles main transform
+
+                // Scale flat items differently
+                Matrix4 itemScale = Matrix4.CreateScale(0.5f);
+                ItemMeshGenerator.RenderItem(Type, shader, itemScale * modelMatrix);
+            }
+            else
+            {
+                if (vao == null) return;
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
+                vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
+            }
         }
 
         public void Delete()
@@ -4973,7 +5390,7 @@ namespace EarthBound.World
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
-            int y = 15 - yFromTop;
+            int y = 15 - yFromTop; // Convert Top-Down index to Bottom-Up OpenGL UV
             float offset = 0.0005f;
 
             return new List<Vector2>()
@@ -4987,7 +5404,7 @@ namespace EarthBound.World
 
         static TextureData()
         {
-            // --- КООРДИНАТЫ ---
+            // --- BLOCKS ---
             var texGrassTop = GetUVs(0, 0);
             var texStone = GetUVs(1, 0);
             var texDirt = GetUVs(2, 0);
@@ -4998,17 +5415,13 @@ namespace EarthBound.World
             var texTntSide = GetUVs(8, 0);
             var texTntTop = GetUVs(8, 1);
             var texTntBot = GetUVs(8, 1);
-
             var texBookshelf = GetUVs(9, 0);
             var texSponge = GetUVs(10, 0);
-
             var texGoldOre = GetUVs(0, 1);
             var texIronOre = GetUVs(1, 1);
             var texCoalOre = GetUVs(2, 1);
-
             var texLogSide = GetUVs(4, 1);
             var texLogTop = GetUVs(5, 1);
-
             var texGlass = GetUVs(1, 2);
             var texDiamondOre = GetUVs(2, 2);
             var texSandstoneSide = GetUVs(3, 2);
@@ -5016,110 +5429,96 @@ namespace EarthBound.World
             var texMossy = GetUVs(4, 2);
             var texObsidian = GetUVs(5, 2);
             var texDeadBush = GetUVs(7, 2);
-
-            // --- ИСПРАВЛЕНИЕ ВЕРСТАКА ---
             var texWorkbenchTop = GetUVs(11, 2);
-            // Передняя часть верстака была затерта печкой. 
-            // Используем боковую текстуру для переда (11, 3), там нарисованы инструменты, выглядит ок.
             var texWorkbenchSide = GetUVs(11, 3);
-
-            // --- ИСПРАВЛЕНИЕ ПЕЧКИ ---
-            // Печка занимает квадрат 2x2 начиная с (12, 2)
-            var texFurnaceFrontOff = GetUVs(12, 2); // Выкл
-            var texFurnaceSide = GetUVs(13, 2);     // Бок
-            var texFurnaceFrontOn = GetUVs(12, 3);  // Вкл (Огонь)
-            var texFurnaceTop = GetUVs(13, 3);      // Верх
-
+            var texFurnaceFrontOff = GetUVs(12, 2);
+            var texFurnaceSide = GetUVs(13, 2);
+            var texFurnaceTop = GetUVs(13, 3);
             var texLeaves = GetUVs(4, 3);
-
             var texCobble = GetUVs(0, 4);
             var texBedrock = GetUVs(1, 4);
-
             var texSand = GetUVs(0, 5);
             var texGravel = GetUVs(1, 5);
-
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
-            // ДВЕРИ (Добавляем переменные для удобства)
-            var texDoorWoodTop = GetUVs(8, 2);
-            var texDoorWoodBot = GetUVs(8, 3);
-            var texDoorIronTop = GetUVs(9, 2);
-            var texDoorIronBot = GetUVs(9, 3);
-            var texTrapdoor = GetUVs(3, 2);
+            // --- FIXED TOOLS UVs ---
+            // Based on visual inspection of the atlas provided:
+            // Row 11: Sticks
+            // Row 12: Shovels
+            // Row 13: Pickaxes
+            // Row 14: Swords
+            // Row 15: Axes
 
+            var texStick = GetUVs(5, 11);
+            var texWoodShovel = GetUVs(0, 12);
+            var texWoodPick = GetUVs(0, 13);
+            var texWoodSword = GetUVs(0, 14);
+            var texWoodAxe = GetUVs(0, 15);
 
-            // --- НАЗНАЧЕНИЕ ---
+            // --- ASSIGNMENTS ---
+            void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
 
-            blockTypeUVCoord[BlockType.DIRT] = FullBlock(texDirt);
-            blockTypeUVCoord[BlockType.STONE] = FullBlock(texStone);
-            blockTypeUVCoord[BlockType.SAND] = FullBlock(texSand);
-            blockTypeUVCoord[BlockType.AIR] = FullBlock(texDirt);
+            Simple(BlockType.DIRT, texDirt);
+            Simple(BlockType.STONE, texStone);
+            Simple(BlockType.SAND, texSand);
+            Simple(BlockType.AIR, texDirt);
+            Simple(BlockType.LEAVES, texLeaves);
+            Simple(BlockType.WATER, texWater);
+            Simple(BlockType.LAVA, texLava);
+            Simple(BlockType.PLANKS, texPlanks);
+            Simple(BlockType.BRICKS, texBrick);
+            Simple(BlockType.COBBLESTONE, texCobble);
+            Simple(BlockType.MOSSY_COBBLE, texMossy);
+            Simple(BlockType.BEDROCK, texBedrock);
+            Simple(BlockType.OBSIDIAN, texObsidian);
+            Simple(BlockType.GLASS, texGlass);
+            Simple(BlockType.SPONGE, texSponge);
+            Simple(BlockType.GRAVEL, texGravel);
+            Simple(BlockType.DEAD_BUSH, texDeadBush);
+            Simple(BlockType.GOLD_ORE, texGoldOre);
+            Simple(BlockType.IRON_ORE, texIronOre);
+            Simple(BlockType.COAL_ORE, texCoalOre);
+            Simple(BlockType.DIAMOND_ORE, texDiamondOre);
 
+            // --- ITEMS MAPPING ---
+            Simple(BlockType.STICK, texStick);
+            Simple(BlockType.WOOD_SWORD, texWoodSword);
+            Simple(BlockType.WOOD_PICKAXE, texWoodPick);
+            Simple(BlockType.WOOD_SHOVEL, texWoodShovel);
+            Simple(BlockType.WOOD_AXE, texWoodAxe);
+
+            // Complex blocks
             blockTypeUVCoord[BlockType.LOG] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texLogTop }, { Faces.BOTTOM, texLogTop },
                 { Faces.LEFT, texLogSide }, { Faces.RIGHT, texLogSide },
                 { Faces.FRONT, texLogSide }, { Faces.BACK, texLogSide }
             };
-            blockTypeUVCoord[BlockType.LEAVES] = FullBlock(texLeaves);
-
             blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texGrassTop }, { Faces.BOTTOM, texDirt },
                 { Faces.LEFT, texGrassSide }, { Faces.RIGHT, texGrassSide },
                 { Faces.FRONT, texGrassSide }, { Faces.BACK, texGrassSide }
             };
+            blockTypeUVCoord[BlockType.SANDSTONE] = FullBlock(texSandstoneSide);
+            blockTypeUVCoord[BlockType.SANDSTONE][Faces.TOP] = texSandstoneTop;
+            blockTypeUVCoord[BlockType.SANDSTONE][Faces.BOTTOM] = texSandstoneTop;
 
-            blockTypeUVCoord[BlockType.WATER] = FullBlock(texWater);
-            blockTypeUVCoord[BlockType.LAVA] = FullBlock(texLava);
+            blockTypeUVCoord[BlockType.TNT] = FullBlock(texTntSide);
+            blockTypeUVCoord[BlockType.TNT][Faces.TOP] = texTntTop;
+            blockTypeUVCoord[BlockType.TNT][Faces.BOTTOM] = texTntBot;
 
-            blockTypeUVCoord[BlockType.PLANKS] = FullBlock(texPlanks);
-            blockTypeUVCoord[BlockType.BRICKS] = FullBlock(texBrick);
-            blockTypeUVCoord[BlockType.COBBLESTONE] = FullBlock(texCobble);
-            blockTypeUVCoord[BlockType.MOSSY_COBBLE] = FullBlock(texMossy);
-            blockTypeUVCoord[BlockType.BEDROCK] = FullBlock(texBedrock);
-            blockTypeUVCoord[BlockType.OBSIDIAN] = FullBlock(texObsidian);
-            blockTypeUVCoord[BlockType.GLASS] = FullBlock(texGlass);
-            blockTypeUVCoord[BlockType.SPONGE] = FullBlock(texSponge);
-            blockTypeUVCoord[BlockType.GRAVEL] = FullBlock(texGravel);
-            blockTypeUVCoord[BlockType.DEAD_BUSH] = FullBlock(texDeadBush);
+            blockTypeUVCoord[BlockType.BOOKSHELF] = FullBlock(texBookshelf);
+            blockTypeUVCoord[BlockType.BOOKSHELF][Faces.TOP] = texPlanks;
+            blockTypeUVCoord[BlockType.BOOKSHELF][Faces.BOTTOM] = texPlanks;
 
-            blockTypeUVCoord[BlockType.GOLD_ORE] = FullBlock(texGoldOre);
-            blockTypeUVCoord[BlockType.IRON_ORE] = FullBlock(texIronOre);
-            blockTypeUVCoord[BlockType.COAL_ORE] = FullBlock(texCoalOre);
-            blockTypeUVCoord[BlockType.DIAMOND_ORE] = FullBlock(texDiamondOre);
+            blockTypeUVCoord[BlockType.WORKBENCH] = FullBlock(texWorkbenchSide);
+            blockTypeUVCoord[BlockType.WORKBENCH][Faces.TOP] = texWorkbenchTop;
+            blockTypeUVCoord[BlockType.WORKBENCH][Faces.BOTTOM] = texPlanks;
 
-            blockTypeUVCoord[BlockType.SANDSTONE] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texSandstoneTop }, { Faces.BOTTOM, texSandstoneTop },
-                { Faces.LEFT, texSandstoneSide }, { Faces.RIGHT, texSandstoneSide },
-                { Faces.FRONT, texSandstoneSide }, { Faces.BACK, texSandstoneSide }
-            };
-
-            blockTypeUVCoord[BlockType.TNT] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texTntTop }, { Faces.BOTTOM, texTntBot },
-                { Faces.LEFT, texTntSide }, { Faces.RIGHT, texTntSide },
-                { Faces.FRONT, texTntSide }, { Faces.BACK, texTntSide }
-            };
-
-            blockTypeUVCoord[BlockType.BOOKSHELF] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texPlanks }, { Faces.BOTTOM, texPlanks },
-                { Faces.LEFT, texBookshelf }, { Faces.RIGHT, texBookshelf },
-                { Faces.FRONT, texBookshelf }, { Faces.BACK, texBookshelf }
-            };
-
-            // ВЕРСТАК (Исправлено)
-            blockTypeUVCoord[BlockType.WORKBENCH] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texWorkbenchTop }, { Faces.BOTTOM, texPlanks },
-                { Faces.LEFT, texWorkbenchSide }, { Faces.RIGHT, texWorkbenchSide },
-                { Faces.FRONT, texWorkbenchSide }, { Faces.BACK, texWorkbenchSide } // Перед = Бок (инструменты)
-            };
-
-            // ПЕЧКА (Исправлено)
-            blockTypeUVCoord[BlockType.FURNACE] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texFurnaceTop }, { Faces.BOTTOM, texFurnaceTop },
-                { Faces.LEFT, texFurnaceSide }, { Faces.RIGHT, texFurnaceSide },
-                { Faces.FRONT, texFurnaceFrontOff }, { Faces.BACK, texFurnaceSide } 
-                // FrontOn можно использовать, если блок активен (нужна доп. логика в BlockData, но текстура есть)
-            };
+            blockTypeUVCoord[BlockType.FURNACE] = FullBlock(texFurnaceSide);
+            blockTypeUVCoord[BlockType.FURNACE][Faces.TOP] = texFurnaceTop;
+            blockTypeUVCoord[BlockType.FURNACE][Faces.BOTTOM] = texFurnaceTop;
+            blockTypeUVCoord[BlockType.FURNACE][Faces.FRONT] = texFurnaceFrontOff;
         }
 
         private static Dictionary<Faces, List<Vector2>> FullBlock(List<Vector2> uvs)
