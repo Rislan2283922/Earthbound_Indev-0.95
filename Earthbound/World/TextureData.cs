@@ -11,7 +11,7 @@ namespace EarthBound.World
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
-            int y = 15 - yFromTop;
+            int y = 15 - yFromTop; // Convert Top-Down index to Bottom-Up OpenGL UV
             float offset = 0.0005f;
 
             return new List<Vector2>()
@@ -63,18 +63,19 @@ namespace EarthBound.World
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
-            // --- CORRECTED TOOLS UVs (Shifted by 1 row up from previous attempt) ---
-            // Row 15 (Bottom) = Breaking Overlay
-            // Row 14 = Axes
-            // Row 13 = Swords
-            // Row 12 = Pickaxes
-            // Row 11 = Shovels
+            // --- FIXED TOOLS UVs ---
+            // Based on visual inspection of the atlas provided:
+            // Row 11: Sticks
+            // Row 12: Shovels
+            // Row 13: Pickaxes
+            // Row 14: Swords
+            // Row 15: Axes
 
-            var texStick = GetUVs(5, 11);       // Stick (Row 11)
-            var texWoodShovel = GetUVs(0, 11);  // Shovel (Row 11)
-            var texWoodPick = GetUVs(0, 12);    // Pickaxe (Row 12)
-            var texWoodSword = GetUVs(0, 13);   // Sword (Row 13)
-            var texWoodAxe = GetUVs(0, 14);     // Axe (Row 14)
+            var texStick = GetUVs(5, 11);
+            var texWoodShovel = GetUVs(0, 12);
+            var texWoodPick = GetUVs(0, 13);
+            var texWoodSword = GetUVs(0, 14);
+            var texWoodAxe = GetUVs(0, 15);
 
             // --- ASSIGNMENTS ---
             void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);

@@ -3,29 +3,14 @@ using System.Collections.Generic;
 
 namespace EarthBound.World
 {
-    // IMPORTANT: The order of the first blocks MUST NOT BE CHANGED to preserve saves!
     public enum BlockType
     {
-        DIRT, // 0
-        GRASS, // 1
-        STONE, // 2
-        WATER, // 3
-        SAND, // 4
-        AIR, // 5
-        LOG, // 6
-        LEAVES, // 7
-        LAVA,
+        DIRT, GRASS, STONE, WATER, SAND, AIR, LOG, LEAVES, LAVA,
         PLANKS, BRICKS, COBBLESTONE, BEDROCK, GRAVEL,
         GOLD_ORE, IRON_ORE, COAL_ORE, DIAMOND_ORE,
         GLASS, SPONGE, SANDSTONE, MOSSY_COBBLE, OBSIDIAN,
         TNT, BOOKSHELF, WORKBENCH, FURNACE, DEAD_BUSH,
-
-        // --- NEW ITEMS (TOOLS) ---
-        STICK,
-        WOOD_SWORD,
-        WOOD_PICKAXE,
-        WOOD_SHOVEL,
-        WOOD_AXE
+        STICK, WOOD_SWORD, WOOD_PICKAXE, WOOD_SHOVEL, WOOD_AXE
     }
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
@@ -47,6 +32,44 @@ namespace EarthBound.World
 
     public static class BlockStats
     {
+        public static string GetName(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.WOOD_PICKAXE: return "Wooden Pickaxe";
+                case BlockType.WOOD_AXE: return "Wooden Axe";
+                case BlockType.WOOD_SHOVEL: return "Wooden Shovel";
+                case BlockType.WOOD_SWORD: return "Wooden Sword";
+                case BlockType.STICK: return "Stick";
+                case BlockType.WORKBENCH: return "Crafting Table";
+                case BlockType.LOG: return "Oak Log";
+                case BlockType.PLANKS: return "Oak Planks";
+                case BlockType.COBBLESTONE: return "Cobblestone";
+                case BlockType.STONE: return "Stone";
+                case BlockType.GRASS: return "Grass Block";
+                case BlockType.DIRT: return "Dirt";
+                default: return type.ToString().Replace('_', ' '); // Default: "IRON_ORE" -> "IRON ORE"
+            }
+        }
+
+        public static string GetDescription(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.WOOD_PICKAXE: return "Breaks stone faster.";
+                case BlockType.WOOD_AXE: return "Chops wood and\nleaves quickly.";
+                case BlockType.WOOD_SHOVEL: return "Digs dirt and\ngravel.";
+                case BlockType.WOOD_SWORD: return "Deals damage.\nBreaks leaves.";
+                case BlockType.STICK: return "Used for crafting.";
+                case BlockType.WORKBENCH: return "Essential for\ncrafting tools.";
+                case BlockType.LOG: return "Raw wood from\ntrees.";
+                case BlockType.COBBLESTONE: return "Common stone debris.";
+                case BlockType.GRASS: return "Lush green turf.";
+                case BlockType.TNT: return "Explosive!\nHandle with care.";
+                default: return "A basic material.";
+            }
+        }
+
         public static string GetSoundCategory(BlockType type)
         {
             switch (type)
@@ -57,7 +80,6 @@ namespace EarthBound.World
                 case BlockType.DEAD_BUSH:
                 case BlockType.SPONGE:
                     return "grass";
-
                 case BlockType.STONE:
                 case BlockType.COBBLESTONE:
                 case BlockType.BRICKS:
@@ -67,29 +89,24 @@ namespace EarthBound.World
                 case BlockType.BEDROCK:
                 case BlockType.SANDSTONE:
                     return "tile";
-
                 case BlockType.GRAVEL:
                 case BlockType.SAND:
                     return "gravel";
-
                 case BlockType.PLANKS:
                 case BlockType.LOG:
                 case BlockType.WORKBENCH:
                 case BlockType.BOOKSHELF:
                 case BlockType.TNT:
                     return "wood";
-
                 case BlockType.GOLD_ORE:
                 case BlockType.IRON_ORE:
                 case BlockType.COAL_ORE:
                 case BlockType.DIAMOND_ORE:
                 case BlockType.GLASS:
                     return "metal";
-
                 case BlockType.WATER:
                 case BlockType.LAVA:
                     return "water";
-
                 default:
                     return "grass";
             }
@@ -127,12 +144,9 @@ namespace EarthBound.World
             }
         }
 
-        // --- NEW: Calculate mining speed based on tool ---
         public static float GetMiningSpeed(BlockType tool, BlockType target)
         {
             float baseSpeed = 1.0f;
-
-            // Wooden Tools Multiplier
             float woodMult = 3.0f;
 
             switch (tool)
@@ -148,16 +162,14 @@ namespace EarthBound.World
                         return woodMult;
                     }
                     break;
-
                 case BlockType.WOOD_AXE:
                     if (target == BlockType.LOG || target == BlockType.PLANKS ||
                         target == BlockType.WORKBENCH || target == BlockType.BOOKSHELF ||
-                        target == BlockType.TNT || target == BlockType.LEAVES) // Axe breaks leaves faster too
+                        target == BlockType.TNT || target == BlockType.LEAVES)
                     {
                         return woodMult;
                     }
                     break;
-
                 case BlockType.WOOD_SHOVEL:
                     if (target == BlockType.DIRT || target == BlockType.GRASS ||
                         target == BlockType.SAND || target == BlockType.GRAVEL)
@@ -165,13 +177,10 @@ namespace EarthBound.World
                         return woodMult;
                     }
                     break;
-
                 case BlockType.WOOD_SWORD:
-                    // Swords break leaves/webs faster (generic logic)
                     if (target == BlockType.LEAVES) return 2.0f;
                     break;
             }
-
             return baseSpeed;
         }
 

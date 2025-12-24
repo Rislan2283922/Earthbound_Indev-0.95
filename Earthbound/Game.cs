@@ -167,6 +167,38 @@ namespace EarthBound
             }
         }
 
+        private void RenderItemInfoPanel(ItemStack stack)
+        {
+            float x = 20;
+            float y = 20;
+            float w = 250;
+            float h = 80;
+
+            // Фон панели (растянутый хотбар или просто темный фон)
+            uiRenderer.DrawRect(x, y, w, h, new Vector3(0.1f, 0.1f, 0.1f), 0.7f);
+
+            // Иконка предмета
+            float iconSize = 50;
+            uiRenderer.RenderIcon3D(x + 10, y + 15, iconSize, stack.Type);
+
+            // Имя
+            string name = BlockStats.GetName(stack.Type);
+            textRenderer.UpdateText(name);
+            // Рендерим имя (Scale 0.4)
+            textRenderer.Render(x + 70, y + 15, 0.4f, uiRenderer.GetProjection());
+
+            // Описание (разбиваем на строки, если есть \n)
+            string desc = BlockStats.GetDescription(stack.Type);
+            string[] lines = desc.Split('\n');
+            float textY = y + 45;
+            foreach (var line in lines)
+            {
+                textRenderer.UpdateText(line);
+                textRenderer.Render(x + 70, textY, 0.3f, uiRenderer.GetProjection()); // Мелкий шрифт
+                textY += 15;
+            }
+        }
+
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             // Если мы в игре, меню или паузе - пытаемся сохраниться
@@ -326,28 +358,37 @@ namespace EarthBound
                         {
                             nextStepDistance = camera.WalkDistance + 2.5f;
 
-                            // Проверяем воду ПРЯМО В НОГАХ (чуть ниже центра игрока)
-                            // Позиция игрока это центр тела. Ноги примерно Y - 1.5. 
-                            // IsWater проверяет блок.
-                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 1.5f, camera.position.Z);
+                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
 
                             if (feetInWater)
                             {
-                                // Звук воды (всплеск)
                                 audio.PlayFootstep("water", camera.position, 0.8f);
                             }
                             else
                             {
-                                // Обычные блоки
-                                Vector3 below = camera.position - Vector3.UnitY * 1.6f;
-                                BlockType bType = world.GetBlock(below);
-                                if (bType != BlockType.AIR)
+                                // ФИКС ЗВУКА: Сначала проверяем блок, на котором стоим (чуть ниже ног)
+                                // Ноги примерно на Y. Земля под ногами на Y-0.01.
+                                // Если там блок (напр. полублок или мы чуть утопли) - берем его.
+                                // Если там воздух - берем блок под ним (Y-1.0).
+
+                                Vector3 underFeet = camera.position - new Vector3(0, 0.1f, 0); // Чуть ниже позиции игрока
+                                BlockType bType = world.GetBlock(underFeet);
+
+                                if (bType == BlockType.AIR || bType == BlockType.WATER)
+                                {
+                                    // Если в ногах воздух, проверяем блок под ногами (полный блок)
+                                    Vector3 below = camera.position - new Vector3(0, 1.1f, 0);
+                                    bType = world.GetBlock(below);
+                                }
+
+                                if (bType != BlockType.AIR && bType != BlockType.WATER)
                                 {
                                     string mat = BlockStats.GetSoundCategory(bType);
-                                    audio.PlayFootstep(mat, camera.position, 0.5f); // Громкость 0.5 для ходьбы
+                                    audio.PlayFootstep(mat, camera.position, 0.5f);
                                 }
                             }
                         }
+
                         // USE SETTINGS VALUE HERE
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
@@ -769,11 +810,12 @@ namespace EarthBound
                 // --- NEW: Different transform for flat items (Tools) vs Blocks ---
                 if (BlockStats.IsItem(held.Type))
                 {
-                    // Like Minecraft: Hold stick/tool at an angle
-                    handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) * // Face forward
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) * // Tilt
-                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
+                    handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) *
+                                // ПРИБЛИЗИЛ (Z = -0.8 вместо -1.2) и ПОДНЯЛ (Y = -0.4 вместо -0.6)
+                                Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -0.8f - (swingAngle * 0.4f));
                 }
+
                 else
                 {
                     // Blocks
@@ -794,16 +836,18 @@ namespace EarthBound
             if (CurrentState == GameState.Playing)
             {
                 uiRenderer.RenderCrosshair(Size.X, Size.Y);
-                // --- DRAW HP HEARTS ---
                 uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
+
+                // --- NEW: HUD INFO PANEL ---
+                ItemStack helditem = inventory.GetStack(selectedHotbarSlot);
+                if (held != null)
+                {
+                    RenderItemInfoPanel(held);
+                }
             }
 
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
 
-            if (CurrentState == GameState.InventoryOpen && inventory.DragStack != null)
-            {
-                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer);
-            }
 
             GL.BindVertexArray(0);
         }
