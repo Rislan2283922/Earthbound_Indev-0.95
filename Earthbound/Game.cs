@@ -398,34 +398,36 @@ namespace EarthBound
                                 isBreaking = true;
                                 breakingTarget = hit.BlockPos;
                                 breakingTimer = 0;
-                                hitSoundTimer = 0; // Сброс таймера звука удара
+                                hitSoundTimer = 0;
                             }
 
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
 
-                            breakingTimer += dt;
+                            // --- NEW: Calculate Breaking Speed ---
+                            ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
+                            BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
+                            float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
 
-                            // --- ЛОГИКА ЗВУКА УДАРА (HIT) ---
-                            // Воспроизводим звук каждые 0.25 секунды пока ломаем
+                            // Speed up breaking
+                            breakingTimer += dt * speedMultiplier;
+                            // -------------------------------------
+
                             hitSoundTimer -= dt;
                             if (hitSoundTimer <= 0)
                             {
                                 string mat = BlockStats.GetSoundCategory(targetType);
                                 audio.PlayHitSound(mat, camera.position);
-                                hitSoundTimer = 0.25f; // Интервал между "тук-тук"
+                                hitSoundTimer = 0.25f;
                             }
-                            // -------------------------------
 
                             if (breakingTimer >= hardness)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
                                 world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
 
-                                // --- ЛОГИКА ЗВУКА РАЗРУШЕНИЯ (BREAK) ---
                                 string mat = BlockStats.GetSoundCategory(targetType);
                                 audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                // ---------------------------------------
 
                                 isBreaking = false;
                                 breakingTimer = 0;
@@ -434,6 +436,7 @@ namespace EarthBound
                         else { isBreaking = false; breakingTimer = 0; }
                     }
                     else { isBreaking = false; breakingTimer = 0; }
+
 
                     if (MouseState.IsButtonPressed(MouseButton.Right))
                     {
@@ -761,14 +764,31 @@ namespace EarthBound
                 GL.Clear(ClearBufferMask.DepthBufferBit);
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
+
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
-                Matrix4 handModel = Matrix4.CreateRotationZ(swingAngle) *
-                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
-                                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
-                                    Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+
+                Matrix4 handModel;
+
+                // --- NEW: Different transform for flat items (Tools) vs Blocks ---
+                if (BlockStats.IsItem(held.Type))
+                {
+                    // Like Minecraft: Hold stick/tool at an angle
+                    handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) * // Face forward
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) * // Tilt
+                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
+                }
+                else
+                {
+                    // Blocks
+                    handModel = Matrix4.CreateRotationZ(swingAngle) *
+                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
+                                Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
+                                Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                }
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
+
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel);
             }

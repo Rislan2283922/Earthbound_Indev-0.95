@@ -25,7 +25,7 @@ namespace EarthBound.World
 
         static TextureData()
         {
-            // --- КООРДИНАТЫ ---
+            // Existing blocks...
             var texGrassTop = GetUVs(0, 0);
             var texStone = GetUVs(1, 0);
             var texDirt = GetUVs(2, 0);
@@ -36,17 +36,13 @@ namespace EarthBound.World
             var texTntSide = GetUVs(8, 0);
             var texTntTop = GetUVs(8, 1);
             var texTntBot = GetUVs(8, 1);
-
             var texBookshelf = GetUVs(9, 0);
             var texSponge = GetUVs(10, 0);
-
             var texGoldOre = GetUVs(0, 1);
             var texIronOre = GetUVs(1, 1);
             var texCoalOre = GetUVs(2, 1);
-
             var texLogSide = GetUVs(4, 1);
             var texLogTop = GetUVs(5, 1);
-
             var texGlass = GetUVs(1, 2);
             var texDiamondOre = GetUVs(2, 2);
             var texSandstoneSide = GetUVs(3, 2);
@@ -54,110 +50,92 @@ namespace EarthBound.World
             var texMossy = GetUVs(4, 2);
             var texObsidian = GetUVs(5, 2);
             var texDeadBush = GetUVs(7, 2);
-
-            // --- ИСПРАВЛЕНИЕ ВЕРСТАКА ---
             var texWorkbenchTop = GetUVs(11, 2);
-            // Передняя часть верстака была затерта печкой. 
-            // Используем боковую текстуру для переда (11, 3), там нарисованы инструменты, выглядит ок.
             var texWorkbenchSide = GetUVs(11, 3);
-
-            // --- ИСПРАВЛЕНИЕ ПЕЧКИ ---
-            // Печка занимает квадрат 2x2 начиная с (12, 2)
-            var texFurnaceFrontOff = GetUVs(12, 2); // Выкл
-            var texFurnaceSide = GetUVs(13, 2);     // Бок
-            var texFurnaceFrontOn = GetUVs(12, 3);  // Вкл (Огонь)
-            var texFurnaceTop = GetUVs(13, 3);      // Верх
-
+            var texFurnaceFrontOff = GetUVs(12, 2);
+            var texFurnaceSide = GetUVs(13, 2);
+            var texFurnaceTop = GetUVs(13, 3);
             var texLeaves = GetUVs(4, 3);
-
             var texCobble = GetUVs(0, 4);
             var texBedrock = GetUVs(1, 4);
-
             var texSand = GetUVs(0, 5);
             var texGravel = GetUVs(1, 5);
-
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
-            // ДВЕРИ (Добавляем переменные для удобства)
-            var texDoorWoodTop = GetUVs(8, 2);
-            var texDoorWoodBot = GetUVs(8, 3);
-            var texDoorIronTop = GetUVs(9, 2);
-            var texDoorIronBot = GetUVs(9, 3);
-            var texTrapdoor = GetUVs(3, 2);
+            // --- TOOLS UVs (Based on assumption of bottom-left mapping) ---
+            // Adjust X, Y coordinates if your atlas differs!
+            // Assuming wood tools are around row 11-12
+            var texStick = GetUVs(5, 11); // Placeholder pos
+            var texWoodSword = GetUVs(0, 11);
+            var texWoodPick = GetUVs(1, 11);
+            var texWoodShovel = GetUVs(2, 11);
+            var texWoodAxe = GetUVs(3, 11);
 
+            // --- ASSIGNMENTS ---
+            // Helper for simple blocks
+            void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
 
-            // --- НАЗНАЧЕНИЕ ---
+            Simple(BlockType.DIRT, texDirt);
+            Simple(BlockType.STONE, texStone);
+            Simple(BlockType.SAND, texSand);
+            Simple(BlockType.AIR, texDirt);
+            Simple(BlockType.LEAVES, texLeaves);
+            Simple(BlockType.WATER, texWater);
+            Simple(BlockType.LAVA, texLava);
+            Simple(BlockType.PLANKS, texPlanks);
+            Simple(BlockType.BRICKS, texBrick);
+            Simple(BlockType.COBBLESTONE, texCobble);
+            Simple(BlockType.MOSSY_COBBLE, texMossy);
+            Simple(BlockType.BEDROCK, texBedrock);
+            Simple(BlockType.OBSIDIAN, texObsidian);
+            Simple(BlockType.GLASS, texGlass);
+            Simple(BlockType.SPONGE, texSponge);
+            Simple(BlockType.GRAVEL, texGravel);
+            Simple(BlockType.DEAD_BUSH, texDeadBush);
+            Simple(BlockType.GOLD_ORE, texGoldOre);
+            Simple(BlockType.IRON_ORE, texIronOre);
+            Simple(BlockType.COAL_ORE, texCoalOre);
+            Simple(BlockType.DIAMOND_ORE, texDiamondOre);
 
-            blockTypeUVCoord[BlockType.DIRT] = FullBlock(texDirt);
-            blockTypeUVCoord[BlockType.STONE] = FullBlock(texStone);
-            blockTypeUVCoord[BlockType.SAND] = FullBlock(texSand);
-            blockTypeUVCoord[BlockType.AIR] = FullBlock(texDirt);
+            // --- ITEMS ---
+            Simple(BlockType.STICK, texStick);
+            Simple(BlockType.WOOD_SWORD, texWoodSword);
+            Simple(BlockType.WOOD_PICKAXE, texWoodPick);
+            Simple(BlockType.WOOD_SHOVEL, texWoodShovel);
+            Simple(BlockType.WOOD_AXE, texWoodAxe);
 
+            // Complex blocks
             blockTypeUVCoord[BlockType.LOG] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texLogTop }, { Faces.BOTTOM, texLogTop },
                 { Faces.LEFT, texLogSide }, { Faces.RIGHT, texLogSide },
                 { Faces.FRONT, texLogSide }, { Faces.BACK, texLogSide }
             };
-            blockTypeUVCoord[BlockType.LEAVES] = FullBlock(texLeaves);
-
             blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>() {
                 { Faces.TOP, texGrassTop }, { Faces.BOTTOM, texDirt },
                 { Faces.LEFT, texGrassSide }, { Faces.RIGHT, texGrassSide },
                 { Faces.FRONT, texGrassSide }, { Faces.BACK, texGrassSide }
             };
+            blockTypeUVCoord[BlockType.SANDSTONE] = FullBlock(texSandstoneSide);
+            blockTypeUVCoord[BlockType.SANDSTONE][Faces.TOP] = texSandstoneTop;
+            blockTypeUVCoord[BlockType.SANDSTONE][Faces.BOTTOM] = texSandstoneTop;
 
-            blockTypeUVCoord[BlockType.WATER] = FullBlock(texWater);
-            blockTypeUVCoord[BlockType.LAVA] = FullBlock(texLava);
+            blockTypeUVCoord[BlockType.TNT] = FullBlock(texTntSide);
+            blockTypeUVCoord[BlockType.TNT][Faces.TOP] = texTntTop;
+            blockTypeUVCoord[BlockType.TNT][Faces.BOTTOM] = texTntBot;
 
-            blockTypeUVCoord[BlockType.PLANKS] = FullBlock(texPlanks);
-            blockTypeUVCoord[BlockType.BRICKS] = FullBlock(texBrick);
-            blockTypeUVCoord[BlockType.COBBLESTONE] = FullBlock(texCobble);
-            blockTypeUVCoord[BlockType.MOSSY_COBBLE] = FullBlock(texMossy);
-            blockTypeUVCoord[BlockType.BEDROCK] = FullBlock(texBedrock);
-            blockTypeUVCoord[BlockType.OBSIDIAN] = FullBlock(texObsidian);
-            blockTypeUVCoord[BlockType.GLASS] = FullBlock(texGlass);
-            blockTypeUVCoord[BlockType.SPONGE] = FullBlock(texSponge);
-            blockTypeUVCoord[BlockType.GRAVEL] = FullBlock(texGravel);
-            blockTypeUVCoord[BlockType.DEAD_BUSH] = FullBlock(texDeadBush);
+            blockTypeUVCoord[BlockType.BOOKSHELF] = FullBlock(texBookshelf);
+            blockTypeUVCoord[BlockType.BOOKSHELF][Faces.TOP] = texPlanks;
+            blockTypeUVCoord[BlockType.BOOKSHELF][Faces.BOTTOM] = texPlanks;
 
-            blockTypeUVCoord[BlockType.GOLD_ORE] = FullBlock(texGoldOre);
-            blockTypeUVCoord[BlockType.IRON_ORE] = FullBlock(texIronOre);
-            blockTypeUVCoord[BlockType.COAL_ORE] = FullBlock(texCoalOre);
-            blockTypeUVCoord[BlockType.DIAMOND_ORE] = FullBlock(texDiamondOre);
+            blockTypeUVCoord[BlockType.WORKBENCH] = FullBlock(texWorkbenchSide);
+            blockTypeUVCoord[BlockType.WORKBENCH][Faces.TOP] = texWorkbenchTop;
+            blockTypeUVCoord[BlockType.WORKBENCH][Faces.BOTTOM] = texPlanks;
 
-            blockTypeUVCoord[BlockType.SANDSTONE] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texSandstoneTop }, { Faces.BOTTOM, texSandstoneTop },
-                { Faces.LEFT, texSandstoneSide }, { Faces.RIGHT, texSandstoneSide },
-                { Faces.FRONT, texSandstoneSide }, { Faces.BACK, texSandstoneSide }
-            };
-
-            blockTypeUVCoord[BlockType.TNT] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texTntTop }, { Faces.BOTTOM, texTntBot },
-                { Faces.LEFT, texTntSide }, { Faces.RIGHT, texTntSide },
-                { Faces.FRONT, texTntSide }, { Faces.BACK, texTntSide }
-            };
-
-            blockTypeUVCoord[BlockType.BOOKSHELF] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texPlanks }, { Faces.BOTTOM, texPlanks },
-                { Faces.LEFT, texBookshelf }, { Faces.RIGHT, texBookshelf },
-                { Faces.FRONT, texBookshelf }, { Faces.BACK, texBookshelf }
-            };
-
-            // ВЕРСТАК (Исправлено)
-            blockTypeUVCoord[BlockType.WORKBENCH] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texWorkbenchTop }, { Faces.BOTTOM, texPlanks },
-                { Faces.LEFT, texWorkbenchSide }, { Faces.RIGHT, texWorkbenchSide },
-                { Faces.FRONT, texWorkbenchSide }, { Faces.BACK, texWorkbenchSide } // Перед = Бок (инструменты)
-            };
-
-            // ПЕЧКА (Исправлено)
-            blockTypeUVCoord[BlockType.FURNACE] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texFurnaceTop }, { Faces.BOTTOM, texFurnaceTop },
-                { Faces.LEFT, texFurnaceSide }, { Faces.RIGHT, texFurnaceSide },
-                { Faces.FRONT, texFurnaceFrontOff }, { Faces.BACK, texFurnaceSide } 
-                // FrontOn можно использовать, если блок активен (нужна доп. логика в BlockData, но текстура есть)
-            };
+            blockTypeUVCoord[BlockType.FURNACE] = FullBlock(texFurnaceSide);
+            blockTypeUVCoord[BlockType.FURNACE][Faces.TOP] = texFurnaceTop;
+            blockTypeUVCoord[BlockType.FURNACE][Faces.BOTTOM] = texFurnaceTop;
+            blockTypeUVCoord[BlockType.FURNACE][Faces.FRONT] = texFurnaceFrontOff;
         }
 
         private static Dictionary<Faces, List<Vector2>> FullBlock(List<Vector2> uvs)
