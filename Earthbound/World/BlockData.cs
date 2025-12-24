@@ -10,7 +10,9 @@ namespace EarthBound.World
         GOLD_ORE, IRON_ORE, COAL_ORE, DIAMOND_ORE,
         GLASS, SPONGE, SANDSTONE, MOSSY_COBBLE, OBSIDIAN,
         TNT, BOOKSHELF, WORKBENCH, FURNACE, DEAD_BUSH,
-        STICK, WOOD_SWORD, WOOD_PICKAXE, WOOD_SHOVEL, WOOD_AXE
+        STICK, WOOD_SWORD, WOOD_PICKAXE, WOOD_SHOVEL, WOOD_AXE,
+        // --- NEW BLOCKS ---
+        FIRE, LIGHTER, LIGHTER_ON
     }
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
@@ -48,7 +50,10 @@ namespace EarthBound.World
                 case BlockType.STONE: return "Stone";
                 case BlockType.GRASS: return "Grass Block";
                 case BlockType.DIRT: return "Dirt";
-                default: return type.ToString().Replace('_', ' '); // Default: "IRON_ORE" -> "IRON ORE"
+                case BlockType.FIRE: return "Fire";
+                case BlockType.LIGHTER: return "Lighter (Closed)";
+                case BlockType.LIGHTER_ON: return "Lighter (Open)";
+                default: return type.ToString().Replace('_', ' ');
             }
         }
 
@@ -56,17 +61,50 @@ namespace EarthBound.World
         {
             switch (type)
             {
-                case BlockType.WOOD_PICKAXE: return "Breaks stone faster.";
-                case BlockType.WOOD_AXE: return "Chops wood and\nleaves quickly.";
-                case BlockType.WOOD_SHOVEL: return "Digs dirt and\ngravel.";
-                case BlockType.WOOD_SWORD: return "Deals damage.\nBreaks leaves.";
-                case BlockType.STICK: return "Used for crafting.";
-                case BlockType.WORKBENCH: return "Essential for\ncrafting tools.";
-                case BlockType.LOG: return "Raw wood from\ntrees.";
-                case BlockType.COBBLESTONE: return "Common stone debris.";
-                case BlockType.GRASS: return "Lush green turf.";
-                case BlockType.TNT: return "Explosive!\nHandle with care.";
-                default: return "A basic material.";
+                // Tools
+                case BlockType.WOOD_PICKAXE: return "A humble start.\nSmash rocks efficiently.";
+                case BlockType.WOOD_AXE: return "Timber!\nChops wood with ease.";
+                case BlockType.WOOD_SHOVEL: return "For digging holes\nand burying secrets.";
+                case BlockType.WOOD_SWORD: return "Pointy end goes\ninto the bad guys.";
+                case BlockType.STICK: return "What's brown and sticky?\nThis stick.";
+                case BlockType.LIGHTER: return "A portable arson kit.\nLMB to Open.";
+                case BlockType.LIGHTER_ON: return "With this, you can\nburn the world :)\nRMB to Ignite.";
+
+                // Blocks
+                case BlockType.WORKBENCH: return "Where the magic happens.\nCraft new items here.";
+                case BlockType.FURNACE: return "Smelt ores and\ncook food. Hot!";
+                case BlockType.TNT: return "Boom box.\nHandle with extreme caution.";
+                case BlockType.BOOKSHELF: return "Knowledge is power.\nOr decoration.";
+                case BlockType.SPONGE: return "Thirsty block.\nSoaks up water.";
+
+                // Natural
+                case BlockType.LOG: return "Sturdy oak wood.\nSmells like nature.";
+                case BlockType.LEAVES: return "Crunchy green foliage.\nDisappears without wood.";
+                case BlockType.GRASS: return "The green carpet\nof the world.";
+                case BlockType.DIRT: return "Just dirt.\nDon't expect much.";
+                case BlockType.STONE: return "Solid as a rock.\nBecause it is one.";
+                case BlockType.COBBLESTONE: return "Messy rocks stuck together.\nGood for castles.";
+                case BlockType.MOSSY_COBBLE: return "Cobblestone that needs\na shave.";
+                case BlockType.BEDROCK: return "The unbreakable foundation.\nDon't even try.";
+                case BlockType.OBSIDIAN: return "Dark, hard, and magical.\nNeeds diamond to break.";
+                case BlockType.GRAVEL: return "Annoying gritty stones.\nFalls on your head.";
+                case BlockType.SAND: return "Coarse, rough, and\ngets everywhere.";
+                case BlockType.SANDSTONE: return "Compressed sands of time.";
+
+                // Ores
+                case BlockType.GOLD_ORE: return "Shiny but soft.\nOooh, sparkly!";
+                case BlockType.IRON_ORE: return "Industrial strength metal.\nSmelt to use.";
+                case BlockType.COAL_ORE: return "Fossilized fuel.\nKeeps the lights on.";
+                case BlockType.DIAMOND_ORE: return "A girl's best friend.\nAnd a miner's too.";
+
+                // Liquids / Misc
+                case BlockType.WATER: return "Stay hydrated.\nOr drown.";
+                case BlockType.LAVA: return "Forbidden orange juice.\nHot hot hot!";
+                case BlockType.FIRE: return "Ouch! It burns!";
+                case BlockType.GLASS: return "Invisible wall.\nDon't throw stones.";
+                case BlockType.DEAD_BUSH: return "It's dead, Jim.";
+
+                default: return "A mysterious block.\nWhat does it do?";
             }
         }
 
@@ -103,6 +141,8 @@ namespace EarthBound.World
                 case BlockType.COAL_ORE:
                 case BlockType.DIAMOND_ORE:
                 case BlockType.GLASS:
+                case BlockType.LIGHTER:
+                case BlockType.LIGHTER_ON:
                     return "metal";
                 case BlockType.WATER:
                 case BlockType.LAVA:
@@ -119,7 +159,8 @@ namespace EarthBound.World
                 case BlockType.BEDROCK: return -1.0f;
                 case BlockType.OBSIDIAN: return 10.0f;
                 case BlockType.LEAVES:
-                case BlockType.DEAD_BUSH: return 0.2f;
+                case BlockType.DEAD_BUSH:
+                case BlockType.FIRE: return 0.0f; // Fire breaks instantly
                 case BlockType.GLASS: return 0.3f;
                 case BlockType.GRASS: return 0.6f;
                 case BlockType.DIRT:
@@ -188,7 +229,7 @@ namespace EarthBound.World
         {
             return type == BlockType.STICK || type == BlockType.WOOD_SWORD ||
                    type == BlockType.WOOD_PICKAXE || type == BlockType.WOOD_SHOVEL ||
-                   type == BlockType.WOOD_AXE;
+                   type == BlockType.WOOD_AXE || type == BlockType.LIGHTER || type == BlockType.LIGHTER_ON;
         }
     }
 }

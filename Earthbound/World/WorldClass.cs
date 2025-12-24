@@ -172,6 +172,94 @@ namespace EarthBound.World
             }
         }
 
+        private float fireTimer = 0.0f;
+
+        public void TickFire(float dt)
+        {
+            fireTimer += dt;
+            if (fireTimer < 1.0f) return; // Tick fire every second
+            fireTimer = 0;
+
+            // Randomly update loaded chunks for fire spread
+            // To be efficient, we scan a random subset or rely on active updates.
+            // For this implementation, we will check random blocks in loaded chunks.
+
+            List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
+            Random rnd = new Random();
+
+            // Pick 3 random chunks to process per second
+            for (int i = 0; i < 3; i++)
+            {
+                if (keys.Count == 0) break;
+                Vector2i key = keys[rnd.Next(keys.Count)];
+                Chunk c = Chunks[key];
+
+                // Pick 10 random blocks in that chunk
+                for (int j = 0; j < 10; j++)
+                {
+                    int x = rnd.Next(Chunk.SIZE);
+                    int y = rnd.Next(Chunk.HEIGHT);
+                    int z = rnd.Next(Chunk.SIZE);
+
+                    BlockType type = c.GetBlockType(x, y, z);
+
+                    // If block is FIRE
+                    if (type == BlockType.FIRE)
+                    {
+                        // 1. Burn out (turn to air) chance
+                        if (rnd.NextDouble() < 0.3)
+                        {
+                            c.SetBlock(x, y, z, BlockType.AIR);
+                            QueueUpdate(key);
+                            continue;
+                        }
+
+                        // 2. Spread to neighbors
+                        Vector3i worldPos = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
+                        TrySpreadFire(worldPos + Vector3i.UnitX, rnd);
+                        TrySpreadFire(worldPos - Vector3i.UnitX, rnd);
+                        TrySpreadFire(worldPos + Vector3i.UnitZ, rnd);
+                        TrySpreadFire(worldPos - Vector3i.UnitZ, rnd);
+                        TrySpreadFire(worldPos + Vector3i.UnitY, rnd);
+                    }
+                }
+            }
+        }
+
+        private void TrySpreadFire(Vector3i pos, Random rnd)
+        {
+            BlockType target = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+
+            // Flammable blocks: LOG, PLANKS, LEAVES, BOOKSHELF, WORKBENCH, TNT
+            bool flammable = target == BlockType.LOG || target == BlockType.PLANKS ||
+                             target == BlockType.LEAVES || target == BlockType.BOOKSHELF ||
+                             target == BlockType.WORKBENCH || target == BlockType.TNT;
+
+            if (flammable)
+            {
+                // Chance to ignite
+                if (rnd.NextDouble() < 0.4) // 40% chance
+                {
+                    // If TNT, explode (simplified: just disappear or turn to air for now, complex TNT logic requires entities)
+                    if (target == BlockType.TNT)
+                    {
+                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+                        // Boom sound?
+                    }
+                    else
+                    {
+                        // Destroy block and place fire
+                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+                    }
+                }
+            }
+            else if (target == BlockType.AIR)
+            {
+                // Chance to spread into air if supported by flammable block?
+                // For simplicity, fire only consumes blocks in this version.
+            }
+        }
+
         public void SetBlock(int x, int y, int z, BlockType type)
         {
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
@@ -185,21 +273,23 @@ namespace EarthBound.World
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
-                // If placing water, it starts as Source (8)
-                byte data = (type == BlockType.WATER) ? (byte)8 : (byte)0;
+                // If placing water/lava, it starts as Source (8)
+                byte data = (type == BlockType.WATER || type == BlockType.LAVA) ? (byte)8 : (byte)0;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
                 // Trigger fluid update at this position and neighbors
-                ScheduleFluidUpdate(new Vector3i(x, y, z));
-                ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
-                ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
-                ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
-                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
-                ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
-                ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+                // FORCE UPDATE LAVA FIX
+                Vector3i p = new Vector3i(x, y, z);
+                ScheduleFluidUpdate(p);
+                ScheduleFluidUpdate(p + Vector3i.UnitX);
+                ScheduleFluidUpdate(p - Vector3i.UnitX);
+                ScheduleFluidUpdate(p + Vector3i.UnitY);
+                ScheduleFluidUpdate(p - Vector3i.UnitY);
+                ScheduleFluidUpdate(p + Vector3i.UnitZ);
+                ScheduleFluidUpdate(p - Vector3i.UnitZ);
 
                 // Border updates (Chunk Mesh) logic remains...
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));

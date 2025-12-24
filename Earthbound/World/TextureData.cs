@@ -64,18 +64,19 @@ namespace EarthBound.World
             var texLava = GetUVs(15, 0);
 
             // --- FIXED TOOLS UVs ---
-            // Based on visual inspection of the atlas provided:
-            // Row 11: Sticks
-            // Row 12: Shovels
-            // Row 13: Pickaxes
-            // Row 14: Swords
-            // Row 15: Axes
-
             var texStick = GetUVs(5, 11);
             var texWoodShovel = GetUVs(0, 12);
             var texWoodPick = GetUVs(0, 13);
             var texWoodSword = GetUVs(0, 14);
             var texWoodAxe = GetUVs(0, 15);
+
+            // --- NEW ITEMS: LIGHTER & FIRE ---
+            // Assuming we placed them at Row 10
+            var texLighterClosed = GetUVs(1, 10);
+            var texLighterOpen = GetUVs(2, 10);
+            var texFire1 = GetUVs(3, 10); // Anim Frame 1
+            var texFire2 = GetUVs(4, 10); // Anim Frame 2
+            var texFire3 = GetUVs(5, 10); // Anim Frame 3
 
             // --- ASSIGNMENTS ---
             void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
@@ -108,6 +109,12 @@ namespace EarthBound.World
             Simple(BlockType.WOOD_PICKAXE, texWoodPick);
             Simple(BlockType.WOOD_SHOVEL, texWoodShovel);
             Simple(BlockType.WOOD_AXE, texWoodAxe);
+
+            // --- NEW MAPPINGS ---
+            Simple(BlockType.LIGHTER, texLighterClosed);
+            Simple(BlockType.LIGHTER_ON, texLighterOpen);
+            // Fire uses the first texture by default, animation handles the rest
+            Simple(BlockType.FIRE, texFire1);
 
             // Complex blocks
             blockTypeUVCoord[BlockType.LOG] = new Dictionary<Faces, List<Vector2>>() {

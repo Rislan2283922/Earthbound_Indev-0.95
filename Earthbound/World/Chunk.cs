@@ -266,12 +266,69 @@ namespace EarthBound.World
             waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear();
             waterIndexCount = 0;
 
+            // Animation frame for fire (changes every rebuild based on time)
+            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.5) % 3;
+
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
                     for (int z = 0; z < SIZE; z++)
                     {
                         if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
                         Vector3 wPos = Position + new Vector3(x, y, z);
+                        BlockType current = chunkBlocks[x, y, z].type;
+
+                        // --- FIRE MESH GENERATION (Hashtag / 6 Plates) ---
+                        if (current == BlockType.FIRE)
+                        {
+                            // 3 textures animation offset
+                            List<Vector2> uv = TextureData.GetUVs(3 + fireFrame, 10);
+                            Vector3 tint = Vector3.One;
+
+                            // Offset to center
+                            float o = 0.5f; // Center of block
+                            float s = 0.3f; // Spacing from center
+                            float h = 0.5f; // Half height
+
+                            // We need 6 plates. 
+                            // 3 facing Forward/Back (Z-axis normal logic) -> Plates along X
+                            // 3 facing Left/Right (X-axis normal logic) -> Plates along Z
+
+                            // To make them "look forward and right", we rotate them.
+                            // Plate 1, 2, 3 (Parallel to X axis) at different Z offsets
+                            // Plate 4, 5, 6 (Parallel to Z axis) at different X offsets
+
+                            // Helper for adding a double-sided quad
+                            void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4)
+                            {
+                                solidVerts.Add(wPos + p1); solidVerts.Add(wPos + p2); solidVerts.Add(wPos + p3); solidVerts.Add(wPos + p4);
+                                solidUVs.AddRange(uv); for (int i = 0; i < 4; i++) solidColors.Add(tint);
+                                AddIndices(solidIndices, ref solidIndexCount);
+
+                                // Backside
+                                solidVerts.Add(wPos + p4); solidVerts.Add(wPos + p3); solidVerts.Add(wPos + p2); solidVerts.Add(wPos + p1);
+                                solidUVs.AddRange(uv); for (int i = 0; i < 4; i++) solidColors.Add(tint);
+                                AddIndices(solidIndices, ref solidIndexCount);
+                            }
+
+                            // 3 Plates along Z (Offset X)
+                            // Center
+                            AddFirePlate(new Vector3(0, -h, -h), new Vector3(0, -h, h), new Vector3(0, h, h), new Vector3(0, h, -h));
+                            // Left (-s)
+                            AddFirePlate(new Vector3(-s, -h, -h), new Vector3(-s, -h, h), new Vector3(-s, h, h), new Vector3(-s, h, -h));
+                            // Right (+s)
+                            AddFirePlate(new Vector3(s, -h, -h), new Vector3(s, -h, h), new Vector3(s, h, h), new Vector3(s, h, -h));
+
+                            // 3 Plates along X (Offset Z)
+                            // Center
+                            AddFirePlate(new Vector3(-h, -h, 0), new Vector3(h, -h, 0), new Vector3(h, h, 0), new Vector3(-h, h, 0));
+                            // Front (-s)
+                            AddFirePlate(new Vector3(-h, -h, -s), new Vector3(h, -h, -s), new Vector3(h, h, -s), new Vector3(-h, h, -s));
+                            // Back (+s)
+                            AddFirePlate(new Vector3(-h, -h, s), new Vector3(h, -h, s), new Vector3(h, h, s), new Vector3(-h, h, s));
+
+                            continue; // Skip standard cube generation
+                        }
+                        // --------------------------------------------------
 
                         CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world);
                         CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1, world);

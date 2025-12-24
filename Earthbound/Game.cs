@@ -62,6 +62,9 @@ namespace EarthBound
         double lastClickTime = 0;
         string currentWorldFolder = "";
         int currentSeed = 0;
+        // --- BURNING LOGIC ---
+        bool isBurning = false;
+        float burnTimer = 0.0f;
 
         int fps = 0;
         int frames = 0;
@@ -237,15 +240,13 @@ namespace EarthBound
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
             // Инициализация трещин
-            // Инициализация трещин (Breaking Animation)
             crackVAO = new VAO();
             crackVAO.Bind();
 
             crackVBO = new VBO(new List<Vector3>());
             crackUV = new VBO(new List<Vector2>());
-            crackColor = new VBO(new List<Vector3>()); // <--- Теперь это поле класса
+            crackColor = new VBO(new List<Vector3>());
 
-            // Индексы для куба (36 вершин)
             crackIBO = new IBO(new List<uint> {
                 0, 1, 2, 2, 3, 0,
                 4, 5, 6, 6, 7, 4,
@@ -255,9 +256,9 @@ namespace EarthBound
                 20, 21, 22, 22, 23, 20
             });
 
-            crackVAO.LinkToVAO(0, 3, crackVBO);   // Позиция
-            crackVAO.LinkToVAO(1, 2, crackUV);    // Текстура
-            crackVAO.LinkToVAO(2, 3, crackColor); // Цвет (чтобы не было черным)
+            crackVAO.LinkToVAO(0, 3, crackVBO);
+            crackVAO.LinkToVAO(1, 2, crackUV);
+            crackVAO.LinkToVAO(2, 3, crackColor);
 
             crackVAO.Unbind();
             crackInit = true;
@@ -268,11 +269,15 @@ namespace EarthBound
             outlineVAO.Bind();
             outlineVBO = new VBO(new List<Vector3>());
             outlineVAO.LinkToVAO(0, 3, outlineVBO);
-            // Заглушки, так как шейдер требует эти атрибуты
             outlineVAO.LinkToVAO(1, 2, new VBO(new List<Vector2>()));
             outlineVAO.LinkToVAO(2, 3, new VBO(new List<Vector3>()));
             outlineVAO.Unbind();
             outlineInit = true;
+
+            // --- ADDED LIGHTER & FIRE ---
+            // Just ensuring we start clean
+            isBurning = false;
+            burnTimer = 0;
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -321,7 +326,7 @@ namespace EarthBound
                         {
                             playerHealth -= camera.PendingDamage;
                             camera.PendingDamage = 0;
-                            camera.TriggerDamageEffect(); // Red flash & Tilt
+                            camera.TriggerDamageEffect();
 
                             if (playerHealth <= 0)
                             {
@@ -330,16 +335,63 @@ namespace EarthBound
                                 CursorState = CursorState.Normal;
                             }
                         }
-                        // Pass 'false' for isDead
+
+                        // --- FIRE & LAVA LOGIC ---
+                        Vector3 pPos = camera.position;
+                        BlockType feetBlock = world.GetBlock(pPos);
+                        BlockType legBlock = world.GetBlock(new Vector3(pPos.X, pPos.Y - 1, pPos.Z));
+
+                        // Lava Damage
+                        if (feetBlock == BlockType.LAVA || legBlock == BlockType.LAVA)
+                        {
+                            isBurning = true;
+                            burnTimer = 10.0f; // Reset burn timer to max if in lava
+                            if (hitSoundTimer <= 0)
+                            {
+                                playerHealth -= 2.0f; // Lava hurts fast
+                                camera.TriggerDamageEffect();
+                                hitSoundTimer = 0.5f;
+                            }
+                        }
+                        // Fire Damage (Standing IN fire)
+                        else if (feetBlock == BlockType.FIRE)
+                        {
+                            isBurning = true;
+                            burnTimer = 5.0f;
+                        }
+
+                        // Burning DOT
+                        if (isBurning)
+                        {
+                            burnTimer -= dt;
+                            if (burnTimer <= 0) isBurning = false;
+
+                            // Hurt periodically
+                            if (frames % 60 == 0) // Roughly once a second
+                            {
+                                playerHealth -= 1.0f;
+                                camera.TriggerDamageEffect();
+                            }
+
+                            // Extinguish in water
+                            if (feetBlock == BlockType.WATER || legBlock == BlockType.WATER)
+                            {
+                                isBurning = false;
+                                burnTimer = 0;
+                                audio.PlayFootstep("water", pPos); // Sizzle sound
+                            }
+                        }
+                        // -------------------------
+
                         camera.Update(KeyboardState, MouseState, args, world, false);
-                        // --- AUDIO LISTENER UPDATE ---
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
                         audio.UpdateAmbient((float)args.Time, world, camera.position);
 
-                        // --- FOOTSTEPS LOGIC ---
-                        // --- ОБНОВЛЕННАЯ АУДИО ЛОГИКА (Вставь в OnUpdateFrame -> Playing) ---
+                        // --- TICK FIRE & LIQUIDS ---
+                        world.TickFire(dt); // Spread fire
+                        world.TickLiquids(dt);
 
-                        // 1. Приземление (Landing)
+                        // --- FOOTSTEPS LOGIC ---
                         if (camera.JustLanded)
                         {
                             camera.JustLanded = false;
@@ -348,12 +400,10 @@ namespace EarthBound
                             if (bLand != BlockType.AIR)
                             {
                                 string mat = BlockStats.GetSoundCategory(bLand);
-                                // Звук приземления громче шагов
                                 audio.PlayFootstep(mat, camera.position, 1.0f, 1.2f);
                             }
                         }
 
-                        // 2. Шаги (Footsteps)
                         if (camera.WalkDistance > nextStepDistance)
                         {
                             nextStepDistance = camera.WalkDistance + 2.5f;
@@ -366,17 +416,11 @@ namespace EarthBound
                             }
                             else
                             {
-                                // ФИКС ЗВУКА: Сначала проверяем блок, на котором стоим (чуть ниже ног)
-                                // Ноги примерно на Y. Земля под ногами на Y-0.01.
-                                // Если там блок (напр. полублок или мы чуть утопли) - берем его.
-                                // Если там воздух - берем блок под ним (Y-1.0).
-
-                                Vector3 underFeet = camera.position - new Vector3(0, 0.1f, 0); // Чуть ниже позиции игрока
+                                Vector3 underFeet = camera.position - new Vector3(0, 0.1f, 0);
                                 BlockType bType = world.GetBlock(underFeet);
 
-                                if (bType == BlockType.AIR || bType == BlockType.WATER)
+                                if (bType == BlockType.AIR || bType == BlockType.WATER || bType == BlockType.FIRE)
                                 {
-                                    // Если в ногах воздух, проверяем блок под ногами (полный блок)
                                     Vector3 below = camera.position - new Vector3(0, 1.1f, 0);
                                     bType = world.GetBlock(below);
                                 }
@@ -389,15 +433,12 @@ namespace EarthBound
                             }
                         }
 
-                        // USE SETTINGS VALUE HERE
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
                     worldTime.Update(dt);
 
                     world.UpdateEntities(dt, camera.position, inventory);
-                    // --- FLUID PHYSICS ---
-                    world.TickLiquids(dt);
-                    // --- Scroll, Inputs, Breaking/Placing Logic (Same as before) ---
+
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
                     if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
@@ -426,12 +467,36 @@ namespace EarthBound
                         CurrentState = GameState.Paused;
                         CursorState = CursorState.Normal;
                     }
-                    
+
                     RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
 
                     if (MouseState.IsButtonDown(MouseButton.Left))
                     {
                         if (handSwing == 0) handSwing = 1.0f;
+
+                        // --- LIGHTER TOGGLE LOGIC ---
+                        ItemStack held = inventory.GetStack(selectedHotbarSlot);
+                        // Using IsButtonPressed to prevent rapid toggling
+                        if (MouseState.IsButtonPressed(MouseButton.Left))
+                        {
+                            if (held != null)
+                            {
+                                if (held.Type == BlockType.LIGHTER)
+                                {
+                                    held.Type = BlockType.LIGHTER_ON; // Open
+                                    audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); // Click sound
+                                    return; // Don't break block if toggling
+                                }
+                                else if (held.Type == BlockType.LIGHTER_ON)
+                                {
+                                    held.Type = BlockType.LIGHTER; // Close
+                                    audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position);
+                                    return;
+                                }
+                            }
+                        }
+                        // -----------------------------
+
                         if (hit.Hit)
                         {
                             if (!isBreaking || breakingTarget != hit.BlockPos)
@@ -445,14 +510,11 @@ namespace EarthBound
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
 
-                            // --- NEW: Calculate Breaking Speed ---
                             ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
                             BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
                             float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
 
-                            // Speed up breaking
                             breakingTimer += dt * speedMultiplier;
-                            // -------------------------------------
 
                             hitSoundTimer -= dt;
                             if (hitSoundTimer <= 0)
@@ -486,16 +548,32 @@ namespace EarthBound
                         {
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
 
-                            // --- ФИКС: Проверяем, что это НЕ предмет, прежде чем ставить ---
-                            if (current != null && !BlockStats.IsItem(current.Type))
+                            if (current != null)
                             {
-                                Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                                Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-                                if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
+                                // --- LIGHTER IGNITE LOGIC ---
+                                if (current.Type == BlockType.LIGHTER_ON)
                                 {
-                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-                                    audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                    inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                    // Place fire on the side of the block
+                                    Vector3i firePos = hit.BlockPos + hit.FaceNormal;
+                                    BlockType target = world.GetBlock(new Vector3(firePos.X, firePos.Y, firePos.Z));
+
+                                    if (target == BlockType.AIR)
+                                    {
+                                        world.SetBlock(firePos.X, firePos.Y, firePos.Z, BlockType.FIRE);
+                                        audio.PlayPlaceSound(BlockType.GRASS, new Vector3(firePos.X, firePos.Y, firePos.Z)); // Whoosh
+                                    }
+                                }
+                                // Standard block placement
+                                else if (!BlockStats.IsItem(current.Type))
+                                {
+                                    Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                    Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
+                                    if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
+                                    {
+                                        world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                                        audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                        inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                    }
                                 }
                             }
                         }
@@ -618,26 +696,23 @@ namespace EarthBound
 
                 if (loadedData != null && loadedData.Y > -50)
                 {
-                    loadedData.ApplyToGame(camera, inventory);
+                    // Pass burning state
+                    loadedData.ApplyToGame(camera, inventory, out isBurning, out burnTimer);
                     playerHealth = loadedData.Health;
 
-                    // --- ФИКС: Сбрасываем физику падения, чтобы не умереть при входе ---
                     camera.ResetFallState();
 
-                    // --- ФИКС: Если загрузились мертвыми ---
                     if (playerHealth <= 0)
                     {
                         playerHealth = 0;
-                        // Говорим камере, где кружиться (вокруг загруженной позиции)
                         camera.SetDeathState(camera.position);
                         CurrentState = GameState.Dead;
                         CursorState = CursorState.Normal;
-                        return; // Прерываем загрузку игры, идем в экран смерти
+                        return;
                     }
                 }
                 else
                 {
-                    // Логика поиска спавна для нового игрока
                     int sX = 0;
                     int sZ = 0;
                     for (int y = 120; y > 0; y--)
@@ -656,12 +731,14 @@ namespace EarthBound
                         }
                     }
 
-                    // --- ФИКС: Сбрасываем физику для нового игрока ---
                     camera.ResetFallState();
                     playerHealth = 20.0f;
+                    isBurning = false;
+                    burnTimer = 0;
 
+                    // Save initial
                     PlayerData newData = new PlayerData();
-                    newData.SetFromGame(camera, inventory);
+                    newData.SetFromGame(camera, inventory, false, 0);
                     newData.Health = playerHealth;
                     SaveManager.SavePlayer(currentWorldFolder, "Player", newData);
                 }
@@ -723,11 +800,13 @@ namespace EarthBound
 
             bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
 
-            // Set Sky Color based on time (if not underwater)
             Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
+
+            // Red tint if burning
+            if (isBurning) finalFogColor = Vector3.Lerp(finalFogColor, new Vector3(0.6f, 0.1f, 0.0f), 0.5f);
+
             GL.ClearColor(finalFogColor.X, finalFogColor.Y, finalFogColor.Z, 1.0f);
 
-            // 1. RENDER SKY FIRST (Behind everything)
             if (!isUnderwater && world != null)
             {
                 skyRenderer.Render(camera, worldTime);
@@ -737,13 +816,16 @@ namespace EarthBound
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
 
-            // --- NEW: Pass Global Light to Shader ---
-            // If underwater, dim light a bit
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
+            // Dim light if burning to make fire look brighter
+            if (isBurning) globalLight *= 0.8f;
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
-            // ----------------------------------------
 
-            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, camera.DamageFlash));
+            // Add RED overlay intensity if burning
+            float flash = camera.DamageFlash;
+            if (isBurning) flash = Math.Max(flash, 0.3f + (MathF.Sin((float)TimeSinceStart() * 10) * 0.1f));
+
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, flash));
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
 
             Matrix4 model = Matrix4.Identity;
@@ -759,7 +841,6 @@ namespace EarthBound
                 Matrix4 viewProj = view * projection;
 
                 GL.Disable(EnableCap.Blend);
-                // Передаем camera.position
                 world.RenderSolid(shader, viewProj, camera.position);
 
                 GL.Enable(EnableCap.Blend);
@@ -768,11 +849,8 @@ namespace EarthBound
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
-                // Передаем camera.position
                 world.RenderTransparent(shader, viewProj, camera.position);
 
-
-                // --- OUTLINE RENDER ---
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {
@@ -804,21 +882,16 @@ namespace EarthBound
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
-
                 Matrix4 handModel;
 
-                // --- NEW: Different transform for flat items (Tools) vs Blocks ---
                 if (BlockStats.IsItem(held.Type))
                 {
                     handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
                                 Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) *
-                                // ПРИБЛИЗИЛ (Z = -0.8 вместо -1.2) и ПОДНЯЛ (Y = -0.4 вместо -0.6)
                                 Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -0.8f - (swingAngle * 0.4f));
                 }
-
                 else
                 {
-                    // Blocks
                     handModel = Matrix4.CreateRotationZ(swingAngle) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
                                 Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
@@ -838,8 +911,39 @@ namespace EarthBound
                 uiRenderer.RenderCrosshair(Size.X, Size.Y);
                 uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
 
-                // --- NEW: HUD INFO PANEL ---
-                ItemStack helditem = inventory.GetStack(selectedHotbarSlot);
+                // --- FIRE OVERLAY ---
+                if (isBurning)
+                {
+                    // Animate 3 textures
+                    int frame = (int)(TimeSinceStart() / 0.15f) % 3;
+                    Texture fireTex = uiRenderer.TexAtlas; // Placeholder if using atlas
+                                                           // Actually, we need UVs from TextureData. We can manually draw Quad with Atlas.
+
+                    // Simple hack: Draw a full screen quad at bottom with fire texture logic
+                    // Or reuse RenderQuadCustomVerts if we have UVs
+                    List<Vector2> fireUVs = TextureData.blockTypeUVCoord[BlockType.FIRE][Faces.FRONT];
+                    // To animate, we need offset. 
+                    // Fire textures are at Row 10, Cols 3,4,5.
+                    // Fire1: x=3, Fire2: x=4, Fire3: x=5.
+
+                    float step = 1f / 16f;
+                    float uStart = (3 + frame) * step;
+                    float vStart = 5 * step; // Row 10 from top = 15-10 = 5 from bottom? 
+                    // Check TextureData: GetUVs(x, 10) -> y = 15-10 = 5. Correct.
+
+                    float[] fVerts = {
+                        0, Size.Y - 300,  uStart, vStart + step, // TL
+                        Size.X, Size.Y - 300, uStart + step, vStart + step, // TR
+                        Size.X, Size.Y,       uStart + step, vStart, // BR
+                        0, Size.Y,            uStart, vStart  // BL
+                    };
+
+                    // Fire texture usually has alpha, but here we render it on UI.
+                    // Tint it orange
+                    uiRenderer.RenderQuadCustomVerts(fVerts, uiRenderer.TexAtlas, new Vector3(1f, 0.8f, 0.8f), 0.9f);
+                }
+                // --------------------
+
                 if (held != null)
                 {
                     RenderItemInfoPanel(held);
@@ -847,7 +951,6 @@ namespace EarthBound
             }
 
             uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
-
 
             GL.BindVertexArray(0);
         }
@@ -1362,7 +1465,6 @@ namespace EarthBound
         {
             if (world != null && !string.IsNullOrEmpty(currentWorldFolder))
             {
-                // --- 1. РЕНДЕР ДЛЯ ИКОНКИ МИРА ---
                 GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
                 shader.Bind();
 
@@ -1393,17 +1495,15 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
                 Matrix4 viewProj = view * projection;
-                // Передаем camera.position
                 world.RenderSolid(shader, viewProj, camera.position);
                 world.RenderTransparent(shader, viewProj, camera.position);
 
 
-                // --- 2. СОХРАНЯЕМ ИКОНКУ ---
                 SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);
 
-                // --- 3. СОХРАНЯЕМ ИГРОКА ---
                 PlayerData pd = new PlayerData();
-                pd.SetFromGame(camera, inventory);
+                // --- SAVE BURNING STATE ---
+                pd.SetFromGame(camera, inventory, isBurning, burnTimer);
 
                 if (CurrentState == GameState.Dead)
                 {
@@ -1416,20 +1516,16 @@ namespace EarthBound
                 pd.Health = playerHealth;
                 SaveManager.SavePlayer(currentWorldFolder, "Player", pd);
 
-                // --- 4. СОХРАНЯЕМ МИР (ЧАНКИ / БЛОКИ) ---
                 Console.WriteLine($"[GAME] Saving world to: {currentWorldFolder}");
                 world.SaveWorld(currentWorldFolder);
 
-                // --- 5. ОБНОВЛЯЕМ МЕТАДАННЫЕ МИРА ---
                 SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed, worldTime.CurrentTime);
             }
 
-            // --- 6. ОЧИСТКА И ВЫХОД ---
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();
         }
-
 
 
 
