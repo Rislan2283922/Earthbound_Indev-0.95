@@ -444,20 +444,17 @@ namespace EarthBound
                         if (hit.Hit)
                         {
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
-                            if (current != null)
+
+                            // --- ФИКС: Проверяем, что это НЕ предмет, прежде чем ставить ---
+                            if (current != null && !BlockStats.IsItem(current.Type))
                             {
                                 Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                 Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
                                 if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-
-                                    // --- AUDIO PLACE ---
                                     audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                    // -------------------
-
                                     inventory.ConsumeItem(selectedHotbarSlot, 1);
-
                                 }
                             }
                         }

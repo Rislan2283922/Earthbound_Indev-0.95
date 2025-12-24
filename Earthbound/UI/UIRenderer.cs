@@ -212,65 +212,88 @@ namespace EarthBound.UI
         }
 
         // === 3D ИКОНКА БЛОКА (ВЫСОТА ИСПРАВЛЕНА) ===
+        // === 3D ИКОНКА БЛОКА ИЛИ ПЛОСКИЙ ПРЕДМЕТ ===
         public void RenderIcon3D(float x, float y, float size, BlockType type)
         {
             Prepare();
             TexAtlas.Bind();
 
+            // --- ФИКС: Если это предмет (меч, палка), рисуем плоско ---
+            if (BlockStats.IsItem(type))
+            {
+                Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
+                List<Vector2> itemUV = uvs[Faces.FRONT];
+
+                float cx = x + size / 2.0f;
+                float cy = y + size / 2.0f;
+                float w = size * 0.8f; // Чуть меньше слота
+                float h = size * 0.8f;
+
+                float[] itemVerts = {
+                    cx - w, cy + h,  itemUV[0].X, itemUV[0].Y, // TL (OpenGL texture coords)
+                    cx + w, cy + h,  itemUV[1].X, itemUV[1].Y, // TR
+                    cx + w, cy - h,  itemUV[2].X, itemUV[2].Y, // BR
+                    cx - w, cy - h,  itemUV[3].X, itemUV[3].Y  // BL
+                };
+                // ВАЖНО: В TextureData порядок UV может отличаться, проверяем Quad
+                // Обычно [0]=TL, [1]=TR, [2]=BR, [3]=BL (если GetUVs стандартный)
+                // Но у нас RenderQuadCustomVerts рисует 2 треугольника.
+                // Vertex order: TL, TR, BR, BL
+
+                RenderQuadCustomVerts(itemVerts, TexAtlas, Vector3.One, 1.0f);
+                return;
+            }
+
+            // --- ДАЛЕЕ СТАРЫЙ КОД ДЛЯ 3D БЛОКОВ (ЗЕМЛЯ, КАМЕНЬ) ---
+
             Vector3 tint = Vector3.One;
             if (type == BlockType.LEAVES) tint = new Vector3(0.3f, 0.75f, 0.2f);
             if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f);
 
-            Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
-            List<Vector2> topUV = uvs[Faces.TOP];
-            List<Vector2> sideUV = uvs[Faces.FRONT];
+            Dictionary<Faces, List<Vector2>> uvsBlock = TextureData.blockTypeUVCoord[type];
+            List<Vector2> topUV = uvsBlock[Faces.TOP];
+            List<Vector2> sideUV = uvsBlock[Faces.FRONT];
 
             if (type == BlockType.GRASS)
             {
-                sideUV = uvs[Faces.FRONT];
-                topUV = uvs[Faces.TOP];
+                sideUV = uvsBlock[Faces.FRONT];
+                topUV = uvsBlock[Faces.TOP];
             }
 
-            // Центр иконки по X
-            float cx = x + size / 2.0f;
+            float cxB = x + size / 2.0f;
+            float cyB = y + (size * 0.35f);
 
-            // ФИКС ВЫСОТЫ:
-            // Было y + size/2. Делаем y + size * 0.35f. 
-            // Чем меньше множитель, тем выше будет блок.
-            float cy = y + (size * 0.35f);
-
-            // Размеры
-            float w = size * 0.43f;
-            float h = size * 0.22f;
-            float drop = size * 0.45f;
+            float wB = size * 0.43f;
+            float hB = size * 0.22f;
+            float dropB = size * 0.45f;
 
             // 1. ВЕРХНЯЯ ГРАНЬ
             Vector3 topTint = tint;
             if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
 
             float[] topVerts = {
-                cx - w, cy,      topUV[0].X, topUV[0].Y,
-                cx,     cy + h,  topUV[1].X, topUV[1].Y,
-                cx + w, cy,      topUV[2].X, topUV[2].Y,
-                cx,     cy - h,  topUV[3].X, topUV[3].Y
+                cxB - wB, cyB,      topUV[0].X, topUV[0].Y,
+                cxB,     cyB + hB,  topUV[1].X, topUV[1].Y,
+                cxB + wB, cyB,      topUV[2].X, topUV[2].Y,
+                cxB,     cyB - hB,  topUV[3].X, topUV[3].Y
             };
             RenderQuadCustomVerts(topVerts, TexAtlas, topTint, 1.0f);
 
             // 2. ПРАВАЯ ГРАНЬ
             float[] rightVerts = {
-                cx,      cy + h + drop, sideUV[0].X, sideUV[0].Y,
-                cx + w,  cy + drop,     sideUV[1].X, sideUV[1].Y,
-                cx + w,  cy,            sideUV[2].X, sideUV[2].Y,
-                cx,      cy + h,        sideUV[3].X, sideUV[3].Y
+                cxB,      cyB + hB + dropB, sideUV[0].X, sideUV[0].Y,
+                cxB + wB,  cyB + dropB,     sideUV[1].X, sideUV[1].Y,
+                cxB + wB,  cyB,            sideUV[2].X, sideUV[2].Y,
+                cxB,      cyB + hB,        sideUV[3].X, sideUV[3].Y
             };
             RenderQuadCustomVerts(rightVerts, TexAtlas, tint * 0.5f, 1.0f);
 
             // 3. ЛЕВАЯ ГРАНЬ
             float[] leftVerts = {
-                cx - w,  cy + drop,     sideUV[0].X, sideUV[0].Y,
-                cx,      cy + h + drop, sideUV[1].X, sideUV[1].Y,
-                cx,      cy + h,        sideUV[2].X, sideUV[2].Y,
-                cx - w,  cy,            sideUV[3].X, sideUV[3].Y
+                cxB - wB,  cyB + dropB,     sideUV[0].X, sideUV[0].Y,
+                cxB,      cyB + hB + dropB, sideUV[1].X, sideUV[1].Y,
+                cxB,      cyB + hB,        sideUV[2].X, sideUV[2].Y,
+                cxB - wB,  cyB,            sideUV[3].X, sideUV[3].Y
             };
             RenderQuadCustomVerts(leftVerts, TexAtlas, tint * 0.75f, 1.0f);
         }

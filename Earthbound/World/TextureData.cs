@@ -11,6 +11,7 @@ namespace EarthBound.World
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
+            // OpenGL UV starts from Bottom-Left (0,0), so we inverse Y
             int y = 15 - yFromTop;
             float offset = 0.0005f;
 
@@ -25,7 +26,7 @@ namespace EarthBound.World
 
         static TextureData()
         {
-            // Existing blocks...
+            // --- BLOCKS ---
             var texGrassTop = GetUVs(0, 0);
             var texStone = GetUVs(1, 0);
             var texDirt = GetUVs(2, 0);
@@ -63,17 +64,21 @@ namespace EarthBound.World
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
-            // --- TOOLS UVs (Based on assumption of bottom-left mapping) ---
-            // Adjust X, Y coordinates if your atlas differs!
-            // Assuming wood tools are around row 11-12
-            var texStick = GetUVs(5, 11); // Placeholder pos
-            var texWoodSword = GetUVs(0, 11);
-            var texWoodPick = GetUVs(1, 11);
-            var texWoodShovel = GetUVs(2, 11);
-            var texWoodAxe = GetUVs(3, 11);
+            // --- CORRECTED TOOLS UVs ---
+            // Column 0 = Wood
+            // Row 11 = Stick (Column 5)
+            // Row 12 = Shovels
+            // Row 13 = Pickaxes
+            // Row 14 = Swords
+            // Row 15 = Axes
+
+            var texStick = GetUVs(5, 11);       // Stick is usually diagonal near coal
+            var texWoodShovel = GetUVs(0, 12);  // Row 12, Col 0
+            var texWoodPick = GetUVs(0, 13);    // Row 13, Col 0
+            var texWoodSword = GetUVs(0, 14);   // Row 14, Col 0
+            var texWoodAxe = GetUVs(0, 15);     // Row 15, Col 0 (Bottom)
 
             // --- ASSIGNMENTS ---
-            // Helper for simple blocks
             void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
 
             Simple(BlockType.DIRT, texDirt);
@@ -98,7 +103,7 @@ namespace EarthBound.World
             Simple(BlockType.COAL_ORE, texCoalOre);
             Simple(BlockType.DIAMOND_ORE, texDiamondOre);
 
-            // --- ITEMS ---
+            // --- ITEMS MAPPING ---
             Simple(BlockType.STICK, texStick);
             Simple(BlockType.WOOD_SWORD, texWoodSword);
             Simple(BlockType.WOOD_PICKAXE, texWoodPick);

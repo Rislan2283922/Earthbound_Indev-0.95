@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using OpenTK.Mathematics;
+using OpenTK.Graphics.OpenGL4;
 using EarthBound.World;
-using OpenTK.Graphics.OpenGL4; 
+
 namespace EarthBound.Graphics
 {
-    // CHANGED: Made class 'internal' to match ShaderProgram visibility
     internal static class ItemMeshGenerator
     {
         private static Dictionary<BlockType, VAO> meshCache = new Dictionary<BlockType, VAO>();
@@ -18,22 +18,41 @@ namespace EarthBound.Graphics
         {
             try
             {
-                // Attempt to load atlas from different possible paths
-                string path = "assets/atlas.png";
-                if (!File.Exists(path)) path = "atlas.png"; // Fallback
+                // --- ФИКС: Ищем атлас везде, иначе Bitmap не загрузится и предметов не будет ---
+                string[] possiblePaths = {
+                    "atlas.png",
+                    "assets/atlas.png",
+                    "../../../assets/atlas.png",
+                    "../assets/atlas.png"
+                };
 
-                if (File.Exists(path))
+                string foundPath = null;
+                foreach (var p in possiblePaths)
                 {
-                    atlasBitmap = new Bitmap(path);
+                    if (File.Exists(p))
+                    {
+                        foundPath = p;
+                        break;
+                    }
+                }
+
+                if (foundPath != null)
+                {
+                    // Используем FileStream, чтобы не блокировать файл
+                    using (FileStream fs = new FileStream(foundPath, FileMode.Open, FileAccess.Read))
+                    {
+                        atlasBitmap = new Bitmap(fs);
+                    }
+                    Console.WriteLine($"[ITEM MESH] Atlas loaded from: {foundPath}");
                 }
                 else
                 {
-                    Console.WriteLine("[ITEM MESH ERROR] Atlas file not found!");
+                    Console.WriteLine("[ITEM MESH ERROR] Atlas file not found! Hand items will be invisible.");
                 }
             }
             catch (Exception e)
             {
-                Console.WriteLine($"[ITEM MESH ERROR] Could not load atlas for item generation: {e.Message}");
+                Console.WriteLine($"[ITEM MESH ERROR] Could not load atlas: {e.Message}");
             }
         }
 
@@ -46,15 +65,19 @@ namespace EarthBound.Graphics
 
             if (meshCache.ContainsKey(type))
             {
-                GL.UniformMatrix4(OpenTK.Graphics.OpenGL4.GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
+
                 VAO vao = meshCache[type];
                 int count = indexCountCache[type];
 
                 if (vao != null && count > 0)
                 {
+                    // Отключаем CullFace, чтобы предмет был виден с обеих сторон (если он плоский)
+                    GL.Disable(EnableCap.CullFace);
                     vao.Bind();
-                    OpenTK.Graphics.OpenGL4.GL.DrawElements(OpenTK.Graphics.OpenGL4.PrimitiveType.Triangles, count, OpenTK.Graphics.OpenGL4.DrawElementsType.UnsignedInt, 0);
+                    GL.DrawElements(PrimitiveType.Triangles, count, DrawElementsType.UnsignedInt, 0);
                     vao.Unbind();
+                    GL.Enable(EnableCap.CullFace);
                 }
             }
         }
@@ -62,48 +85,44 @@ namespace EarthBound.Graphics
         private static void BuildMesh(BlockType type)
         {
             if (atlasBitmap == null) return;
-
-            // Check if this BlockType has defined UVs
             if (!TextureData.blockTypeUVCoord.ContainsKey(type)) return;
 
-            // Get Texture Coordinates from TextureData to locate the 16x16 sprite in Atlas
             var uvs = TextureData.blockTypeUVCoord[type][Faces.FRONT];
 
-            // Calculate center of UV to find the correct sprite slot
             float midX = (uvs[0].X + uvs[2].X) / 2.0f;
             float midY = (uvs[0].Y + uvs[2].Y) / 2.0f;
 
-            // Map 0..1 UV to 0..15 grid
-            int spriteX = (int)Math.Floor(midX * 16); // Column
-            int spriteY = (int)Math.Floor(midY * 16); // Row
+            int spriteX = (int)Math.Floor(midX * 16);
+            int spriteY = (int)Math.Floor(midY * 16);
 
-            // Calculate pixel start in 256x256 Atlas
+            // Пересчет координат для Bitmap (Y инвертирован относительно OpenGL UV)
+            // В TextureData Y=0 (Top) -> OpenGL Y=1.0. 
+            // В Bitmap Y=0 (Top).
+            // Если TextureData говорит row 11 (снизу 4), то это 11-й ряд сверху.
+            // spriteY вычисляется по UV. Если UV близок к 0, то spriteY маленький.
+            // Формула: 
             int startX = spriteX * 16;
-            // TextureData UVs follow OpenGL (Y up), Bitmap follows Window (Y down) logic usually inverted
-            // Based on TextureData logic: GetUVs(x, yFromTop) -> y = 15 - yFromTop.
-            // So if UV points to Y=15 (OpenGL), that is Row 0 (Top) in Bitmap.
-            // Formula: BitmapY = (15 - OpenGL_Y_Index) * 16
-            int startY = (15 - spriteY) * 16;
+            // UV Y идет снизу вверх (0..1). Bitmap Y идет сверху вниз (0..H).
+            // (1.0 - midY) даст позицию от верха в долях.
+            int bmpRow = (int)((1.0f - midY) * 16);
+            int startY = bmpRow * 16;
 
             bool[,] pixels = new bool[16, 16];
 
-            // Read pixels (Is Opaque?) from Bitmap
             for (int x = 0; x < 16; x++)
             {
                 for (int y = 0; y < 16; y++)
                 {
-                    // Safety check for bounds
                     int bx = startX + x;
-                    int by = startY + (15 - y); // Read inverted Y relative to sprite to match UV direction
+                    int by = startY + y; // Читаем сверху вниз
 
                     if (bx < 0 || bx >= atlasBitmap.Width || by < 0 || by >= atlasBitmap.Height) continue;
 
                     Color c = atlasBitmap.GetPixel(bx, by);
-                    pixels[x, y] = c.A > 0;
+                    pixels[x, (15 - y)] = c.A > 0; // Сохраняем перевернуто, чтобы Mesh строился снизу вверх
                 }
             }
 
-            // Generate Mesh
             List<Vector3> verts = new List<Vector3>();
             List<Vector2> uvCoords = new List<Vector2>();
             List<Vector3> colors = new List<Vector3>();
@@ -111,7 +130,7 @@ namespace EarthBound.Graphics
             uint idx = 0;
 
             float pixelSize = 1.0f / 16.0f;
-            float thickness = 1.0f / 16.0f; // Thickness of the item
+            float thickness = 1.0f / 16.0f;
 
             for (int x = 0; x < 16; x++)
             {
@@ -119,16 +138,20 @@ namespace EarthBound.Graphics
                 {
                     if (!pixels[x, y]) continue;
 
-                    // Centered coordinates (-0.5 to 0.5)
                     float px = (x / 16.0f) - 0.5f;
                     float py = (y / 16.0f) - 0.5f;
 
-                    // Precise UV mapping for this pixel
+                    // UV (OpenGL)
                     float uMin = (startX + x) / 256.0f;
                     float uMax = (startX + x + 1) / 256.0f;
-                    // Invert Y for OpenGL UVs
-                    float vMin = 1.0f - ((startY + (15 - y) + 1) / 256.0f);
-                    float vMax = 1.0f - ((startY + (15 - y)) / 256.0f);
+                    // Y в Bitmap рос вниз. Здесь Y растет вверх.
+                    // Нам нужно соответствие пикселю (x, y) локальной сетки
+                    // pixels[x, y] мы заполнили с инверсией Y.
+                    // Значит y=0 здесь это низ спрайта, что соответствует низу в Bitmap (Ymax)
+                    // Сложно. Проще взять глобальные UV спрайта и добавить смещение.
+
+                    float vMin = uvs[3].Y + (y / 256.0f); // Bottom 
+                    float vMax = uvs[3].Y + ((y + 1) / 256.0f); // Top
 
                     // Front Face
                     AddQuad(verts, uvCoords, colors, indices, ref idx,
@@ -148,7 +171,7 @@ namespace EarthBound.Graphics
                         new Vector2(uMin, vMin), new Vector2(uMax, vMax)
                     );
 
-                    // Sides (Check neighbors to optimize)
+                    // Sides
                     // Left
                     if (x == 0 || !pixels[x - 1, y])
                         AddSide(verts, uvCoords, colors, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax);
@@ -193,19 +216,17 @@ namespace EarthBound.Graphics
         private static void AddSide(List<Vector3> v, List<Vector2> uv, List<Vector3> c, List<uint> i, ref uint idx,
            Vector3 start, Vector3 end, float thick, float u1, float v1, float u2, float v2)
         {
-            // Simple helper for sides, mapping texture edge
-            v.Add(new Vector3(start.X, start.Y, thick / 2)); // Front 1
-            v.Add(new Vector3(end.X, end.Y, thick / 2));     // Front 2
-            v.Add(new Vector3(end.X, end.Y, -thick / 2));    // Back 2
-            v.Add(new Vector3(start.X, start.Y, -thick / 2)); // Back 1
+            v.Add(new Vector3(start.X, start.Y, thick / 2));
+            v.Add(new Vector3(end.X, end.Y, thick / 2));
+            v.Add(new Vector3(end.X, end.Y, -thick / 2));
+            v.Add(new Vector3(start.X, start.Y, -thick / 2));
 
             uv.Add(new Vector2(u1, v1));
             uv.Add(new Vector2(u2, v2));
             uv.Add(new Vector2(u2, v2));
             uv.Add(new Vector2(u1, v1));
 
-            // Darker sides to simulate shading
-            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.8f));
+            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.7f)); // Чуть темнее по бокам
 
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
             i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
