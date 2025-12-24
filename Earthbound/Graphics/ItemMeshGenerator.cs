@@ -18,12 +18,15 @@ namespace EarthBound.Graphics
         {
             try
             {
-                // --- ФИКС: Ищем атлас везде, иначе Bitmap не загрузится и предметов не будет ---
+                // --- ФИКС: Добавлен поиск в папке Textures и поднятие вверх по директориям ---
                 string[] possiblePaths = {
                     "atlas.png",
                     "assets/atlas.png",
-                    "../../../assets/atlas.png",
-                    "../assets/atlas.png"
+                    "Textures/atlas.png",           // Если папка рядом с exe
+                    "../Textures/atlas.png",
+                    "../../Textures/atlas.png",
+                    "../../../Textures/atlas.png",  // Из bin/Debug/net8.0
+                    "../../../../Textures/atlas.png"
                 };
 
                 string foundPath = null;
@@ -38,7 +41,7 @@ namespace EarthBound.Graphics
 
                 if (foundPath != null)
                 {
-                    // Используем FileStream, чтобы не блокировать файл
+                    // Используем FileStream для безопасного чтения
                     using (FileStream fs = new FileStream(foundPath, FileMode.Open, FileAccess.Read))
                     {
                         atlasBitmap = new Bitmap(fs);
@@ -47,7 +50,9 @@ namespace EarthBound.Graphics
                 }
                 else
                 {
-                    Console.WriteLine("[ITEM MESH ERROR] Atlas file not found! Hand items will be invisible.");
+                    // Выводим текущую директорию, чтобы понять, где ищем
+                    Console.WriteLine($"[ITEM MESH ERROR] Atlas NOT found! Checked CWD: {Directory.GetCurrentDirectory()}");
+                    Console.WriteLine("[ITEM MESH ERROR] Hand items will be invisible.");
                 }
             }
             catch (Exception e)
@@ -72,7 +77,6 @@ namespace EarthBound.Graphics
 
                 if (vao != null && count > 0)
                 {
-                    // Отключаем CullFace, чтобы предмет был виден с обеих сторон (если он плоский)
                     GL.Disable(EnableCap.CullFace);
                     vao.Bind();
                     GL.DrawElements(PrimitiveType.Triangles, count, DrawElementsType.UnsignedInt, 0);
@@ -95,15 +99,8 @@ namespace EarthBound.Graphics
             int spriteX = (int)Math.Floor(midX * 16);
             int spriteY = (int)Math.Floor(midY * 16);
 
-            // Пересчет координат для Bitmap (Y инвертирован относительно OpenGL UV)
-            // В TextureData Y=0 (Top) -> OpenGL Y=1.0. 
-            // В Bitmap Y=0 (Top).
-            // Если TextureData говорит row 11 (снизу 4), то это 11-й ряд сверху.
-            // spriteY вычисляется по UV. Если UV близок к 0, то spriteY маленький.
-            // Формула: 
             int startX = spriteX * 16;
-            // UV Y идет снизу вверх (0..1). Bitmap Y идет сверху вниз (0..H).
-            // (1.0 - midY) даст позицию от верха в долях.
+            // Корректный расчет Y для Bitmap (Top-Down) из OpenGL UV (Bottom-Up)
             int bmpRow = (int)((1.0f - midY) * 16);
             int startY = bmpRow * 16;
 
@@ -114,12 +111,13 @@ namespace EarthBound.Graphics
                 for (int y = 0; y < 16; y++)
                 {
                     int bx = startX + x;
-                    int by = startY + y; // Читаем сверху вниз
+                    int by = startY + y;
 
                     if (bx < 0 || bx >= atlasBitmap.Width || by < 0 || by >= atlasBitmap.Height) continue;
 
                     Color c = atlasBitmap.GetPixel(bx, by);
-                    pixels[x, (15 - y)] = c.A > 0; // Сохраняем перевернуто, чтобы Mesh строился снизу вверх
+                    // y при сохранении инвертируем, чтобы модель строилась снизу вверх
+                    pixels[x, (15 - y)] = c.A > 0;
                 }
             }
 
@@ -141,19 +139,14 @@ namespace EarthBound.Graphics
                     float px = (x / 16.0f) - 0.5f;
                     float py = (y / 16.0f) - 0.5f;
 
-                    // UV (OpenGL)
                     float uMin = (startX + x) / 256.0f;
                     float uMax = (startX + x + 1) / 256.0f;
-                    // Y в Bitmap рос вниз. Здесь Y растет вверх.
-                    // Нам нужно соответствие пикселю (x, y) локальной сетки
-                    // pixels[x, y] мы заполнили с инверсией Y.
-                    // Значит y=0 здесь это низ спрайта, что соответствует низу в Bitmap (Ymax)
-                    // Сложно. Проще взять глобальные UV спрайта и добавить смещение.
 
-                    float vMin = uvs[3].Y + (y / 256.0f); // Bottom 
-                    float vMax = uvs[3].Y + ((y + 1) / 256.0f); // Top
+                    // Пересчет UV обратно в OpenGL координаты
+                    float vMin = uvs[3].Y + (y / 256.0f);
+                    float vMax = uvs[3].Y + ((y + 1) / 256.0f);
 
-                    // Front Face
+                    // Front
                     AddQuad(verts, uvCoords, colors, indices, ref idx,
                         new Vector3(px, py, thickness / 2),
                         new Vector3(px + pixelSize, py, thickness / 2),
@@ -162,7 +155,7 @@ namespace EarthBound.Graphics
                         new Vector2(uMin, vMin), new Vector2(uMax, vMax)
                     );
 
-                    // Back Face
+                    // Back
                     AddQuad(verts, uvCoords, colors, indices, ref idx,
                         new Vector3(px + pixelSize, py, -thickness / 2),
                         new Vector3(px, py, -thickness / 2),
@@ -172,16 +165,12 @@ namespace EarthBound.Graphics
                     );
 
                     // Sides
-                    // Left
                     if (x == 0 || !pixels[x - 1, y])
                         AddSide(verts, uvCoords, colors, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax);
-                    // Right
                     if (x == 15 || !pixels[x + 1, y])
                         AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py + pixelSize, px + pixelSize, py, thickness, uMax, vMax, uMax, vMin);
-                    // Bottom
                     if (y == 0 || !pixels[x, y - 1])
                         AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py, px, py, thickness, uMax, vMin, uMin, vMin);
-                    // Top
                     if (y == 15 || !pixels[x, y + 1])
                         AddSide(verts, uvCoords, colors, indices, ref idx, px, py + pixelSize, px + pixelSize, py + pixelSize, thickness, uMin, vMax, uMax, vMax);
                 }
@@ -226,7 +215,7 @@ namespace EarthBound.Graphics
             uv.Add(new Vector2(u2, v2));
             uv.Add(new Vector2(u1, v1));
 
-            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.7f)); // Чуть темнее по бокам
+            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.7f));
 
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
             i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
