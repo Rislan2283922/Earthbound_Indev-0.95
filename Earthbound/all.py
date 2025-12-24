@@ -10,7 +10,7 @@ IGNORE_EXT = {".png", ".jpg", ".jpeg"}
 IGNORE_FILES = {"all.txt", "all.py"}
 
 # игнор папок
-IGNORE_DIRS = {"obj", "bin"}
+IGNORE_DIRS = {"obj", "bin", "assets"}
 
 # файл, который нужно "обрезать"
 TRUNCATED_FILE = "FastNoiseLite.cs"
