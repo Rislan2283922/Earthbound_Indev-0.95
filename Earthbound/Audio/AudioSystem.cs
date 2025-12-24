@@ -168,20 +168,36 @@ namespace EarthBound.Audio
         }
 
         // Simulating block break by slowing down and distorting footstep sounds + reverbish feel
+        // Звук удара ПОКА ломаешь (быстрый, тихий, высокий питч)
+        public void PlayHitSound(string material, Vector3 pos)
+        {
+            if (!footstepLibrary.ContainsKey(material)) return;
+            var list = footstepLibrary[material];
+            string file = list[new Random().Next(list.Count)];
+
+            // Питч выше (1.2), громкость ниже (0.4)
+            PlaySound(file, pos, 1.2f, 0.4f, 1.0f);
+        }
+
+        // Замени существующий PlayBreakSound на этот (громче и сочнее):
         public void PlayBreakSound(string material, Vector3 pos)
         {
             if (!footstepLibrary.ContainsKey(material)) return;
 
             var list = footstepLibrary[material];
-            string file = list[new Random().Next(list.Count)];
             Random rnd = new Random();
+            string file = list[rnd.Next(list.Count)];
 
-            // Play multiple layers for "crunchy" feel
-            // Layer 1: Low pitch, slow
-            PlaySound(file, pos, 0.6f, 0.8f, 1.0f);
-            // Layer 2: Slightly delayed or different pitch (Simulated by just playing another instance)
-            PlaySound(file, pos, 0.7f + (float)rnd.NextDouble() * 0.1f, 0.6f, 1.0f);
+            // Слой 1: Громкий, нормальный питч
+            PlaySound(file, pos, 0.8f, 1.0f, 1.0f);
+
+            // Слой 2: Чуть ниже питч для "баса" разрушения
+            PlaySound(file, pos, 0.6f, 0.7f, 1.0f);
+
+            // Слой 3: Звук "чпок" (универсальный block place, но быстро), добавляет щелчок
+            PlaySound(blockPlaceSound, pos, 1.5f, 0.5f, 1.0f);
         }
+
 
         // Universal place sound with pitch variations based on block "hardness/feel"
         public void PlayPlaceSound(BlockType type, Vector3 pos)

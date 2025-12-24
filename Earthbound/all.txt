@@ -26,7 +26,6 @@ using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using System;
-
 namespace EarthBound
 {
     public class Camera
@@ -34,9 +33,9 @@ namespace EarthBound
         private float SCREENWIDTH;
         private float SCREENHEIGHT;
 
-        // -- MOVEMENT SETTINGS --
-        // Увеличили ускорение, чтобы персонаж сразу набирал скорость (фикс "вязкого" управления)
-        private const float ACCELERATION = 80.0f;
+    // -- MOVEMENT SETTINGS --
+    // Увеличили ускорение, чтобы персонаж сразу набирал скорость (фикс "вязкого" управления)
+    private const float ACCELERATION = 80.0f;
         private const float FRICTION = 10.0f;
         private const float AIR_FRICTION = 2.0f;
 
@@ -60,7 +59,12 @@ namespace EarthBound
         public Vector3 smoothRotation;
         public Vector3 velocity;
 
+        // --- NEW: Walking Distance for Audio ---
+        public float WalkDistance = 0.0f;
+        // -------------------------------------
+
         public Vector3 Front { get; private set; }
+        public bool JustLanded = false;
 
         // -- COLLISION --
         private const float PLAYER_WIDTH = 0.6f;
@@ -263,6 +267,13 @@ namespace EarthBound
             {
                 // Just landed on hard ground
                 float fallDistance = airPeakY - position.Y;
+
+                // Если упали хоть немного (больше 0.5 блока), считаем это приземлением для звука
+                if (fallDistance > 0.2f)
+                {
+                    JustLanded = true; // <--- ФЛАГ ДЛЯ ЗВУКА
+                }
+
                 if (fallDistance > 4.0f)
                 {
                     int dmg = (int)(fallDistance - 3.0f);
@@ -270,11 +281,7 @@ namespace EarthBound
                 }
                 airPeakY = position.Y;
             }
-            else if (onGround || isInLiquid)
-            {
-                // Reset peak if on ground or swimming
-                airPeakY = position.Y;
-            }
+
 
             wasGrounded = onGround;
             // -------------------------
@@ -352,10 +359,13 @@ namespace EarthBound
             if (onGround && horizontalVel.Length > 0.1f)
             {
                 bobTimer += dt * (isSprinting ? BOB_FREQUENCY * 1.3f : BOB_FREQUENCY);
+                // --- NEW: Accumulate Distance for Steps ---
+                WalkDistance += horizontalVel.Length * dt;
             }
             else
             {
                 bobTimer = 0;
+                // Не сбрасываем WalkDistance, чтобы не сбивать ритм
             }
 
             float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;
@@ -397,41 +407,51 @@ namespace EarthBound
         }
     }
 }
+
 END OF FILE 'Camera.cs'
 
 START OF FILE 'Earthbound.csproj'
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+	<OutputType>Exe</OutputType>
+	<TargetFramework>net8.0</TargetFramework>
+	<ImplicitUsings>enable</ImplicitUsings>
+	<Nullable>enable</Nullable>
+	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+            <ApplicationIcon>earthbound.ico</ApplicationIcon>
+</PropertyGroup>
 
-	<PropertyGroup>
-		<OutputType>Exe</OutputType>
-		<TargetFramework>net8.0</TargetFramework>
-		<ImplicitUsings>enable</ImplicitUsings>
-		<Nullable>enable</Nullable>
-		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-                <ApplicationIcon>earthbound.ico</ApplicationIcon>
-	</PropertyGroup>
+<ItemGroup>
+	<PackageReference Include="OpenAL.NETCore" Version="1.0.3" />
+	<PackageReference Include="OpenTK" Version="4.9.4" />
+	<PackageReference Include="StbImageSharp" Version="2.30.15" />
+	<PackageReference Include="System.Drawing.Common" Version="8.0.0" />
+            <!-- Added NVorbis for OGG support -->
+            <PackageReference Include="NVorbis" Version="0.10.5" />
+</ItemGroup>
 
-	<ItemGroup>
-		<PackageReference Include="OpenTK" Version="4.9.4" />
-		<PackageReference Include="StbImageSharp" Version="2.30.15" />
-		<PackageReference Include="System.Drawing.Common" Version="8.0.0" />
-	</ItemGroup>
-
-	<ItemGroup>
-	  <None Update="assets\UI\HUD\inventory\hotbar.png">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </None>
-	  <None Update="assets\UI\HUD\inventory\inventory_grid_8x6.png">
-	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-	  </None>
-          <None Update="earthbound.ico">
-  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+<ItemGroup>
+  <None Update="assets\UI\HUD\inventory\hotbar.png">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
+  <None Update="assets\UI\HUD\inventory\inventory_grid_8x6.png">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
+      <None Update="earthbound.ico">
+<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 </None>
-	  <None Update="assets\UI\HUD\inventory\slot.png">
-	    <CopyToOutputDirectory> </CopyToOutputDirectory>
-	  </None>
-	</ItemGroup>
-
+<None Update="assets\UI\HUD\inventory\slot.png">
+<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+</None>
+<!-- Copy Audio Assets -->
+<None Update="assets\audio\**">
+<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+</None>
+<!-- Copy UI Assets including document -->
+<None Update="assets\UI\Buttons\document.png">
+<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+</None>
+</ItemGroup>
 </Project>
 
 END OF FILE 'Earthbound.csproj'
@@ -457,6 +477,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using StbImageSharp; // Для загрузки картинки
+using EarthBound.Audio; // <-- NEW
 
 namespace EarthBound
 {
@@ -470,7 +491,9 @@ namespace EarthBound
         Playing,
         Paused,
         InventoryOpen,
-        Dead
+        Dead,
+        LicenseMenu, // <-- NEW
+
     }
 
     internal class Game : GameWindow
@@ -482,7 +505,16 @@ namespace EarthBound
         TextRenderer textRenderer;
         SkyRenderer skyRenderer;
         WorldTime worldTime;
+        // --- AUDIO ---
+        AudioSystem audio;
+        float nextStepDistance = 0.0f;
+        float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
 
+        // --- LICENSE MENU ---
+        struct LicenseFile { public string Name; public string Path; public string Content; }
+        List<LicenseFile> licenseFiles = new List<LicenseFile>();
+        float licenseScroll = 0;
+        Texture texBtnDocument;
         public GameState CurrentState = GameState.MainMenu;
         bool isGameLoaded = false;
 
@@ -608,6 +640,8 @@ namespace EarthBound
             {
                 PerformSaveAndExit();
             }
+            if (audio != null) audio.Dispose();
+
             base.OnClosing(e);
         }
 
@@ -626,7 +660,11 @@ namespace EarthBound
 
             uiRenderer = new UIRenderer(Size.X, Size.Y);
             textRenderer = new TextRenderer(Size.X, Size.Y);
+            // Init Audio
+            audio = new AudioSystem();
 
+            // Load License Button Icon (Document)
+            texBtnDocument = new Texture("UI/Buttons/document.png");
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
 
@@ -728,6 +766,54 @@ namespace EarthBound
                         }
                         // Pass 'false' for isDead
                         camera.Update(KeyboardState, MouseState, args, world, false);
+                        // --- AUDIO LISTENER UPDATE ---
+                        audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
+                        audio.UpdateAmbient((float)args.Time, world, camera.position);
+
+                        // --- FOOTSTEPS LOGIC ---
+                        // --- ОБНОВЛЕННАЯ АУДИО ЛОГИКА (Вставь в OnUpdateFrame -> Playing) ---
+
+                        // 1. Приземление (Landing)
+                        if (camera.JustLanded)
+                        {
+                            camera.JustLanded = false;
+                            Vector3 below = camera.position - Vector3.UnitY * 1.6f;
+                            BlockType bLand = world.GetBlock(below);
+                            if (bLand != BlockType.AIR)
+                            {
+                                string mat = BlockStats.GetSoundCategory(bLand);
+                                // Звук приземления громче шагов
+                                audio.PlayFootstep(mat, camera.position, 1.0f, 1.2f);
+                            }
+                        }
+
+                        // 2. Шаги (Footsteps)
+                        if (camera.WalkDistance > nextStepDistance)
+                        {
+                            nextStepDistance = camera.WalkDistance + 2.5f;
+
+                            // Проверяем воду ПРЯМО В НОГАХ (чуть ниже центра игрока)
+                            // Позиция игрока это центр тела. Ноги примерно Y - 1.5. 
+                            // IsWater проверяет блок.
+                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 1.5f, camera.position.Z);
+
+                            if (feetInWater)
+                            {
+                                // Звук воды (всплеск)
+                                audio.PlayFootstep("water", camera.position, 0.8f);
+                            }
+                            else
+                            {
+                                // Обычные блоки
+                                Vector3 below = camera.position - Vector3.UnitY * 1.6f;
+                                BlockType bType = world.GetBlock(below);
+                                if (bType != BlockType.AIR)
+                                {
+                                    string mat = BlockStats.GetSoundCategory(bType);
+                                    audio.PlayFootstep(mat, camera.position, 0.5f); // Громкость 0.5 для ходьбы
+                                }
+                            }
+                        }
                         // USE SETTINGS VALUE HERE
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
@@ -778,14 +864,35 @@ namespace EarthBound
                                 isBreaking = true;
                                 breakingTarget = hit.BlockPos;
                                 breakingTimer = 0;
+                                hitSoundTimer = 0; // Сброс таймера звука удара
                             }
+
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
+
                             breakingTimer += dt;
+
+                            // --- ЛОГИКА ЗВУКА УДАРА (HIT) ---
+                            // Воспроизводим звук каждые 0.25 секунды пока ломаем
+                            hitSoundTimer -= dt;
+                            if (hitSoundTimer <= 0)
+                            {
+                                string mat = BlockStats.GetSoundCategory(targetType);
+                                audio.PlayHitSound(mat, camera.position);
+                                hitSoundTimer = 0.25f; // Интервал между "тук-тук"
+                            }
+                            // -------------------------------
+
                             if (breakingTimer >= hardness)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
                                 world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+
+                                // --- ЛОГИКА ЗВУКА РАЗРУШЕНИЯ (BREAK) ---
+                                string mat = BlockStats.GetSoundCategory(targetType);
+                                audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                // ---------------------------------------
+
                                 isBreaking = false;
                                 breakingTimer = 0;
                             }
@@ -807,7 +914,13 @@ namespace EarthBound
                                 if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
                                 {
                                     world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+
+                                    // --- AUDIO PLACE ---
+                                    audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                    // -------------------
+
                                     inventory.ConsumeItem(selectedHotbarSlot, 1);
+
                                 }
                             }
                         }
@@ -999,6 +1112,9 @@ namespace EarthBound
             {
                 case GameState.MainMenu:
                     RenderMainMenu();
+                    break;
+                case GameState.LicenseMenu: // <-- NEW
+                    RenderLicenseMenu();
                     break;
                 case GameState.WorldSelect:
                     RenderWorldSelect();
@@ -1223,6 +1339,32 @@ namespace EarthBound
             if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
             {
                 Close();
+                // Document / License Button (Top Right)
+                float docSize = 40;
+                float docX = Size.X - docSize - 20;
+                float docY = 20;
+
+                // Small bg
+                uiRenderer.DrawButton(docX, docY, docSize, docSize,
+                    MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                    MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize);
+
+                // Icon
+                uiRenderer.RenderQuadCustomVerts(
+                      new float[] { docX + 5, docY + 5, 0, 1, docX + 35, docY + 5, 1, 1, docX + 35, docY + 35, 1, 0, docX + 5, docY + 35, 0, 0 },
+                          texBtnDocument,Vector3.One,1.0f);
+
+
+                // Click logic
+                if (MouseState.IsButtonPressed(MouseButton.Left))
+                {
+                    if (MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                        MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize)
+                    {
+                        LoadLicenses();
+                        CurrentState = GameState.LicenseMenu;
+                    }
+                }
             }
         }
 
@@ -1390,6 +1532,97 @@ namespace EarthBound
             CurrentState = GameState.Loading;
         }
 
+        private void LoadLicenses()
+        {
+            licenseFiles.Clear();
+            if (!Directory.Exists("assets")) return;
+
+            try
+            {
+                // Find all .txt and license files
+                var files = Directory.GetFiles("assets", "*.*", SearchOption.AllDirectories)
+                    .Where(s => s.EndsWith(".txt") || s.ToLower().Contains("license"));
+
+                foreach (var f in files)
+                {
+                    string content = File.ReadAllText(f);
+                    // Simplify path for display
+                    string shortPath = Path.GetRelativePath(Directory.GetCurrentDirectory(), f);
+                    licenseFiles.Add(new LicenseFile { Name = Path.GetFileName(f), Path = shortPath, Content = content });
+                }
+            }
+            catch { }
+        }
+
+        private void RenderLicenseMenu()
+        {
+            uiRenderer.Prepare();
+            uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+
+            // Header
+            textRenderer.UpdateText("LICENSES & ASSETS");
+            textRenderer.Render((Size.X / 2) - 150, 30, 1.0f, uiRenderer.GetProjection());
+
+            // Scroll Logic
+            float scrollSpeed = 30f;
+            licenseScroll += MouseState.ScrollDelta.Y * scrollSpeed;
+            if (licenseScroll > 0) licenseScroll = 0;
+
+            float startY = 100 + licenseScroll;
+            float contentHeight = 0;
+
+            // Clip Area (Virtual, just don't draw outside Y=80 to Y=Size.Y-80)
+            // Ideally use GL.Scissor, but for now just simple render
+
+            foreach (var file in licenseFiles)
+            {
+                float y = startY + contentHeight;
+
+                // Only render if visible
+                if (y > -500 && y < Size.Y + 100)
+                {
+                    // File Name Box
+                    uiRenderer.DrawRect(50, y, Size.X - 100, 40, new Vector3(0.2f), 0.8f);
+                    textRenderer.UpdateText(file.Path);
+                    textRenderer.Render(60, y + 10, 0.4f, uiRenderer.GetProjection());
+
+                    // Content
+                    string[] lines = file.Content.Split('\n');
+                    float textY = y + 50;
+                    foreach (var line in lines)
+                    {
+                        // Simple check to not render thousands of lines offscreen
+                        if (textY > 0 && textY < Size.Y)
+                        {
+                            // Very basic text wrapping/truncating would be needed for real app,
+                            // here we just render raw
+                            string safeLine = line.Length > 80 ? line.Substring(0, 80) + "..." : line;
+                            textRenderer.UpdateText(safeLine);
+                            textRenderer.Render(60, textY, 0.3f, uiRenderer.GetProjection());
+                        }
+                        textY += 20;
+                    }
+                    contentHeight += 50 + (lines.Length * 20) + 30; // Box + Text + Margin
+                }
+                else
+                {
+                    // Calculate height without rendering
+                    string[] lines = file.Content.Split('\n');
+                    contentHeight += 50 + (lines.Length * 20) + 30;
+                }
+            }
+
+            // Scroll limit bottom
+            float minScroll = -(contentHeight - (Size.Y - 150));
+            if (contentHeight < Size.Y - 150) minScroll = 0;
+            if (licenseScroll < minScroll) licenseScroll = minScroll;
+
+            // Back Button
+            if (DrawButton("Back", 20, Size.Y - 60, 100, 40))
+            {
+                CurrentState = GameState.MainMenu;
+            }
+        }
         private void RenderCreateWorld()
         {
             uiRenderer.Prepare();
@@ -1701,6 +1934,324 @@ START OF FILE 'Settings.cs'
     }
 }
 END OF FILE 'Settings.cs'
+
+START OF FILE 'Audio\AudioSystem.cs'
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using OpenTK.Audio.OpenAL;
+using OpenTK.Mathematics;
+using NVorbis;
+using EarthBound.World;
+namespace EarthBound.Audio
+{
+    public class AudioSystem : IDisposable
+    {
+        private ALDevice device;
+        private ALContext context;
+
+        // Cache for loaded sound buffers (FilePath -> BufferID)
+        private Dictionary<string, int> bufferCache = new Dictionary<string, int>();
+
+        // List of sound sources
+        private const int MAX_SOURCES = 32;
+        private List<int> sources = new List<int>();
+
+        // Material sound mappings
+        private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
+        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg";
+
+        // Ambient timer
+        private float ambientWaterTimer = 0.0f;
+
+        public AudioSystem()
+        {
+            try
+            {
+                // Initialize OpenAL
+                device = ALC.OpenDevice(null);
+                context = ALC.CreateContext(device, (int[])null);
+                ALC.MakeContextCurrent(context);
+
+                // Check errors
+                ALError error = AL.GetError();
+                if (error != ALError.NoError)
+                {
+                    Console.WriteLine($"[AUDIO ERROR] Init failed: {error}");
+                }
+
+                // Generate Sources Pool
+                for (int i = 0; i < MAX_SOURCES; i++)
+                {
+                    int src = AL.GenSource();
+                    if (AL.GetError() == ALError.NoError)
+                        sources.Add(src);
+                }
+
+                // Set Distance Model for 3D Audio
+                AL.DistanceModel(ALDistanceModel.LinearDistanceClamped);
+
+                Console.WriteLine("[AUDIO] System Initialized.");
+                LoadLibrary();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[AUDIO CRITICAL] {ex.Message}");
+            }
+        }
+
+        private void LoadLibrary()
+        {
+            // Scan asset folder for footsteps
+            string root = Path.Combine("assets", "audio", "footsteps");
+            if (!Directory.Exists(root)) return;
+
+            string[] folders = Directory.GetDirectories(root);
+            foreach (var folder in folders)
+            {
+                string category = new DirectoryInfo(folder).Name; // e.g., "grass", "wood"
+                string[] files = Directory.GetFiles(folder, "*.ogg");
+
+                if (files.Length > 0)
+                {
+                    footstepLibrary[category] = new List<string>(files);
+                    // Pre-load buffers to avoid lag during gameplay
+                    foreach (var f in files) GetBuffer(f);
+                }
+            }
+            // Preload place sound
+            GetBuffer(blockPlaceSound);
+        }
+
+        // Get or Load Buffer from OGG
+        private int GetBuffer(string filepath)
+        {
+            if (bufferCache.ContainsKey(filepath)) return bufferCache[filepath];
+
+            if (!File.Exists(filepath))
+            {
+                // Fallback for paths without "assets/" prefix if called incorrectly
+                if (File.Exists("assets/" + filepath)) filepath = "assets/" + filepath;
+                else return 0;
+            }
+
+            try
+            {
+                using (var vorbis = new VorbisReader(filepath))
+                {
+                    // Read all samples
+                    float[] samples = new float[vorbis.TotalSamples * vorbis.Channels];
+                    vorbis.ReadSamples(samples, 0, samples.Length);
+
+                    // Convert float samples to short (16-bit)
+                    short[] shortSamples = new short[samples.Length];
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        int temp = (int)(32767f * samples[i]);
+                        if (temp > short_max) temp = short_max;
+                        if (temp < short_min) temp = short_min;
+                        shortSamples[i] = (short)temp;
+                    }
+
+                    int buffer = AL.GenBuffer();
+                    ALFormat format = vorbis.Channels == 1 ? ALFormat.Mono16 : ALFormat.Stereo16;
+                    AL.BufferData(buffer, format, shortSamples, vorbis.SampleRate);
+
+                    bufferCache[filepath] = buffer;
+                    return buffer;
+                }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[AUDIO LOAD ERROR] {filepath}: {e.Message}");
+                return 0;
+            }
+        }
+
+        private const short short_max = short.MaxValue;
+        private const short short_min = short.MinValue;
+
+        // Find a free or unimportant source
+        private int GetFreeSource()
+        {
+            foreach (int src in sources)
+            {
+                AL.GetSource(src, ALGetSourcei.SourceState, out int state);
+                if ((ALSourceState)state != ALSourceState.Playing)
+                    return src;
+            }
+            // If all busy, steal the first one (simple logic)
+            return sources[0];
+        }
+
+        public void UpdateListener(Vector3 position, Vector3 lookAt, Vector3 up)
+        {
+            AL.Listener(ALListener3f.Position, position.X, position.Y, position.Z);
+
+            float[] orientation = { lookAt.X, lookAt.Y, lookAt.Z, up.X, up.Y, up.Z };
+            AL.Listener(ALListenerfv.Orientation, orientation);
+        }
+
+        // --- GAMEPLAY AUDIO METHODS ---
+
+        // Play a random footstep for a material
+        public void PlayFootstep(string material, Vector3 pos, float volume = 1.0f, float speed = 1.0f)
+        {
+            if (!footstepLibrary.ContainsKey(material)) return; // No sounds for this
+
+            var list = footstepLibrary[material];
+            string file = list[new Random().Next(list.Count)];
+
+            PlaySound(file, pos, 0.9f + (float)(new Random().NextDouble() * 0.2f), volume, speed);
+        }
+
+        // Simulating block break by slowing down and distorting footstep sounds + reverbish feel
+        // Звук удара ПОКА ломаешь (быстрый, тихий, высокий питч)
+        public void PlayHitSound(string material, Vector3 pos)
+        {
+            if (!footstepLibrary.ContainsKey(material)) return;
+            var list = footstepLibrary[material];
+            string file = list[new Random().Next(list.Count)];
+
+            // Питч выше (1.2), громкость ниже (0.4)
+            PlaySound(file, pos, 1.2f, 0.4f, 1.0f);
+        }
+
+        // Замени существующий PlayBreakSound на этот (громче и сочнее):
+        public void PlayBreakSound(string material, Vector3 pos)
+        {
+            if (!footstepLibrary.ContainsKey(material)) return;
+
+            var list = footstepLibrary[material];
+            Random rnd = new Random();
+            string file = list[rnd.Next(list.Count)];
+
+            // Слой 1: Громкий, нормальный питч
+            PlaySound(file, pos, 0.8f, 1.0f, 1.0f);
+
+            // Слой 2: Чуть ниже питч для "баса" разрушения
+            PlaySound(file, pos, 0.6f, 0.7f, 1.0f);
+
+            // Слой 3: Звук "чпок" (универсальный block place, но быстро), добавляет щелчок
+            PlaySound(blockPlaceSound, pos, 1.5f, 0.5f, 1.0f);
+        }
+
+
+        // Universal place sound with pitch variations based on block "hardness/feel"
+        public void PlayPlaceSound(BlockType type, Vector3 pos)
+        {
+            float pitch = 1.0f;
+            switch (type)
+            {
+                case BlockType.STONE:
+                case BlockType.COBBLESTONE: pitch = 0.9f; break;
+                case BlockType.PLANKS:
+                case BlockType.LOG: pitch = 0.8f; break;
+                case BlockType.GLASS: pitch = 1.4f; break;
+                case BlockType.GRASS: pitch = 1.1f; break;
+                case BlockType.SAND: pitch = 1.2f; break;
+            }
+
+            // Random variation
+            pitch += (float)(new Random().NextDouble() * 0.1f) - 0.05f;
+
+            PlaySound(blockPlaceSound, pos, pitch, 0.8f, 1.0f);
+        }
+
+        public void PlayWaterAmbience(Vector3 playerPos)
+        {
+            // Pick a random water step sound, play it very slowly and quietly
+            if (!footstepLibrary.ContainsKey("water")) return;
+            var list = footstepLibrary["water"];
+            string file = list[new Random().Next(list.Count)];
+
+            // Position it randomly around player to create "surround" feel
+            Random rnd = new Random();
+            float rx = (float)rnd.NextDouble() * 10 - 5;
+            float rz = (float)rnd.NextDouble() * 10 - 5;
+            Vector3 offset = new Vector3(rx, 0, rz);
+
+            PlaySound(file, playerPos + offset, 0.5f, 0.3f, 1.0f);
+        }
+
+        // Core Play Method
+        private void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
+        {
+            int buffer = GetBuffer(file);
+            if (buffer == 0) return;
+
+            int source = GetFreeSource();
+
+            AL.Source(source, ALSourcei.Buffer, buffer);
+            AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
+            AL.Source(source, ALSourcef.Pitch, pitch);
+            AL.Source(source, ALSourcef.Gain, gain);
+
+            // Attenuation
+            AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
+            AL.Source(source, ALSourcef.MaxDistance, 25.0f);
+            AL.Source(source, ALSourcef.RolloffFactor, 1.0f);
+
+            AL.SourcePlay(source);
+        }
+
+        // ИСПРАВЛЕНИЕ: internal вместо public
+        internal void CheckOcclusion(int sourceId, WorldClass world, Vector3 listenerPos)
+        {
+            // Get Source Pos... Raycast to Listener... If hit solid -> Reduce Gain/Pitch
+            // Requires Source tracking, skipping for optimization
+        }
+
+        // ИСПРАВЛЕНИЕ: internal вместо public
+        internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
+        {
+            // Water Breeze Logic
+            ambientWaterTimer += dt;
+            if (ambientWaterTimer > 2.0f) // Check every 2 seconds
+            {
+                ambientWaterTimer = 0;
+                // Check if water is nearby (simple search)
+                bool nearWater = false;
+                for (int x = -4; x <= 4; x += 2)
+                {
+                    for (int y = -2; y <= 2; y++)
+                    {
+                        for (int z = -4; z <= 4; z += 2)
+                        {
+                            if (world.IsWater(playerPos.X + x, playerPos.Y + y, playerPos.Z + z))
+                            {
+                                nearWater = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (nearWater && new Random().NextDouble() > 0.4) // 60% chance if near water
+                {
+                    PlayWaterAmbience(playerPos);
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (var s in sources) AL.DeleteSource(s);
+            foreach (var b in bufferCache.Values) AL.DeleteBuffer(b);
+
+            if (context != ALContext.Null)
+            {
+                ALC.MakeContextCurrent(ALContext.Null);
+                ALC.DestroyContext(context);
+            }
+            if (device != ALDevice.Null)
+            {
+                ALC.CloseDevice(device);
+            }
+        }
+    }
+}
+END OF FILE 'Audio\AudioSystem.cs'
 
 START OF FILE 'Graphics\IBO.cs'
 ﻿using System;
@@ -3038,22 +3589,20 @@ END OF FILE 'World\Block.cs'
 START OF FILE 'World\BlockData.cs'
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
-
 namespace EarthBound.World
 {
     // ВАЖНО: Порядок первых 8 блоков НЕ МЕНЯТЬ, иначе ломаются сохранения!
     public enum BlockType
     {
-        DIRT,   // 0
-        GRASS,  // 1
-        STONE,  // 2
-        WATER,  // 3
-        SAND,   // 4
-        AIR,    // 5  <-- Было 5, должно остаться 5!
-        LOG,    // 6
+        DIRT, // 0
+        GRASS, // 1
+        STONE, // 2
+        WATER, // 3
+        SAND, // 4
+        AIR, // 5 <-- Было 5, должно остаться 5!
+        LOG, // 6
         LEAVES, // 7
-
-        // --- НОВЫЕ БЛОКИ (Добавляем только в конец) ---
+                // --- НОВЫЕ БЛОКИ (Добавляем только в конец) ---
         LAVA,
         PLANKS, BRICKS, COBBLESTONE, BEDROCK, GRAVEL,
         GOLD_ORE, IRON_ORE, COAL_ORE, DIAMOND_ORE,
@@ -3068,18 +3617,70 @@ namespace EarthBound.World
     public struct FaceDataRaw
     {
         public static readonly Dictionary<Faces, List<Vector3>> rawVertexData = new Dictionary<Faces, List<Vector3>>
-        {
-            {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
-            {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
-            {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-            {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
-            {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-            {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
-        };
+    {
+        {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
+        {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
+        {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+        {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
+        {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+        {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
+    };
     }
 
     public static class BlockStats
     {
+        // Helper to map BlockType to Audio Folder name
+        // В файле World/BlockData.cs
+        // Замени метод GetSoundCategory на этот:
+
+        public static string GetSoundCategory(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.GRASS:
+                case BlockType.DIRT:
+                case BlockType.LEAVES:
+                case BlockType.DEAD_BUSH:
+                case BlockType.SPONGE:
+                    return "grass";
+
+                case BlockType.STONE:
+                case BlockType.COBBLESTONE:
+                case BlockType.BRICKS:
+                case BlockType.MOSSY_COBBLE:
+                case BlockType.FURNACE:
+                case BlockType.OBSIDIAN:
+                case BlockType.BEDROCK: // Бедрок звучит как камень
+                case BlockType.SANDSTONE:
+                    return "tile"; // Используем tile для камня, если stone нет, или stone если есть
+
+                case BlockType.GRAVEL:
+                case BlockType.SAND:
+                    return "gravel";
+
+                case BlockType.PLANKS:
+                case BlockType.LOG:
+                case BlockType.WORKBENCH:
+                case BlockType.BOOKSHELF:
+                case BlockType.TNT:
+                    return "wood";
+
+                case BlockType.GOLD_ORE:
+                case BlockType.IRON_ORE:
+                case BlockType.COAL_ORE:
+                case BlockType.DIAMOND_ORE:
+                case BlockType.GLASS:
+                    return "metal"; // Или stone/tile, если metal звучит слишком звонко
+
+                case BlockType.WATER:
+                case BlockType.LAVA:
+                    return "water";
+
+                default:
+                    return "grass";
+            }
+        }
+
         public static float GetHardness(BlockType type)
         {
             switch (type)
@@ -3087,7 +3688,7 @@ namespace EarthBound.World
                 case BlockType.BEDROCK: return -1.0f;
                 case BlockType.OBSIDIAN: return 10.0f;
                 case BlockType.LEAVES:
-                case BlockType.DEAD_BUSH: return 0.1f; // Куст ломается быстро
+                case BlockType.DEAD_BUSH: return 0.1f;
                 case BlockType.GLASS: return 0.3f;
                 case BlockType.GRASS: return 0.6f;
                 case BlockType.DIRT:
@@ -3112,6 +3713,7 @@ namespace EarthBound.World
             }
         }
     }
+
 }
 END OF FILE 'World\BlockData.cs'
 

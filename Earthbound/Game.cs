@@ -42,6 +42,7 @@ namespace EarthBound
         // --- AUDIO ---
         AudioSystem audio;
         float nextStepDistance = 0.0f;
+        float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
 
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
@@ -304,31 +305,47 @@ namespace EarthBound
                         audio.UpdateAmbient((float)args.Time, world, camera.position);
 
                         // --- FOOTSTEPS LOGIC ---
+                        // --- ОБНОВЛЕННАЯ АУДИО ЛОГИКА (Вставь в OnUpdateFrame -> Playing) ---
+
+                        // 1. Приземление (Landing)
+                        if (camera.JustLanded)
+                        {
+                            camera.JustLanded = false;
+                            Vector3 below = camera.position - Vector3.UnitY * 1.6f;
+                            BlockType bLand = world.GetBlock(below);
+                            if (bLand != BlockType.AIR)
+                            {
+                                string mat = BlockStats.GetSoundCategory(bLand);
+                                // Звук приземления громче шагов
+                                audio.PlayFootstep(mat, camera.position, 1.0f, 1.2f);
+                            }
+                        }
+
+                        // 2. Шаги (Footsteps)
                         if (camera.WalkDistance > nextStepDistance)
                         {
-                            // Trigger step
-                            nextStepDistance = camera.WalkDistance + 2.5f; // Step every 2.5 meters roughly
+                            nextStepDistance = camera.WalkDistance + 2.5f;
 
-                            // Determine material below feet
-                            Vector3 below = camera.position - Vector3.UnitY * 1.6f; // Feet check
-                            BlockType bType = world.GetBlock(below);
+                            // Проверяем воду ПРЯМО В НОГАХ (чуть ниже центра игрока)
+                            // Позиция игрока это центр тела. Ноги примерно Y - 1.5. 
+                            // IsWater проверяет блок.
+                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 1.5f, camera.position.Z);
 
-                            // Check water first
-                            if (world.IsWater(camera.position.X, camera.position.Y - 1.0f, camera.position.Z))
+                            if (feetInWater)
                             {
-                                audio.PlayFootstep("water", camera.position, 0.7f);
-
-                                // Play muted solid sound if walking on bottom
-                                if (bType != BlockType.AIR && bType != BlockType.WATER)
+                                // Звук воды (всплеск)
+                                audio.PlayFootstep("water", camera.position, 0.8f);
+                            }
+                            else
+                            {
+                                // Обычные блоки
+                                Vector3 below = camera.position - Vector3.UnitY * 1.6f;
+                                BlockType bType = world.GetBlock(below);
+                                if (bType != BlockType.AIR)
                                 {
                                     string mat = BlockStats.GetSoundCategory(bType);
-                                    audio.PlayFootstep(mat, camera.position, 0.3f); // Muted
+                                    audio.PlayFootstep(mat, camera.position, 0.5f); // Громкость 0.5 для ходьбы
                                 }
-                            }
-                            else if (bType != BlockType.AIR)
-                            {
-                                string mat = BlockStats.GetSoundCategory(bType);
-                                audio.PlayFootstep(mat, camera.position);
                             }
                         }
                         // USE SETTINGS VALUE HERE
@@ -381,19 +398,34 @@ namespace EarthBound
                                 isBreaking = true;
                                 breakingTarget = hit.BlockPos;
                                 breakingTimer = 0;
+                                hitSoundTimer = 0; // Сброс таймера звука удара
                             }
+
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                             float hardness = BlockStats.GetHardness(targetType);
+
                             breakingTimer += dt;
+
+                            // --- ЛОГИКА ЗВУКА УДАРА (HIT) ---
+                            // Воспроизводим звук каждые 0.25 секунды пока ломаем
+                            hitSoundTimer -= dt;
+                            if (hitSoundTimer <= 0)
+                            {
+                                string mat = BlockStats.GetSoundCategory(targetType);
+                                audio.PlayHitSound(mat, camera.position);
+                                hitSoundTimer = 0.25f; // Интервал между "тук-тук"
+                            }
+                            // -------------------------------
+
                             if (breakingTimer >= hardness)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
                                 world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
 
-                                // --- AUDIO BREAK ---
+                                // --- ЛОГИКА ЗВУКА РАЗРУШЕНИЯ (BREAK) ---
                                 string mat = BlockStats.GetSoundCategory(targetType);
                                 audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                // -------------------
+                                // ---------------------------------------
 
                                 isBreaking = false;
                                 breakingTimer = 0;
@@ -853,8 +885,9 @@ namespace EarthBound
 
                 // Icon
                 uiRenderer.RenderQuadCustomVerts(
-                     new float[] { docX + 5, docY + 5, 0, 1, docX + 35, docY + 5, 1, 1, docX + 35, docY + 35, 1, 0, docX + 5, docY + 35, 0, 0 },
-                     texBtnDocument, Vector3.One, 1.0f);
+                      new float[] { docX + 5, docY + 5, 0, 1, docX + 35, docY + 5, 1, 1, docX + 35, docY + 35, 1, 0, docX + 5, docY + 35, 0, 0 },
+                          texBtnDocument,Vector3.One,1.0f);
+
 
                 // Click logic
                 if (MouseState.IsButtonPressed(MouseButton.Left))

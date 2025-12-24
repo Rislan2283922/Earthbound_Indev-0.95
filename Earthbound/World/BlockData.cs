@@ -41,6 +41,9 @@ namespace EarthBound.World
     public static class BlockStats
     {
         // Helper to map BlockType to Audio Folder name
+        // В файле World/BlockData.cs
+        // Замени метод GetSoundCategory на этот:
+
         public static string GetSoundCategory(BlockType type)
         {
             switch (type)
@@ -58,12 +61,13 @@ namespace EarthBound.World
                 case BlockType.MOSSY_COBBLE:
                 case BlockType.FURNACE:
                 case BlockType.OBSIDIAN:
-                case BlockType.SANDSTONE: // No sand sound, map to tile/gravel
-                    return "tile";
+                case BlockType.BEDROCK: // Бедрок звучит как камень
+                case BlockType.SANDSTONE:
+                    return "tile"; // Используем tile для камня, если stone нет, или stone если есть
 
                 case BlockType.GRAVEL:
                 case BlockType.SAND:
-                    return "gravel"; // Or dirt if gravel missing
+                    return "gravel";
 
                 case BlockType.PLANKS:
                 case BlockType.LOG:
@@ -77,12 +81,10 @@ namespace EarthBound.World
                 case BlockType.COAL_ORE:
                 case BlockType.DIAMOND_ORE:
                 case BlockType.GLASS:
-                    return "metal"; // Sounds clinky
-
-                case BlockType.BEDROCK:
-                    return "mech"; // Why not?
+                    return "metal"; // Или stone/tile, если metal звучит слишком звонко
 
                 case BlockType.WATER:
+                case BlockType.LAVA:
                     return "water";
 
                 default:

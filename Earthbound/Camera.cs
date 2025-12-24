@@ -41,6 +41,7 @@ namespace EarthBound
         // -------------------------------------
 
         public Vector3 Front { get; private set; }
+        public bool JustLanded = false;
 
         // -- COLLISION --
         private const float PLAYER_WIDTH = 0.6f;
@@ -243,6 +244,13 @@ namespace EarthBound
             {
                 // Just landed on hard ground
                 float fallDistance = airPeakY - position.Y;
+
+                // Если упали хоть немного (больше 0.5 блока), считаем это приземлением для звука
+                if (fallDistance > 0.2f)
+                {
+                    JustLanded = true; // <--- ФЛАГ ДЛЯ ЗВУКА
+                }
+
                 if (fallDistance > 4.0f)
                 {
                     int dmg = (int)(fallDistance - 3.0f);
@@ -250,11 +258,7 @@ namespace EarthBound
                 }
                 airPeakY = position.Y;
             }
-            else if (onGround || isInLiquid)
-            {
-                // Reset peak if on ground or swimming
-                airPeakY = position.Y;
-            }
+
 
             wasGrounded = onGround;
             // -------------------------
