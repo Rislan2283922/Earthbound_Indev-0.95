@@ -1,174 +1,144 @@
-﻿using OpenTK.Mathematics;
-using System.Collections.Generic;
-
+﻿using System.Collections.Generic;
+using EarthBound.Graphics;
 namespace EarthBound.World
 {
     public static class TextureData
     {
-        public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord
-            = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
+        // Stores the file path for each face of a block type
+        private static Dictionary<BlockType, Dictionary<Faces, string>> _blockPaths
+        = new Dictionary<BlockType, Dictionary<Faces, string>>();
+        // Cache for Layer Indices after TextureArray is loaded
+        public static Dictionary<BlockType, Dictionary<Faces, int>> BlockLayerIndices
+            = new Dictionary<BlockType, Dictionary<Faces, int>>();
 
-        public static List<Vector2> GetUVs(int x, int yFromTop)
-        {
-            float step = 1f / 16f;
-            int y = 15 - yFromTop;
-            // Вернул маленький оффсет, чтобы не было швов, но текстуры остались четкими
-            float offset = 0.0005f;
-
-            return new List<Vector2>()
-            {
-                new Vector2(x * step + offset, y * step + offset),
-                new Vector2((x + 1) * step - offset, y * step + offset),
-                new Vector2((x + 1) * step - offset, (y + 1) * step - offset),
-                new Vector2(x * step + offset, (y + 1) * step - offset),
-            };
-        }
+        // Cache for Break Animation Layers (0-9)
+        public static List<int> BreakLayerIndices = new List<int>();
 
         static TextureData()
         {
-            // --- ВЕРНУЛ СТАРЫЕ КООРДИНАТЫ ---
-            var texGrassTop = GetUVs(0, 0);
-            var texStone = GetUVs(1, 0);
-            var texDirt = GetUVs(2, 0);
-            var texGrassSide = GetUVs(3, 0);
-            var texPlanks = GetUVs(4, 0);
-            var texBrick = GetUVs(7, 0);
+            // --- NATURAL BLOCKS ---
+            AssignAll(BlockType.DIRT, "blocks/nature/dirt.png");
+            AssignAll(BlockType.STONE, "blocks/stone/stone.png");
+            AssignAll(BlockType.COBBLESTONE, "blocks/stone/cobblestone.png");
+            AssignAll(BlockType.MOSSY_COBBLE, "blocks/stone/mossy_stone.png");
+            AssignAll(BlockType.SAND, "blocks/stone/sand.png");
+            AssignAll(BlockType.GRAVEL, "blocks/stone/gravel.png");
+            AssignAll(BlockType.BEDROCK, "blocks/stone/stone.png"); // Fallback: No bedrock tex in list
+            AssignAll(BlockType.OBSIDIAN, "blocks/stone/stone.png"); // Fallback: No obsidian tex in list
+            AssignAll(BlockType.SPONGE, "blocks/nature/sponge.png"); // Fallback if missing, or add if present
 
-            var texTntSide = GetUVs(8, 0);
-            var texTntTop = GetUVs(9, 0); // Поправил ТНТ (было 8,1 - это бок)
-            var texTntBot = GetUVs(10, 0); // Поправил ТНТ
-            var texBookshelf = GetUVs(3, 2); // Вернул на место (по старому было 9,0 - похоже на дерево)
-            // Если bookshelf был 9,0 - верни 9,0. Я ставлю 9,0 как было в старом коде
-            var texBookshelfOld = GetUVs(9, 0);
+            // Fixed Leaves & Glass based on your request
+            AssignAll(BlockType.LEAVES, "blocks/nature/leaves.png");
+            AssignAll(BlockType.DEAD_BUSH, "blocks/nature/dead_bush.png");
+            AssignAll(BlockType.GLASS, "blocks/utility/glass_old_style.png");
 
-            var texSponge = GetUVs(10, 0);
-            var texGoldOre = GetUVs(0, 1);
-            var texIronOre = GetUVs(1, 1);
-            var texCoalOre = GetUVs(2, 1);
-            var texLogSide = GetUVs(4, 1);
-            var texLogTop = GetUVs(5, 1);
-            var texGlass = GetUVs(1, 2);
-            var texDiamondOre = GetUVs(2, 2);
-            var texSandstoneSide = GetUVs(3, 2);
-            var texSandstoneTop = GetUVs(3, 2);
-            var texMossy = GetUVs(4, 2);
-            var texObsidian = GetUVs(5, 2);
-            var texDeadBush = GetUVs(7, 2);
-            var texWorkbenchTop = GetUVs(11, 2);
-            var texWorkbenchSide = GetUVs(11, 3);
-            var texFurnaceFrontOff = GetUVs(12, 2);
-            var texFurnaceSide = GetUVs(13, 2);
-            var texFurnaceTop = GetUVs(13, 3);
-            var texLeaves = GetUVs(4, 3);
-            var texCobble = GetUVs(0, 4);
-            var texBedrock = GetUVs(1, 4);
+            // --- MANUFACTURED BLOCKS ---
+            AssignAll(BlockType.PLANKS, "blocks/wood/planks.png");
+            AssignAll(BlockType.BRICKS, "blocks/stone/bricks.png");
+            AssignAll(BlockType.SANDSTONE, "blocks/stone/sand.png"); // Fallback
 
-            // ВОТ ТУТ СТАРЫЕ (ПРАВИЛЬНЫЕ ДЛЯ ТЕБЯ) КООРДИНАТЫ
-            var texSand = GetUVs(0, 5);
-            var texGravel = GetUVs(1, 5);
-            var texWater = GetUVs(14, 0); // Вернул старую воду
-            var texLava = GetUVs(15, 0);  // Вернул старую лаву
+            // --- ORES ---
+            AssignAll(BlockType.GOLD_ORE, "blocks/stone/ore_gold.png");
+            AssignAll(BlockType.IRON_ORE, "blocks/stone/ore_iron.png");
+            AssignAll(BlockType.COAL_ORE, "blocks/stone/ore_coal.png");
+            AssignAll(BlockType.DIAMOND_ORE, "blocks/stone/ore_diamond.png");
 
-            // --- TOOLS ---
-            var texWoodShovel = GetUVs(0, 12);
-            var texWoodPick = GetUVs(0, 13);
-            var texWoodSword = GetUVs(0, 14);
-            var texWoodAxe = GetUVs(0, 15);
+            // --- COMPLEX BLOCKS (Multi-faced) ---
 
-            // === ФИКСЫ ТОЛЬКО ЭТИХ ПРЕДМЕТОВ ===
+            // Grass: Top=Grass, Side=GrassSide, Bottom=Dirt
+            AssignSideTopBot(BlockType.GRASS, "blocks/nature/grass_side.png", "blocks/nature/grass_top.png", "blocks/nature/dirt.png");
 
-            // 1. ПАЛКА (Было 5, 11 - это стейк. Ставлю стандартную палку 5, 12 или 15, 11)
-            // Попробуй 5, 3 (часто палка там) или 5, 12. Ставлю 5, 3 (так в старом майне).
-            var texStick = GetUVs(5, 3);
+            // Log: Side=LogSide, Top/Bot=LogTop
+            AssignSideTopBot(BlockType.LOG, "blocks/wood/log_side.png", "blocks/wood/log_top.png", "blocks/wood/log_top.png");
 
-            // 2. ЗАЖИГАЛКА (Было 0, 15 - это анимация ломания)
-            // Ставлю стандартный Flint&Steel: Колонка 3, Строка 9
-            var texLighterClosed = GetUVs(3, 9);
-            var texLighterOpen = GetUVs(3, 9);
+            // TNT: Side=TNTSide, Top/Bot=TNTTop
+            AssignSideTopBot(BlockType.TNT, "blocks/utility/tnt_side.png", "blocks/utility/tnt_top.png", "blocks/utility/tnt_top.png");
 
-            // 3. ОГОНЬ (Было 2, 15 - анимация ломания)
-            // Ставлю стандартный огонь: Колонка 15, Строка 1
-            var texFire1 = GetUVs(15, 1);
+            // Workbench: Side, Top, Bottom (Assuming bottom is planks or specialized if available)
+            // Using workbench_bottom from list if exists, otherwise planks
+            AssignSideTopBot(BlockType.WORKBENCH, "blocks/utility/workbench_side.png", "blocks/utility/workbench_top.png", "blocks/utility/workbench_bottom.png");
 
-            // --- ASSIGNMENTS ---
-            void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
+            // Furnace
+            AssignSideTopBot(BlockType.FURNACE, "blocks/utility/furnace_side.png", "blocks/utility/furnace_top.png", "blocks/utility/furnace_top.png");
+            _blockPaths[BlockType.FURNACE][Faces.FRONT] = "blocks/utility/furnace_front.png";
 
-            Simple(BlockType.DIRT, texDirt);
-            Simple(BlockType.STONE, texStone);
-            Simple(BlockType.SAND, texSand);
-            Simple(BlockType.AIR, texDirt);
-            Simple(BlockType.LEAVES, texLeaves);
-            Simple(BlockType.WATER, texWater);
-            Simple(BlockType.LAVA, texLava);
-            Simple(BlockType.PLANKS, texPlanks);
-            Simple(BlockType.BRICKS, texBrick);
-            Simple(BlockType.COBBLESTONE, texCobble);
-            Simple(BlockType.MOSSY_COBBLE, texMossy);
-            Simple(BlockType.BEDROCK, texBedrock);
-            Simple(BlockType.OBSIDIAN, texObsidian);
-            Simple(BlockType.GLASS, texGlass);
-            Simple(BlockType.SPONGE, texSponge);
-            Simple(BlockType.GRAVEL, texGravel);
-            Simple(BlockType.DEAD_BUSH, texDeadBush);
-            Simple(BlockType.GOLD_ORE, texGoldOre);
-            Simple(BlockType.IRON_ORE, texIronOre);
-            Simple(BlockType.COAL_ORE, texCoalOre);
-            Simple(BlockType.DIAMOND_ORE, texDiamondOre);
+            // Bookshelf: Side=Books, Top/Bot=Planks
+            AssignAll(BlockType.BOOKSHELF, "blocks/utility/bookshelf.png");
+            _blockPaths[BlockType.BOOKSHELF][Faces.TOP] = "blocks/wood/planks.png";
+            _blockPaths[BlockType.BOOKSHELF][Faces.BOTTOM] = "blocks/wood/planks.png";
 
-            // --- ITEMS MAPPING ---
-            Simple(BlockType.STICK, texStick);
-            Simple(BlockType.WOOD_SWORD, texWoodSword);
-            Simple(BlockType.WOOD_PICKAXE, texWoodPick);
-            Simple(BlockType.WOOD_SHOVEL, texWoodShovel);
-            Simple(BlockType.WOOD_AXE, texWoodAxe);
+            // --- FLUIDS & FIRE ---
+            AssignAll(BlockType.WATER, "blocks/liquids/water.png");
+            AssignAll(BlockType.LAVA, "blocks/liquids/lava.png");
+            AssignAll(BlockType.FIRE, "blocks/fire/fire_0.png");
 
-            // --- NEW MAPPINGS ---
-            Simple(BlockType.LIGHTER, texLighterClosed);
-            Simple(BlockType.LIGHTER_ON, texLighterOpen);
-            // Default fire texture
-            Simple(BlockType.FIRE, texFire1);
+            // --- ITEMS (New Paths from log) ---
+            AssignAll(BlockType.STICK, "items/materials/stick.png");
 
-            // Complex blocks
-            blockTypeUVCoord[BlockType.LOG] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texLogTop }, { Faces.BOTTOM, texLogTop },
-                { Faces.LEFT, texLogSide }, { Faces.RIGHT, texLogSide },
-                { Faces.FRONT, texLogSide }, { Faces.BACK, texLogSide }
-            };
-            blockTypeUVCoord[BlockType.GRASS] = new Dictionary<Faces, List<Vector2>>() {
-                { Faces.TOP, texGrassTop }, { Faces.BOTTOM, texDirt },
-                { Faces.LEFT, texGrassSide }, { Faces.RIGHT, texGrassSide },
-                { Faces.FRONT, texGrassSide }, { Faces.BACK, texGrassSide }
-            };
-            blockTypeUVCoord[BlockType.SANDSTONE] = FullBlock(texSandstoneSide);
-            blockTypeUVCoord[BlockType.SANDSTONE][Faces.TOP] = texSandstoneTop;
-            blockTypeUVCoord[BlockType.SANDSTONE][Faces.BOTTOM] = texSandstoneTop;
+            // Lighter
+            AssignAll(BlockType.LIGHTER, "items/misc/lighter_closed.png");
+            AssignAll(BlockType.LIGHTER_ON, "items/misc/lighter_open.png");
 
-            blockTypeUVCoord[BlockType.TNT] = FullBlock(texTntSide);
-            blockTypeUVCoord[BlockType.TNT][Faces.TOP] = texTntTop;
-            blockTypeUVCoord[BlockType.TNT][Faces.BOTTOM] = texTntBot;
-
-            blockTypeUVCoord[BlockType.BOOKSHELF] = FullBlock(texBookshelfOld);
-            blockTypeUVCoord[BlockType.BOOKSHELF][Faces.TOP] = texPlanks;
-            blockTypeUVCoord[BlockType.BOOKSHELF][Faces.BOTTOM] = texPlanks;
-
-            blockTypeUVCoord[BlockType.WORKBENCH] = FullBlock(texWorkbenchSide);
-            blockTypeUVCoord[BlockType.WORKBENCH][Faces.TOP] = texWorkbenchTop;
-            blockTypeUVCoord[BlockType.WORKBENCH][Faces.BOTTOM] = texPlanks;
-
-            blockTypeUVCoord[BlockType.FURNACE] = FullBlock(texFurnaceSide);
-            blockTypeUVCoord[BlockType.FURNACE][Faces.TOP] = texFurnaceTop;
-            blockTypeUVCoord[BlockType.FURNACE][Faces.BOTTOM] = texFurnaceTop;
-            blockTypeUVCoord[BlockType.FURNACE][Faces.FRONT] = texFurnaceFrontOff;
+            // Tools
+            AssignAll(BlockType.WOOD_SWORD, "items/tools/sword_wood.png");
+            AssignAll(BlockType.WOOD_PICKAXE, "items/tools/pickaxe_wood.png");
+            AssignAll(BlockType.WOOD_AXE, "items/tools/axe_wood.png");
+            AssignAll(BlockType.WOOD_SHOVEL, "items/tools/shovel_wood.png");
         }
 
-        private static Dictionary<Faces, List<Vector2>> FullBlock(List<Vector2> uvs)
+        private static void AssignAll(BlockType type, string path)
         {
-            return new Dictionary<Faces, List<Vector2>>()
+            _blockPaths[type] = new Dictionary<Faces, string>();
+            foreach (Faces f in System.Enum.GetValues(typeof(Faces)))
+                _blockPaths[type][f] = path;
+        }
+
+        private static void AssignSideTopBot(BlockType type, string side, string top, string bot)
+        {
+            _blockPaths[type] = new Dictionary<Faces, string>
+        {
+            { Faces.LEFT, side }, { Faces.RIGHT, side }, { Faces.FRONT, side }, { Faces.BACK, side },
+            { Faces.TOP, top }, { Faces.BOTTOM, bot }
+        };
+        }
+
+        // Helper for ItemMeshGenerator to get the file path
+        public static string GetPath(BlockType type, Faces face)
+        {
+            if (_blockPaths.ContainsKey(type) && _blockPaths[type].ContainsKey(face))
+                return _blockPaths[type][face];
+            return "blocks/stone/stone.png"; // Final Fallback
+        }
+
+        public static void InitLayers(TextureArray array)
+        {
+            // 1. Load Blocks and Items
+            foreach (var kvp in _blockPaths)
             {
-                { Faces.FRONT,  uvs }, { Faces.BACK,   uvs },
-                { Faces.LEFT,   uvs }, { Faces.RIGHT,  uvs },
-                { Faces.TOP,    uvs }, { Faces.BOTTOM, uvs }
-            };
+                BlockType type = kvp.Key;
+                BlockLayerIndices[type] = new Dictionary<Faces, int>();
+
+                foreach (var faceKvp in kvp.Value)
+                {
+                    Faces face = faceKvp.Key;
+                    string path = faceKvp.Value;
+                    int layer = array.GetOrLoadLayer(path);
+                    BlockLayerIndices[type][face] = layer;
+                }
+            }
+
+            // 2. Load Break Animation Stages
+            // FIX: Added 'ui/' prefix because your logs show 'assets/ui/block_break/...'
+            BreakLayerIndices.Clear();
+            for (int i = 1; i <= 10; i++)
+            {
+                string path = $"ui/block_break/break_{i}.png";
+                int layer = array.GetOrLoadLayer(path);
+                BreakLayerIndices.Add(layer);
+            }
+
+            // Generate mipmaps once after all loads
+            array.GenerateMipmaps();
         }
     }
 }

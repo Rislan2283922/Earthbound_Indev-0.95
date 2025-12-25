@@ -93,6 +93,9 @@ namespace EarthBound
         VAO outlineVAO;
         VBO outlineVBO;
         bool outlineInit = false;
+        // --- TEXTURE ARRAY ---
+        TextureArray globalTextureArray;
+
 
         public Game(int width, int height)
     : base(GameWindowSettings.Default, new NativeWindowSettings()
@@ -174,22 +177,18 @@ namespace EarthBound
         {
             float x = 20;
             float y = 20;
-            float w = 400; // Even wider
-            float h = 120; // Taller
-
-            // Фон панели
+            float w = 400;
+            float h = 120;
             uiRenderer.DrawRect(x, y, w, h, new Vector3(0.1f, 0.1f, 0.1f), 0.8f);
 
-            // Иконка предмета (большая)
             float iconSize = 60;
-            uiRenderer.RenderIcon3D(x + 15, y + 25, iconSize, stack.Type);
+            // Pass globalTextureArray
+            uiRenderer.RenderIcon3D(x + 15, y + 25, iconSize, stack.Type, globalTextureArray);
 
-            // Имя (сверху, правее иконки)
             string name = BlockStats.GetName(stack.Type);
             textRenderer.UpdateText(name);
             textRenderer.Render(x + 90, y + 20, 0.5f, uiRenderer.GetProjection());
 
-            // Описание (под именем, правее иконки)
             string desc = BlockStats.GetDescription(stack.Type);
             string[] lines = desc.Split('\n');
             float textY = y + 50;
@@ -203,13 +202,12 @@ namespace EarthBound
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
-            // Если мы в игре, меню или паузе - пытаемся сохраниться
             if (world != null && (CurrentState == GameState.Playing || CurrentState == GameState.Paused || CurrentState == GameState.Dead))
             {
                 PerformSaveAndExit();
             }
             if (audio != null) audio.Dispose();
-
+            // Delete Texture Array resources if needed (optional)
             base.OnClosing(e);
         }
 
@@ -238,9 +236,13 @@ namespace EarthBound
 
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
 
+            // Initialize Texture Array and Layers
+            globalTextureArray = new TextureArray();
+            TextureData.InitLayers(globalTextureArray);
             // Инициализация трещин
             crackVAO = new VAO();
             crackVAO.Bind();
+
 
             crackVBO = new VBO(new List<Vector3>());
             crackUV = new VBO(new List<Vector2>());
@@ -647,7 +649,13 @@ namespace EarthBound
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
                     }
+                    // Render dragged item on top
+                    if (inventory.DragStack != null)
+                    {
+                        uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                    }
                     break;
+
 
                 case GameState.Paused:
                     if (KeyboardState.IsKeyPressed(Keys.Escape))
@@ -892,15 +900,17 @@ namespace EarthBound
                 Matrix4 viewProj = view * projection;
 
                 GL.Disable(EnableCap.Blend);
-                world.RenderSolid(shader, viewProj, camera.position);
+                // Pass TextureArray to render methods
+                world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
 
                 GL.Enable(EnableCap.Blend);
-                world.RenderEntities(shader);
+                world.RenderEntities(shader, globalTextureArray);
+
 
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
-                world.RenderTransparent(shader, viewProj, camera.position);
+                world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
@@ -953,7 +963,7 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
 
                 handItemEntity.SetType(held.Type);
-                handItemEntity.RenderWithModel(shader, handModel);
+                handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
             }
 
             uiRenderer.Prepare();
@@ -965,35 +975,21 @@ namespace EarthBound
                 // --- FIRE OVERLAY ---
                 if (isBurning)
                 {
-                    // Animate 3 textures
-                    int frame = (int)(TimeSinceStart() / 0.15f) % 3;
-                    Texture fireTex = uiRenderer.TexAtlas; // Placeholder if using atlas
-                                                           // Actually, we need UVs from TextureData. We can manually draw Quad with Atlas.
-
-                    // Simple hack: Draw a full screen quad at bottom with fire texture logic
-                    // Or reuse RenderQuadCustomVerts if we have UVs
-                    List<Vector2> fireUVs = TextureData.blockTypeUVCoord[BlockType.FIRE][Faces.FRONT];
-                    // To animate, we need offset. 
-                    // Fire textures are at Row 10, Cols 3,4,5.
-                    // Fire1: x=3, Fire2: x=4, Fire3: x=5.
-
-                    float step = 1f / 16f;
-                    float uStart = (3 + frame) * step;
-                    float vStart = 5 * step; // Row 10 from top = 15-10 = 5 from bottom? 
-                    // Check TextureData: GetUVs(x, 10) -> y = 15-10 = 5. Correct.
-
+                    // Retrieve fire layer
+                    int layer = 0;
+                    if (TextureData.BlockLayerIndices.ContainsKey(BlockType.FIRE))
+                        layer = TextureData.BlockLayerIndices[BlockType.FIRE][Faces.FRONT];
+                    // Full Quad with vec3 UVs
                     float[] fVerts = {
-                        0, Size.Y - 300,  uStart, vStart + step, // TL
-                        Size.X, Size.Y - 300, uStart + step, vStart + step, // TR
-                        Size.X, Size.Y,       uStart + step, vStart, // BR
-                        0, Size.Y,            uStart, vStart  // BL
-                    };
+                    0, Size.Y - 300,  0.0f, 0.0f, layer,
+                    Size.X, Size.Y - 300, 1.0f, 0.0f, layer,
+                    Size.X, Size.Y,       1.0f, 1.0f, layer,
+                    0, Size.Y,            0.0f, 1.0f, layer
+                };
 
-                    // Fire texture usually has alpha, but here we render it on UI.
-                    // Tint it orange
-                    uiRenderer.RenderQuadCustomVerts(fVerts, uiRenderer.TexAtlas, new Vector3(1f, 0.8f, 0.8f), 0.9f);
+                    // Use the Array Render method
+                    uiRenderer.RenderQuadCustomVertsArray(fVerts, globalTextureArray, new Vector3(1f, 0.8f, 0.8f), 0.9f);
                 }
-                // --------------------
 
                 if (held != null)
                 {
@@ -1001,7 +997,8 @@ namespace EarthBound
                 }
             }
 
-            uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y);
+            // Pass TextureArray to Inventory
+            uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y, globalTextureArray);
 
             GL.BindVertexArray(0);
         }
@@ -1098,10 +1095,15 @@ namespace EarthBound
                     MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
                     MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize);
 
-                // Icon
+                // Icon (Updated stride to 5 for new UI VBO)
                 uiRenderer.RenderQuadCustomVerts(
-                      new float[] { docX + 5, docY + 5, 0, 1, docX + 35, docY + 5, 1, 1, docX + 35, docY + 35, 1, 0, docX + 5, docY + 35, 0, 0 },
-                          texBtnDocument,Vector3.One,1.0f);
+                new float[] {
+                docX + 35, docY + 5, 1, 1, 0,
+                docX + 35, docY + 35, 1, 0, 0,
+                docX + 5, docY + 35, 0, 0, 0
+                },
+                texBtnDocument, Vector3.One, 1.0f);
+
 
 
                 // Click logic
@@ -1208,13 +1210,14 @@ namespace EarthBound
                 uiRenderer.DrawRect(lx, y, lw, 80, sel ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f), 1.0f);
 
                 // Рисуем иконку (используем тот самый метод, который сделали public)
+                // Using RenderQuadCustomVerts for standard 2D texture (world icon)
                 float[] iconVerts = {
-                    lx + 5, y + 5, 0, 1,
-                    lx + 75, y + 5, 1, 1,
-                    lx + 75, y + 75, 1, 0,
-                    lx + 5, y + 75, 0, 0
-                };
+                lx + 5, y + 5, 0, 1, 0,
+                lx + 75, y + 5, 1, 1, 0,
+                lx + 5, y + 75, 0, 0, 0
+   };
                 uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
+
 
                 // --- ФИКС ДЛИННОГО ИМЕНИ ---
                 string displayName = w.Name;
@@ -1546,8 +1549,9 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
                 Matrix4 viewProj = view * projection;
-                world.RenderSolid(shader, viewProj, camera.position);
-                world.RenderTransparent(shader, viewProj, camera.position);
+                world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
+                world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+
 
 
                 SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);
@@ -1592,51 +1596,90 @@ namespace EarthBound
 
         private void RenderBreakOverlay(Vector3i pos, int stage)
         {
-            List<Vector2> uvs = TextureData.GetUVs(stage, 15);
+            // Проверка на валидность стадии
+            if (stage < 0 || stage >= TextureData.BreakLayerIndices.Count) return;
 
-            // Размер чуть больше 0.5, чтобы оверлей был СНАРУЖИ блока
-            float size = 0.503f;
+            // Получаем индекс слоя текстуры для текущей стадии (0-9)
+            int layer = TextureData.BreakLayerIndices[stage];
 
-            // ИСПРАВЛЕНИЕ: Убрали "+ 0.5f". 
-            // Твои блоки имеют центр в координате (X, Y, Z), а не (X+0.5, ...).
+            float size = 0.503f; // Чуть больше блока, чтобы не мерцало
             float x = pos.X;
             float y = pos.Y;
             float z = pos.Z;
 
+            // Координаты вершин куба (Box)
             List<Vector3> verts = new List<Vector3>() {
-                new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size), new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
-                new Vector3(x + size, y - size, z - size), new Vector3(x - size, y - size, z - size), new Vector3(x - size, y + size, z - size), new Vector3(x + size, y + size, z - size),
-                new Vector3(x - size, y - size, z - size), new Vector3(x - size, y - size, z + size), new Vector3(x - size, y + size, z + size), new Vector3(x - size, y + size, z - size),
-                new Vector3(x + size, y - size, z + size), new Vector3(x + size, y - size, z - size), new Vector3(x + size, y + size, z - size), new Vector3(x + size, y + size, z + size),
-                new Vector3(x - size, y + size, z + size), new Vector3(x + size, y + size, z + size), new Vector3(x + size, y + size, z - size), new Vector3(x - size, y + size, z - size),
-                new Vector3(x - size, y - size, z - size), new Vector3(x + size, y - size, z - size), new Vector3(x + size, y - size, z + size), new Vector3(x - size, y - size, z + size)
+                // Front
+                new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size),
+                new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
+                // Back
+                new Vector3(x + size, y - size, z - size), new Vector3(x - size, y - size, z - size),
+                new Vector3(x - size, y + size, z - size), new Vector3(x + size, y + size, z - size),
+                // Left
+                new Vector3(x - size, y - size, z - size), new Vector3(x - size, y - size, z + size),
+                new Vector3(x - size, y + size, z + size), new Vector3(x - size, y + size, z - size),
+                // Right
+                new Vector3(x + size, y - size, z + size), new Vector3(x + size, y - size, z - size),
+                new Vector3(x + size, y + size, z - size), new Vector3(x + size, y + size, z + size),
+                // Top
+                new Vector3(x - size, y + size, z + size), new Vector3(x + size, y + size, z + size),
+                new Vector3(x + size, y + size, z - size), new Vector3(x - size, y + size, z - size),
+                // Bottom
+                new Vector3(x - size, y - size, z - size), new Vector3(x + size, y - size, z - size),
+                new Vector3(x + size, y - size, z + size), new Vector3(x - size, y - size, z + size)
             };
 
-            List<Vector2> allUVs = new List<Vector2>();
-            for (int i = 0; i < 6; i++) allUVs.AddRange(uvs);
+            // UV координаты (U, V, Layer)
+            List<Vector3> allUVs = new List<Vector3>();
+            for (int i = 0; i < 6; i++) // 6 граней
+            {
+                allUVs.Add(new Vector3(0, 0, layer));
+                allUVs.Add(new Vector3(1, 0, layer));
+                allUVs.Add(new Vector3(1, 1, layer));
+                allUVs.Add(new Vector3(0, 1, layer));
+            }
 
+            // Цвета (белый)
             List<Vector3> colors = new List<Vector3>();
             for (int i = 0; i < verts.Count; i++) colors.Add(Vector3.One);
 
+            // Биндим VAO и обновляем буферы
             crackVAO.Bind();
+
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
+
+            // ВАЖНО: crackUV должен быть VBO, принимающим Vector3. 
+            // Если в Game.cs при Init он был создан как VBO(List<Vector2>), это может вызвать проблемы.
+            // Но мы перезаписываем данные, так что главное - размер байт.
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector2.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
+            GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector3.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
+
+            // Обновляем связь в VAO, так как размер данных изменился (с 2 float на 3 float)
+            // Локация 1 (TexCoord), размер 3 (vec3), stride 0 (плотно упаковано)
+            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 0, 0);
+            GL.EnableVertexAttribArray(1);
+
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
 
+            // Настройка шейдера
+            shader.Bind();
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
-            // Включаем удаление серого фона
+            // Биндим массив текстур
+            globalTextureArray.Bind();
+
+            // Включаем режим рендера трещин (в шейдере)
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 1);
 
             crackIBO.Bind();
             GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
+
             crackVAO.Unbind();
 
-            // Выключаем
+            // Выключаем режим трещин
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
         }
     }

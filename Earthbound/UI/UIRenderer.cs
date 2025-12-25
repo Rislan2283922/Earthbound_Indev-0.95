@@ -21,15 +21,13 @@ namespace EarthBound.UI
         public Texture TexButtonHover;
         public Texture TexBackground;
         public Texture TexCrosshair;
-
         public Texture TexHotbar;
-        public Texture TexInventoryGrid;
-
-        public Texture TexPanelBig;
-        public Texture TexAtlas;
+        public Texture TexInventoryGrid; // Warning was here, unused, but kept for compatibility
         public Texture TexSlot;
+        public Texture TexPanelBig;
 
-        // --- HP TEXTURES ---
+        // Removed TexAtlas as we use TextureArray passed in
+
         public Texture TexHeartFull;
         public Texture TexHeartHalf;
         public Texture TexHeartEmpty;
@@ -50,11 +48,9 @@ namespace EarthBound.UI
             TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
-            TexAtlas = new Texture("atlas.png");
-            // --- LOAD SLIDER TEXTURES ---
             TexSliderTrack = new Texture("UI/sliders/slider_track.png");
             TexSliderHandle = new Texture("UI/sliders/slider_handle.png");
-            // Load Hearts
+
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
             TexHeartEmpty = new Texture("UI/HUD/hp/heart_empty.png");
@@ -73,16 +69,19 @@ namespace EarthBound.UI
             GL.BindVertexArray(vao);
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-            GL.BufferData(BufferTarget.ArrayBuffer, 4 * 4 * 4, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            // 4 verts * 5 floats (2 pos + 3 tex)
+            GL.BufferData(BufferTarget.ArrayBuffer, 4 * 5 * 4, IntPtr.Zero, BufferUsageHint.DynamicDraw);
 
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, ebo);
             uint[] indices = { 0, 1, 2, 2, 3, 0 };
             GL.BufferData(BufferTarget.ElementArrayBuffer, indices.Length * 4, indices, BufferUsageHint.StaticDraw);
 
-            GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+            // Pos
+            GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 5 * sizeof(float), 0);
             GL.EnableVertexAttribArray(0);
 
-            GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
+            // Tex (vec3)
+            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 5 * sizeof(float), 2 * sizeof(float));
             GL.EnableVertexAttribArray(1);
 
             GL.BindVertexArray(0);
@@ -98,6 +97,8 @@ namespace EarthBound.UI
         {
             uiShader.Bind();
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0); // Use 2D
+
             GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
             GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
@@ -114,13 +115,36 @@ namespace EarthBound.UI
             GL.BindVertexArray(0);
         }
 
+        // Overload for TextureArray
+        public void RenderQuadCustomVertsArray(float[] verts, TextureArray array, Vector3 color, float alpha)
+        {
+            uiShader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTextureArray"), 0);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 1); // Use Array
+
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
+
+            GL.ActiveTexture(TextureUnit.Texture0);
+            array.Bind();
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
+
+            GL.BindVertexArray(vao);
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+        }
+
         private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
         {
+            // Standard 2D quad, Z layer = 0
             float[] verts = {
-                x,     y,       0.0f * tiling.X, 1.0f * tiling.Y,
-                x + w, y,       1.0f * tiling.X, 1.0f * tiling.Y,
-                x + w, y + h,   1.0f * tiling.X, 0.0f * tiling.Y,
-                x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y
+                x,     y,       0.0f * tiling.X, 1.0f * tiling.Y, 0.0f,
+                x + w, y,       1.0f * tiling.X, 1.0f * tiling.Y, 0.0f,
+                x + w, y + h,   1.0f * tiling.X, 0.0f * tiling.Y, 0.0f,
+                x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y, 0.0f
             };
             RenderQuadCustomVerts(verts, texture, color, alpha);
         }
@@ -169,96 +193,68 @@ namespace EarthBound.UI
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
         }
 
-        // --- RENDER HEARTS (UPDATED) ---
         public void RenderHearts(float currentHP, float maxHP, float screenW, float screenH)
         {
             float scale = 3.0f;
             float heartSize = 9 * scale;
             float padding = 2 * scale;
-
-            // Размеры хотбара (182 пикселя * скейл)
             float hotbarWidth = 182 * scale;
-
-            // Начало хотбара по X (он центрирован)
             float hotbarStartX = (screenW - hotbarWidth) / 2.0f;
-
             float hbH = 22 * scale;
             float hbY = screenH - hbH - 50;
-
-            // Рисуем сердечки НАД хотбаром
             float heartsY = hbY - heartSize - (5 * scale);
-
-            // Теперь startX равен началу хотбара (слева)
             float startX = hotbarStartX;
 
             for (int i = 0; i < 10; i++)
             {
-                // i=0 (0-2 hp), i=1 (2-4 hp)...
                 float hpThreshold = (i * 2) + 1;
-
                 Texture texToDraw = TexHeartEmpty;
 
-                if (currentHP >= hpThreshold + 1)
-                {
-                    texToDraw = TexHeartFull;
-                }
-                else if (currentHP >= hpThreshold)
-                {
-                    texToDraw = TexHeartHalf;
-                }
+                if (currentHP >= hpThreshold + 1) texToDraw = TexHeartFull;
+                else if (currentHP >= hpThreshold) texToDraw = TexHeartHalf;
 
                 RenderQuad(startX + (i * (heartSize + padding)), heartsY, heartSize, heartSize, texToDraw, Vector3.One, 1.0f, new Vector2(1, 1));
             }
         }
 
-        // === 3D ИКОНКА БЛОКА (ВЫСОТА ИСПРАВЛЕНА) ===
-        // === 3D ИКОНКА БЛОКА ИЛИ ПЛОСКИЙ ПРЕДМЕТ ===
-        public void RenderIcon3D(float x, float y, float size, BlockType type)
+        public void RenderIcon3D(float x, float y, float size, BlockType type, TextureArray array)
         {
             Prepare();
-            TexAtlas.Bind();
 
-            // --- ФИКС: Если это предмет (меч, палка), рисуем плоско ---
+            // --- Flat Item Logic ---
             if (BlockStats.IsItem(type))
             {
-                Dictionary<Faces, List<Vector2>> uvs = TextureData.blockTypeUVCoord[type];
-                List<Vector2> itemUV = uvs[Faces.FRONT];
+                // Retrieve Layer from TextureData
+                int layer = 0;
+                if (TextureData.BlockLayerIndices.ContainsKey(type))
+                    layer = TextureData.BlockLayerIndices[type][Faces.FRONT];
 
                 float cx = x + size / 2.0f;
                 float cy = y + size / 2.0f;
-                float w = size * 0.8f; // Чуть меньше слота
+                float w = size * 0.8f;
                 float h = size * 0.8f;
 
                 float[] itemVerts = {
-                    cx - w, cy + h,  itemUV[0].X, itemUV[0].Y, // TL (OpenGL texture coords)
-                    cx + w, cy + h,  itemUV[1].X, itemUV[1].Y, // TR
-                    cx + w, cy - h,  itemUV[2].X, itemUV[2].Y, // BR
-                    cx - w, cy - h,  itemUV[3].X, itemUV[3].Y  // BL
+                    cx - w, cy + h,  0.0f, 0.0f, layer, // TL
+                    cx + w, cy + h,  1.0f, 0.0f, layer, // TR
+                    cx + w, cy - h,  1.0f, 1.0f, layer, // BR
+                    cx - w, cy - h,  0.0f, 1.0f, layer  // BL
                 };
-                // ВАЖНО: В TextureData порядок UV может отличаться, проверяем Quad
-                // Обычно [0]=TL, [1]=TR, [2]=BR, [3]=BL (если GetUVs стандартный)
-                // Но у нас RenderQuadCustomVerts рисует 2 треугольника.
-                // Vertex order: TL, TR, BR, BL
 
-                RenderQuadCustomVerts(itemVerts, TexAtlas, Vector3.One, 1.0f);
+                RenderQuadCustomVertsArray(itemVerts, array, Vector3.One, 1.0f);
                 return;
             }
 
-            // --- ДАЛЕЕ СТАРЫЙ КОД ДЛЯ 3D БЛОКОВ (ЗЕМЛЯ, КАМЕНЬ) ---
-
+            // --- 3D Block Icon Logic ---
             Vector3 tint = Vector3.One;
             if (type == BlockType.LEAVES) tint = new Vector3(0.3f, 0.75f, 0.2f);
             if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f);
 
-            Dictionary<Faces, List<Vector2>> uvsBlock = TextureData.blockTypeUVCoord[type];
-            List<Vector2> topUV = uvsBlock[Faces.TOP];
-            List<Vector2> sideUV = uvsBlock[Faces.FRONT];
+            int layerTop = 0;
+            if (TextureData.BlockLayerIndices[type].ContainsKey(Faces.TOP)) layerTop = TextureData.BlockLayerIndices[type][Faces.TOP];
 
-            if (type == BlockType.GRASS)
-            {
-                sideUV = uvsBlock[Faces.FRONT];
-                topUV = uvsBlock[Faces.TOP];
-            }
+            int layerSide = 0;
+            if (TextureData.BlockLayerIndices[type].ContainsKey(Faces.FRONT)) layerSide = TextureData.BlockLayerIndices[type][Faces.FRONT];
 
             float cxB = x + size / 2.0f;
             float cyB = y + (size * 0.35f);
@@ -267,82 +263,67 @@ namespace EarthBound.UI
             float hB = size * 0.22f;
             float dropB = size * 0.45f;
 
-            // 1. ВЕРХНЯЯ ГРАНЬ
+            // 1. TOP
             Vector3 topTint = tint;
             if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
 
             float[] topVerts = {
-                cxB - wB, cyB,      topUV[0].X, topUV[0].Y,
-                cxB,     cyB + hB,  topUV[1].X, topUV[1].Y,
-                cxB + wB, cyB,      topUV[2].X, topUV[2].Y,
-                cxB,     cyB - hB,  topUV[3].X, topUV[3].Y
+                cxB - wB, cyB,      0, 0, layerTop,
+                cxB,     cyB + hB,  1, 0, layerTop,
+                cxB + wB, cyB,      1, 1, layerTop,
+                cxB,     cyB - hB,  0, 1, layerTop
             };
-            RenderQuadCustomVerts(topVerts, TexAtlas, topTint, 1.0f);
+            RenderQuadCustomVertsArray(topVerts, array, topTint, 1.0f);
 
-            // 2. ПРАВАЯ ГРАНЬ
+            // 2. RIGHT
             float[] rightVerts = {
-                cxB,      cyB + hB + dropB, sideUV[0].X, sideUV[0].Y,
-                cxB + wB,  cyB + dropB,     sideUV[1].X, sideUV[1].Y,
-                cxB + wB,  cyB,            sideUV[2].X, sideUV[2].Y,
-                cxB,      cyB + hB,        sideUV[3].X, sideUV[3].Y
+                cxB,      cyB + hB + dropB, 0, 0, layerSide,
+                cxB + wB,  cyB + dropB,     1, 0, layerSide,
+                cxB + wB,  cyB,            1, 1, layerSide,
+                cxB,      cyB + hB,        0, 1, layerSide
             };
-            RenderQuadCustomVerts(rightVerts, TexAtlas, tint * 0.5f, 1.0f);
+            RenderQuadCustomVertsArray(rightVerts, array, tint * 0.5f, 1.0f);
 
-            // 3. ЛЕВАЯ ГРАНЬ
+            // 3. LEFT
             float[] leftVerts = {
-                cxB - wB,  cyB + dropB,     sideUV[0].X, sideUV[0].Y,
-                cxB,      cyB + hB + dropB, sideUV[1].X, sideUV[1].Y,
-                cxB,      cyB + hB,        sideUV[2].X, sideUV[2].Y,
-                cxB - wB,  cyB,            sideUV[3].X, sideUV[3].Y
+                cxB - wB,  cyB + dropB,     0, 0, layerSide,
+                cxB,      cyB + hB + dropB, 1, 0, layerSide,
+                cxB,      cyB + hB,        1, 1, layerSide,
+                cxB - wB,  cyB,            0, 1, layerSide
             };
-            RenderQuadCustomVerts(leftVerts, TexAtlas, tint * 0.75f, 1.0f);
+            RenderQuadCustomVertsArray(leftVerts, array, tint * 0.75f, 1.0f);
         }
 
-        public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH)
+        public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH, TextureArray array)
         {
             float scale = 3.0f;
 
             if (showBigInv)
             {
-                // Затемнение
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
-
                 float panelW = 176 * scale;
                 float panelH = 166 * scale;
-
-                // Центр
                 float panelX = (screenW - panelW) / 2;
                 float panelY = (screenH - panelH) / 2;
 
-                // 1. ФОНОВАЯ ПАНЕЛЬ
                 RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
-
                 float slotSize = 18 * scale;
-
-                // Начало сетки инвентаря (стандартные отступы: X=7, Y=17)
                 float gridStartX = panelX + (7 * scale);
                 float gridStartY = panelY + (17 * scale);
 
-                // 2. РИСУЕМ СЕТКУ ИЗ СЛОТОВ (9 колонок x 3 ряда)
-                // Сначала рисуем пустые слоты (картинки), потом предметы
                 for (int row = 0; row < 3; row++)
                 {
                     for (int col = 0; col < 9; col++)
                     {
                         float sx = gridStartX + (col * slotSize);
                         float sy = gridStartY + (row * slotSize);
-
-                        // Рисуем квадратик слота
                         RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
-
-                        // Вычисляем индекс в инвентаре (9 - это начало основного инвентаря)
                         int index = InventorySystem.HOTBAR_SIZE + (row * 9) + col;
 
-                        // Рисуем предмет, если есть
                         ItemStack stack = inv.GetStack(index);
                         if (stack != null && stack != inv.DragStack)
                         {
-                            RenderIcon3D(sx, sy, 16 * scale, stack.Type);
+                            RenderIcon3D(sx, sy, 16 * scale, stack.Type, array);
                             if (stack.Count > 1)
                             {
                                 textRenderer.UpdateText(stack.Count.ToString());
@@ -352,24 +333,18 @@ namespace EarthBound.UI
                     }
                 }
 
-                // 3. РИСУЕМ ХОТБАР ВНИЗУ (1 ряд, 9 колонок)
-                // Отступ Y=142
                 float hbY = panelY + (142 * scale);
-
                 for (int i = 0; i < 9; i++)
                 {
                     float sx = gridStartX + (i * slotSize);
                     float sy = hbY;
-
-                    // Рисуем слот
                     RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
-
                     if (i == selectedSlot) DrawRect(sx, sy, slotSize, slotSize, new Vector3(1, 1, 1), 0.2f);
 
                     ItemStack stack = inv.GetStack(i);
                     if (stack != null && stack != inv.DragStack)
                     {
-                        RenderIcon3D(sx, sy, 16 * scale, stack.Type);
+                        RenderIcon3D(sx, sy, 16 * scale, stack.Type, array);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -380,16 +355,14 @@ namespace EarthBound.UI
             }
             else
             {
-                // --- ОБЫЧНЫЙ ХУД (Во время игры) ---
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
                 float hbX = (screenW - hbW) / 2;
                 float hbY = screenH - hbH - 50;
 
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
-
                 float slotStep = 20 * scale;
-                float selX = hbX + (selectedSlot * slotStep) - (1 * scale); 
+                float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
                 DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
@@ -399,9 +372,7 @@ namespace EarthBound.UI
                     {
                         float ix = hbX + (3 * scale) + (i * 20 * scale);
                         float iy = hbY + (3 * scale);
-
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type);
-
+                        RenderIcon3D(ix, iy, 16 * scale, stack.Type, array);
                         if (stack.Count > 1)
                         {
                             textRenderer.UpdateText(stack.Count.ToString());
@@ -413,26 +384,18 @@ namespace EarthBound.UI
         }
         public void RenderSlider(float x, float y, float w, float h, float value, float min, float max)
         {
-            Prepare(); // Enable blending
-
-            // 1. Draw Track (Stretched horizontally)
+            Prepare();
             RenderQuad(x, y + (h / 2) - 10, w, 20, TexSliderTrack, new Vector3(1f), 1.0f, new Vector2(1, 1));
-
-            // 2. Calculate Handle Position
-            // Normalize value (0.0 to 1.0)
             float t = (value - min) / (max - min);
-
-            float handleSize = 40.0f; // Size of the handle button
+            float handleSize = 40.0f;
             float handleX = x + (t * w) - (handleSize / 2);
             float handleY = y + (h / 2) - (handleSize / 2);
-
-            // 3. Draw Handle
             RenderQuad(handleX, handleY, handleSize, handleSize, TexSliderHandle, new Vector3(1f), 1.0f, new Vector2(1, 1));
         }
-        public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr)
+        public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr, TextureArray array)
         {
             if (stack == null) return;
-            RenderIcon3D(mx - 20, my - 20, 40, stack.Type);
+            RenderIcon3D(mx - 20, my - 20, 40, stack.Type, array);
             if (stack.Count > 1)
             {
                 tr.UpdateText(stack.Count.ToString());

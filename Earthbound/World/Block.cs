@@ -1,14 +1,12 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
-
 namespace EarthBound.World
 {
     internal class Block
     {
         public Vector3 position;
         public BlockType type;
-
-        // Data: 8 = Полный блок/Источник, 7-1 = Течение
+        // Data: 8 = Source, 7-1 = Flow
         public byte Data;
 
         public Block(Vector3 position, BlockType blockType = BlockType.AIR, byte data = 0)
@@ -34,22 +32,17 @@ namespace EarthBound.World
 
             List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
             List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
-            List<Vector2> finalUVs = TextureData.blockTypeUVCoord[type][face];
 
-            // --- ФИКС ВОДЫ: Опускаем вершины ---
+            // UVs are now generated in Chunk.cs using TextureArray indices
+            // We just return vertices here.
+
             if (type == BlockType.WATER && Data < 8 && Data > 0)
             {
-                // Вычисляем, насколько опустить воду (8 - макс, 1 - мин)
                 float drop = (8 - Data) * 0.12f;
 
                 for (int i = 0; i < finalVerts.Count; i++)
                 {
-                    // finalVerts уже имеют позицию мира.
-                    // Raw вершины имеют Y от -0.5 до 0.5.
-                    // Мы хотим опустить только ТЕ вершины, которые находятся "сверху" блока.
-                    // Узнаем это, проверив локальную координату Y (или просто сравнив с позицией центра блока).
-
-                    if (finalVerts[i].Y > position.Y) // Если вершина выше центра блока
+                    if (finalVerts[i].Y > position.Y)
                     {
                         Vector3 v = finalVerts[i];
                         finalVerts[i] = new Vector3(v.X, v.Y - drop, v.Z);
@@ -60,7 +53,7 @@ namespace EarthBound.World
             return new FaceData
             {
                 vertices = finalVerts,
-                uv = finalUVs
+                uv = null // Chunk.cs handles this
             };
         }
     }

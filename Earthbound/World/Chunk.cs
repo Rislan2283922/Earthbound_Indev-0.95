@@ -1,11 +1,11 @@
 ﻿using EarthBound.Graphics;
-using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
-using System.Collections.Generic;
+using OpenTK.Mathematics;
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
-
 namespace EarthBound.World
 {
     internal class Chunk
@@ -35,7 +35,6 @@ namespace EarthBound.World
                 return output.ToArray();
             }
         }
-
         public void Deserialize(byte[] data)
         {
             try
@@ -82,26 +81,24 @@ namespace EarthBound.World
         public Vector3 Position;
 
         private List<Vector3> solidVerts = new List<Vector3>();
-        private List<Vector2> solidUVs = new List<Vector2>();
+        private List<Vector3> solidUVs = new List<Vector3>(); // Changed to Vector3 (U, V, Layer)
         private List<Vector3> solidColors = new List<Vector3>();
         private List<uint> solidIndices = new List<uint>();
         private uint solidIndexCount = 0;
 
         private List<Vector3> waterVerts = new List<Vector3>();
-        private List<Vector2> waterUVs = new List<Vector2>();
+        private List<Vector3> waterUVs = new List<Vector3>(); // Changed to Vector3
         private List<Vector3> waterColors = new List<Vector3>();
         private List<uint> waterIndices = new List<uint>();
         private uint waterIndexCount = 0;
 
         private VAO vaoSolid, vaoWater;
+        // The VBO for UVs now holds Vector3 instead of Vector2
         private VBO vboSolidPos, vboSolidUV, vboSolidColor;
         private VBO vboWaterPos, vboWaterUV, vboWaterColor;
         private IBO iboSolid, iboWater;
 
-        private static Texture texture;
         private Block[,,] chunkBlocks;
-
-        // Flag to check if this chunk has fire (for frequent updates)
         public bool HasFire = false;
 
         public Chunk(Vector2i coord)
@@ -232,8 +229,7 @@ namespace EarthBound.World
             waterIndexCount = 0;
 
             HasFire = false;
-            // Cycle fire frames if you have animations
-            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 2; // Only 2 frames safely
+            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 2;
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -244,17 +240,19 @@ namespace EarthBound.World
                         BlockType current = chunkBlocks[x, y, z].type;
                         byte data = chunkBlocks[x, y, z].Data;
 
-                        // --- FIRE MESH ---
                         if (current == BlockType.FIRE)
                         {
                             HasFire = true;
-                            // Uses coordinates from TextureData (Fixed)
-                            List<Vector2> uv = TextureData.blockTypeUVCoord[BlockType.FIRE][Faces.FRONT];
+                            // Retrieve texture layer from registry
+                            int layer = TextureData.BlockLayerIndices[BlockType.FIRE][Faces.FRONT];
+
+                            List<Vector3> uv = new List<Vector3> {
+                            new Vector3(0, 0, layer), new Vector3(1, 0, layer),
+                            new Vector3(1, 1, layer), new Vector3(0, 1, layer)
+                        };
 
                             Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f);
 
-                            // Data 0 = Floor (Random Plates)
-                            // Data 1-4 = Wall Overlay
                             if (data == 0)
                             {
                                 Random rnd = new Random(x * 342 + y * 532 + z * 12321);
@@ -262,8 +260,6 @@ namespace EarthBound.World
                                 {
                                     float ox = (float)(rnd.NextDouble() * 0.4 - 0.2);
                                     float oz = (float)(rnd.NextDouble() * 0.4 - 0.2);
-
-                                    // Y offset to prevent floor Z-fighting
                                     float yOff = 0.005f;
 
                                     AddFirePlate(
@@ -285,34 +281,29 @@ namespace EarthBound.World
                             }
                             else
                             {
-                                // Wall Fire (Overlay)
-                                // Offset increased to 0.52 to prevent Z-fighting with block face
                                 float offset = 0.52f;
-
                                 Vector3 p1, p2, p3, p4;
 
-                                // 1: North (-Z), 2: South (+Z), 3: West (-X), 4: East (+X)
-                                if (data == 1) // Face North (-Z)
+                                if (data == 1)
                                 {
                                     p1 = new Vector3(0.5f, -0.5f, -offset); p2 = new Vector3(-0.5f, -0.5f, -offset);
                                     p3 = new Vector3(-0.5f, 0.5f, -offset); p4 = new Vector3(0.5f, 0.5f, -offset);
                                 }
-                                else if (data == 2) // Face South (+Z)
+                                else if (data == 2)
                                 {
                                     p1 = new Vector3(-0.5f, -0.5f, offset); p2 = new Vector3(0.5f, -0.5f, offset);
                                     p3 = new Vector3(0.5f, 0.5f, offset); p4 = new Vector3(-0.5f, 0.5f, offset);
                                 }
-                                else if (data == 3) // Face West (-X)
+                                else if (data == 3)
                                 {
                                     p1 = new Vector3(-offset, -0.5f, -0.5f); p2 = new Vector3(-offset, -0.5f, 0.5f);
                                     p3 = new Vector3(-offset, 0.5f, 0.5f); p4 = new Vector3(-offset, 0.5f, -0.5f);
                                 }
-                                else // Face East (+X)
+                                else
                                 {
                                     p1 = new Vector3(offset, -0.5f, 0.5f); p2 = new Vector3(offset, -0.5f, -0.5f);
                                     p3 = new Vector3(offset, 0.5f, -0.5f); p4 = new Vector3(offset, 0.5f, 0.5f);
                                 }
-
                                 AddFirePlate(p1, p2, p3, p4, uv, tint, x, y, z);
                             }
                             continue;
@@ -327,7 +318,7 @@ namespace EarthBound.World
                     }
         }
 
-        private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector2> uv, Vector3 color, int x, int y, int z)
+        private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector3> uv, Vector3 color, int x, int y, int z)
         {
             Vector3 blockLocal = new Vector3(x, y, z);
             waterVerts.Add(p1 + blockLocal + Position);
@@ -338,7 +329,6 @@ namespace EarthBound.World
             waterUVs.AddRange(uv);
             for (int i = 0; i < 4; i++) waterColors.Add(color);
 
-            // Clockwise triangle
             waterIndices.Add(waterIndexCount + 0);
             waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 2);
@@ -346,8 +336,6 @@ namespace EarthBound.World
             waterIndices.Add(waterIndexCount + 3);
             waterIndices.Add(waterIndexCount + 0);
 
-            // Counter-Clockwise triangle (Back face visibility)
-            // Fixes "only visible from one angle"
             waterIndices.Add(waterIndexCount + 0);
             waterIndices.Add(waterIndexCount + 3);
             waterIndices.Add(waterIndexCount + 2);
@@ -401,7 +389,27 @@ namespace EarthBound.World
 
             if (draw)
             {
+                // Retrieve vertices (local space)
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
+
+                // Retrieve Layer Index for this specific BlockType and Face
+                int layer = 0;
+                if (TextureData.BlockLayerIndices.ContainsKey(current) &&
+                    TextureData.BlockLayerIndices[current].ContainsKey(face))
+                {
+                    layer = TextureData.BlockLayerIndices[current][face];
+                }
+
+                // Construct UVs for this face (U, V, Layer)
+                // Standard quad mapping: (0,0), (1,0), (1,1), (0,1)
+                List<Vector3> uvs3D = new List<Vector3>
+            {
+                new Vector3(0, 0, layer),
+                new Vector3(1, 0, layer),
+                new Vector3(1, 1, layer),
+                new Vector3(0, 1, layer)
+            };
+
                 Vector3 color = Vector3.One;
                 if (current == BlockType.GRASS)
                 {
@@ -429,14 +437,14 @@ namespace EarthBound.World
                 if (current == BlockType.WATER)
                 {
                     foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
-                    waterUVs.AddRange(faceData.uv);
+                    waterUVs.AddRange(uvs3D);
                     for (int i = 0; i < 4; i++) waterColors.Add(color);
                     AddIndices(waterIndices, ref waterIndexCount);
                 }
                 else
                 {
                     foreach (var v in faceData.vertices) solidVerts.Add(v + Position);
-                    solidUVs.AddRange(faceData.uv);
+                    solidUVs.AddRange(uvs3D);
                     for (int i = 0; i < 4; i++) solidColors.Add(color);
                     AddIndices(solidIndices, ref solidIndexCount);
                 }
@@ -464,7 +472,8 @@ namespace EarthBound.World
                 if (vaoSolid == null) vaoSolid = new VAO();
                 vaoSolid.Bind();
                 if (vboSolidPos != null) vboSolidPos.Delete(); vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
-                if (vboSolidUV != null) vboSolidUV.Delete(); vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 2, vboSolidUV);
+                // VBO for UVs now takes Vector3
+                if (vboSolidUV != null) vboSolidUV.Delete(); vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
                 if (vboSolidColor != null) vboSolidColor.Delete(); vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
                 if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
                 vaoSolid.Unbind();
@@ -475,19 +484,16 @@ namespace EarthBound.World
                 if (vaoWater == null) vaoWater = new VAO();
                 vaoWater.Bind();
                 if (vboWaterPos != null) vboWaterPos.Delete(); vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
-                if (vboWaterUV != null) vboWaterUV.Delete(); vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 2, vboWaterUV);
+                if (vboWaterUV != null) vboWaterUV.Delete(); vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
                 if (vboWaterColor != null) vboWaterColor.Delete(); vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
                 if (iboWater != null) iboWater.Delete(); iboWater = new IBO(waterIndices);
                 vaoWater.Unbind();
             }
-
-            if (texture == null) texture = new Texture("atlas.png");
         }
 
-        public static void BindChunkTexture()
+        public static void BindChunkTexture(TextureArray array)
         {
-            if (texture == null) texture = new Texture("atlas.png");
-            texture.Bind();
+            array.Bind();
         }
 
         public void RenderSolid(ShaderProgram program)

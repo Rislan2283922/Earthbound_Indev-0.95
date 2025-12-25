@@ -3139,6 +3139,196 @@ namespace EarthBound.Graphics
 }
 END OF FILE 'Graphics\Texture.cs'
 
+START OF FILE 'Graphics\TextureArray.cs'
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using OpenTK.Graphics.OpenGL4;
+using StbImageSharp;
+namespace EarthBound.Graphics
+{
+    // Manages a 2D Texture Array for efficient block rendering.
+    // Enforces a strictly uniform texture size to prevent driver instability.
+    public class TextureArray
+    {
+        public readonly int ID;
+        public const int WIDTH = 32;
+        public const int HEIGHT = 32;
+        private const int MAX_LAYERS = 256;
+        // Maps normalized file paths to layer indices.
+        private readonly Dictionary<string, int> _textureLayers = new Dictionary<string, int>();
+        private int _currentLayerCount = 0;
+
+        public TextureArray()
+        {
+            ID = GL.GenTexture();
+            GL.BindTexture(TextureTarget.Texture2DArray, ID);
+
+            // Configure texture parameters for pixel-art style rendering with mipmaps
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.NearestMipmapLinear);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
+            GL.TexParameter(TextureTarget.Texture2DArray, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
+
+            // Allocate immutable storage for the entire array.
+            // This is required for stable execution on all drivers.
+            // 4 levels of mipmaps are allocated.
+            GL.TexStorage3D(TextureTarget3d.Texture2DArray, 4, SizedInternalFormat.Rgba8, WIDTH, HEIGHT, MAX_LAYERS);
+
+            // Initialize Layer 0 as the "Missing Texture" (Magenta/Black checkerboard)
+            byte[] missingData = GenerateMissingTexturePattern();
+            GL.TexSubImage3D(TextureTarget.Texture2DArray, 0, 0, 0, 0, WIDTH, HEIGHT, 1, PixelFormat.Rgba, PixelType.UnsignedByte, missingData);
+
+            _textureLayers["missing"] = 0;
+            _currentLayerCount = 1;
+
+            Console.WriteLine($"[TEXTURE ARRAY] Initialized. Size: {WIDTH}x{HEIGHT}, Capacity: {MAX_LAYERS}");
+        }
+
+        // Retrieves the layer index for a given texture path.
+        // Loads the texture from disk if it is not already cached.
+        public int GetOrLoadLayer(string rawPath)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath)) return 0;
+
+            // Normalize path separators to ensure key stability
+            string key = rawPath.Replace('\\', '/').ToLowerInvariant();
+
+            if (_textureLayers.TryGetValue(key, out int layer))
+            {
+                return layer;
+            }
+
+            if (_currentLayerCount >= MAX_LAYERS)
+            {
+                Console.WriteLine($"[TEXTURE ARRAY CRITICAL] Max layers ({MAX_LAYERS}) exceeded. Returning 0.");
+                return 0;
+            }
+
+            return LoadTexture(rawPath, key);
+        }
+
+        private int LoadTexture(string originalPath, string normalizedKey)
+        {
+            string fullPath = ResolvePath(originalPath);
+
+            if (!File.Exists(fullPath))
+            {
+                Console.WriteLine($"[TEXTURE ERROR] File not found: {originalPath}");
+                return 0;
+            }
+
+            try
+            {
+                using (Stream stream = File.OpenRead(fullPath))
+                {
+                    StbImage.stbi_set_flip_vertically_on_load(1);
+                    ImageResult image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+
+                    byte[] finalData = image.Data;
+
+                    // Strictly enforce dimensions. Resize if necessary.
+                    if (image.Width != WIDTH || image.Height != HEIGHT)
+                    {
+                        finalData = ResizePixels(image.Data, image.Width, image.Height, WIDTH, HEIGHT);
+                    }
+
+                    int newLayerIndex = _currentLayerCount;
+
+                    GL.TexSubImage3D(
+                        TextureTarget.Texture2DArray,
+                        0,                  // Mipmap level 0
+                        0, 0, newLayerIndex,   // X, Y, Z (Layer) offsets
+                        WIDTH, HEIGHT, 1,   // W, H, Depth
+                        PixelFormat.Rgba,
+                        PixelType.UnsignedByte,
+                        finalData
+                    );
+
+                    _textureLayers[normalizedKey] = newLayerIndex;
+                    _currentLayerCount++;
+
+                    return newLayerIndex;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TEXTURE LOAD FAILED] {originalPath}: {ex.Message}");
+                return 0;
+            }
+        }
+
+        // Performs a single Mipmap generation pass after all initial textures are loaded.
+        // Calling this per-texture is strictly prohibited for performance reasons.
+        public void GenerateMipmaps()
+        {
+            GL.BindTexture(TextureTarget.Texture2DArray, ID);
+            GL.GenerateMipmap(GenerateMipmapTarget.Texture2DArray);
+            Console.WriteLine("[TEXTURE ARRAY] Mipmaps generated.");
+        }
+
+        public void Bind()
+        {
+            GL.ActiveTexture(TextureUnit.Texture0);
+            GL.BindTexture(TextureTarget.Texture2DArray, ID);
+        }
+
+        // Robust Nearest-Neighbor scaling algorithm to force textures into the array format.
+        private byte[] ResizePixels(byte[] source, int w1, int h1, int w2, int h2)
+        {
+            byte[] result = new byte[w2 * h2 * 4];
+            double xRatio = w1 / (double)w2;
+            double yRatio = h1 / (double)h2;
+
+            for (int i = 0; i < h2; i++)
+            {
+                for (int j = 0; j < w2; j++)
+                {
+                    int px = (int)(j * xRatio);
+                    int py = (int)(i * yRatio);
+
+                    int sourceIndex = (py * w1 + px) * 4;
+                    int destIndex = (i * w2 + j) * 4;
+
+                    result[destIndex + 0] = source[sourceIndex + 0];
+                    result[destIndex + 1] = source[sourceIndex + 1];
+                    result[destIndex + 2] = source[sourceIndex + 2];
+                    result[destIndex + 3] = source[sourceIndex + 3];
+                }
+            }
+            return result;
+        }
+
+        private string ResolvePath(string path)
+        {
+            if (File.Exists(path)) return path;
+            string assetPath = Path.Combine("assets", path);
+            if (File.Exists(assetPath)) return assetPath;
+            return path;
+        }
+
+        private byte[] GenerateMissingTexturePattern()
+        {
+            byte[] data = new byte[WIDTH * HEIGHT * 4];
+            for (int i = 0; i < WIDTH * HEIGHT; i++)
+            {
+                int x = i % WIDTH;
+                int y = i / WIDTH;
+                // Create a checkerboard pattern
+                bool isMagenta = ((x / (WIDTH / 2)) + (y / (HEIGHT / 2))) % 2 == 0;
+
+                int idx = i * 4;
+                data[idx + 0] = isMagenta ? (byte)255 : (byte)0;   // R
+                data[idx + 1] = 0;                                 // G
+                data[idx + 2] = isMagenta ? (byte)255 : (byte)0;   // B
+                data[idx + 3] = 255;                               // A
+            }
+            return data;
+        }
+    }
+}
+END OF FILE 'Graphics\TextureArray.cs'
+
 START OF FILE 'Graphics\VAO.cs'
 ﻿using System;
 using System.Collections.Generic;
@@ -3420,6 +3610,120 @@ void main()
     TexCoord = aTexCoord;
 }
 END OF FILE 'Shaders\UI.vert'
+
+START OF FILE 'Textures\gen.py'
+import tkinter as tk
+from tkinter import simpledialog, messagebox
+import os
+
+# Настройки
+IMAGE_FILE = "atlas.png"
+IMG_SIZE = 512
+CELL_SIZE = 32
+GRID_COUNT = 16  # 16x16 клеток
+
+class AtlasAnnotator:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Atlas Annotator")
+        
+        # Проверка наличия файла
+        if not os.path.exists(IMAGE_FILE):
+            messagebox.showerror("Ошибка", f"Файл {IMAGE_FILE} не найден рядом со скриптом!")
+            root.destroy()
+            return
+
+        # Загрузка изображения
+        try:
+            self.image = tk.PhotoImage(file=IMAGE_FILE)
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Не удалось открыть картинку: {e}")
+            root.destroy()
+            return
+
+        # Создаем холст (Canvas)
+        self.canvas = tk.Canvas(root, width=IMG_SIZE, height=IMG_SIZE)
+        self.canvas.pack()
+
+        # Рисуем картинку
+        self.canvas.create_image(0, 0, anchor="nw", image=self.image)
+
+        # Переменная для хранения ID текущего розового выделения
+        self.current_selection_rect = None
+        
+        # Словарь для хранения "зеленых" квадратов (чтобы не рисовать поверх много раз)
+        self.signed_cells = {}
+
+        # Привязка клика левой кнопкой мыши
+        self.canvas.bind("<Button-1>", self.on_click)
+
+    def on_click(self, event):
+        # Вычисляем координаты клетки (0-15)
+        grid_x = event.x // CELL_SIZE
+        grid_y = event.y // CELL_SIZE
+
+        # Проверка границ (на всякий случай)
+        if grid_x >= GRID_COUNT or grid_y >= GRID_COUNT:
+            return
+
+        # Координаты для рисования квадрата
+        x1 = grid_x * CELL_SIZE
+        y1 = grid_y * CELL_SIZE
+        x2 = x1 + CELL_SIZE
+        y2 = y1 + CELL_SIZE
+
+        # 1. Удаляем старое розовое выделение, если есть
+        if self.current_selection_rect:
+            self.canvas.delete(self.current_selection_rect)
+
+        # 2. Рисуем новое РОЗОВОЕ выделение (только рамка, чтобы видеть предмет)
+        # width=3 делает рамку жирной
+        self.current_selection_rect = self.canvas.create_rectangle(
+            x1, y1, x2, y2, 
+            outline="#FF00FF",  # Ярко-розовый
+            width=3
+        )
+        self.root.update() # Обновляем окно, чтобы рамка появилась до диалога
+
+        # 3. Открываем поле ввода
+        user_input = simpledialog.askstring("Ввод данных", f"Введите комментарий для ячейки ({grid_x}, {grid_y}):")
+
+        # 4. Если пользователь нажал ОК и что-то ввел (или просто нажал Enter)
+        if user_input is not None:
+            # Вывод в консоль CMD
+            print(f"({grid_x},{grid_y}) {user_input}")
+
+            # Удаляем розовое выделение, так как сейчас будет зеленое
+            self.canvas.delete(self.current_selection_rect)
+            self.current_selection_rect = None
+
+            # Если на этой клетке уже было зеленое — удаляем старое
+            cell_key = (grid_x, grid_y)
+            if cell_key in self.signed_cells:
+                self.canvas.delete(self.signed_cells[cell_key])
+
+            # 5. Рисуем ЗЕЛЕНОЕ выделение (подписано)
+            # stipple='gray50' создает эффект полупрозрачности (сеточка)
+            green_rect = self.canvas.create_rectangle(
+                x1, y1, x2, y2,
+                outline="#00FF00", # Зеленая рамка
+                fill="#00FF00",    # Зеленая заливка
+                stipple="gray25",  # Эффект прозрачности (работает на Windows/Linux)
+                width=2
+            )
+            self.signed_cells[cell_key] = green_rect
+        else:
+            # Если нажали отмену, просто оставляем розовое или убираем (по желанию).
+            # Сейчас оставим розовое, чтобы было видно, куда кликнули последним.
+            pass
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    # Центрируем окно (опционально)
+    root.eval('tk::PlaceWindow . center')
+    app = AtlasAnnotator(root)
+    root.mainloop()
+END OF FILE 'Textures\gen.py'
 
 START OF FILE 'UI\TextRenderer.cs'
 ﻿using System.Drawing;

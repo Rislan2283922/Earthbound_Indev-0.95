@@ -19,13 +19,11 @@ namespace EarthBound.World
         private float rotationY = 0;
         private const float GRAVITY = 18.0f;
 
-        // Old block render fields
         private VAO vao;
         private VBO vboPos, vboUV, vboColor;
         private IBO ibo;
         private int indexCount;
 
-        // --- NEW: Check if it uses 3D Extrusion ---
         private bool isFlatItem = false;
 
         public ItemEntity(Vector3 pos, BlockType type, int count = 1)
@@ -54,20 +52,17 @@ namespace EarthBound.World
 
         private void BuildMesh()
         {
-            // --- Determine Render Mode ---
             isFlatItem = BlockStats.IsItem(Type);
 
             if (isFlatItem)
             {
-                // Initialize the generator (lazy load atlas)
                 ItemMeshGenerator.Init();
-                // We don't build VAO here, we rely on the static Cache in ItemMeshGenerator
                 return;
             }
 
-            // --- OLD CUBE RENDER LOGIC FOR BLOCKS ---
+            // --- CUBE RENDER LOGIC FOR BLOCKS ---
             List<Vector3> verts = new List<Vector3>();
-            List<Vector2> uvs = new List<Vector2>();
+            List<Vector3> uvs = new List<Vector3>(); // Changed to Vector3
             List<Vector3> colors = new List<Vector3>();
             List<uint> indices = new List<uint>();
             uint idx = 0;
@@ -81,12 +76,29 @@ namespace EarthBound.World
             foreach (Faces face in Enum.GetValues(typeof(Faces)))
             {
                 var raw = FaceDataRaw.rawVertexData[face];
-                var tex = TextureData.blockTypeUVCoord[Type][face];
+
+                // Get Layer Index
+                int layer = 0;
+                if (TextureData.BlockLayerIndices.ContainsKey(Type) &&
+                    TextureData.BlockLayerIndices[Type].ContainsKey(face))
+                {
+                    layer = TextureData.BlockLayerIndices[Type][face];
+                }
+
+                // Standard UVs (0..1) + Layer
+                List<Vector3> faceUVs = new List<Vector3>
+                {
+                    new Vector3(0, 0, layer),
+                    new Vector3(1, 0, layer),
+                    new Vector3(1, 1, layer),
+                    new Vector3(0, 1, layer)
+                };
+
                 Vector3 faceColor = baseColor;
                 if (Type == BlockType.GRASS && face == Faces.TOP) faceColor = new Vector3(0.35f, 0.85f, 0.25f);
 
                 foreach (var v in raw) verts.Add(v * scale);
-                uvs.AddRange(tex);
+                uvs.AddRange(faceUVs);
                 for (int i = 0; i < 4; i++) colors.Add(faceColor);
 
                 indices.Add(idx); indices.Add(idx + 1); indices.Add(idx + 2);
@@ -99,7 +111,8 @@ namespace EarthBound.World
             vao = new VAO();
             vao.Bind();
             vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
-            vboUV = new VBO(uvs); vao.LinkToVAO(1, 2, vboUV);
+            // UV is now size 3
+            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
             vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
             ibo = new IBO(indices);
             vao.Unbind();
@@ -149,37 +162,29 @@ namespace EarthBound.World
             return false;
         }
 
-        public void Render(ShaderProgram shader)
+        public void Render(ShaderProgram shader, TextureArray array)
         {
             Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
 
             if (isFlatItem)
             {
-                // Render as 3D Extruded Item
-                // Scale up slightly as they are smaller pixels
                 model = Matrix4.CreateScale(0.5f) * model;
-                ItemMeshGenerator.RenderItem(Type, shader, model);
+                ItemMeshGenerator.RenderItem(Type, shader, model, array);
             }
             else
             {
-                // Render as Mini-Block
                 if (vao == null) return;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
                 vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
             }
         }
 
-        // Render in Hand (Game.cs calls this)
-        public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix)
+        public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix, TextureArray array)
         {
             if (isFlatItem)
             {
-                // Apply specific scaling/rotation for hand items to look like Minecraft tools
-                // Usually they are rotated 45 degrees or so, but modelMatrix from Game.cs handles main transform
-
-                // Scale flat items differently
                 Matrix4 itemScale = Matrix4.CreateScale(0.5f);
-                ItemMeshGenerator.RenderItem(Type, shader, itemScale * modelMatrix);
+                ItemMeshGenerator.RenderItem(Type, shader, itemScale * modelMatrix, array);
             }
             else
             {

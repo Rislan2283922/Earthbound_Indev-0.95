@@ -1,6 +1,5 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
-
 namespace EarthBound.World
 {
     public enum BlockType
@@ -13,22 +12,22 @@ namespace EarthBound.World
         STICK, WOOD_SWORD, WOOD_PICKAXE, WOOD_SHOVEL, WOOD_AXE,
         FIRE, LIGHTER, LIGHTER_ON
     }
-
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 
-    public struct FaceData { public List<Vector3> vertices; public List<Vector2> uv; }
+    // Updated FaceData to use Vector3 for UV (U, V, Layer)
+    public struct FaceData { public List<Vector3> vertices; public List<Vector3> uv; }
 
     public struct FaceDataRaw
     {
         public static readonly Dictionary<Faces, List<Vector3>> rawVertexData = new Dictionary<Faces, List<Vector3>>
-        {
-            {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
-            {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
-            {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-            {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
-            {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
-            {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
-        };
+    {
+        {Faces.FRONT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f) }},
+        {Faces.BACK, new List<Vector3>() { new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f) }},
+        {Faces.LEFT, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+        {Faces.RIGHT, new List<Vector3>() { new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f) }},
+        {Faces.TOP, new List<Vector3>() { new Vector3(-0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, 0.5f), new Vector3(0.5f, 0.5f, -0.5f), new Vector3(-0.5f, 0.5f, -0.5f) }},
+        {Faces.BOTTOM, new List<Vector3>() { new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f) }},
+    };
     }
 
     public static class BlockStats
@@ -65,7 +64,7 @@ namespace EarthBound.World
                 case BlockType.WOOD_AXE: return "Timber!\nChops wood with ease.";
                 case BlockType.WOOD_SHOVEL: return "For digging holes\nand burying secrets.";
                 case BlockType.WOOD_SWORD: return "Pointy end goes\ninto the bad guys.";
-                case BlockType.STICK: return "Just a stick.\nNot a steak."; // Changed description
+                case BlockType.STICK: return "Just a stick.\nNot a steak.";
                 case BlockType.LIGHTER: return "Portable fire source.\nLMB to Open.";
                 case BlockType.LIGHTER_ON: return "Ready to burn!\nRMB on Wood/TNT.";
 
@@ -224,7 +223,6 @@ namespace EarthBound.World
             return baseSpeed;
         }
 
-        // Checks if block is flammble
         public static bool IsFlammable(BlockType type)
         {
             return type == BlockType.LOG || type == BlockType.PLANKS ||

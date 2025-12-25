@@ -24,26 +24,25 @@ namespace EarthBound.UI
 
             GL.BindVertexArray(vao);
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-            GL.BufferData(BufferTarget.ArrayBuffer, 4 * 4 * 4, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            // 4 verts * (2 pos + 3 tex) * float size = 4 * 5 * 4
+            GL.BufferData(BufferTarget.ArrayBuffer, 4 * 5 * 4, IntPtr.Zero, BufferUsageHint.DynamicDraw);
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, ebo);
             uint[] indices = { 0, 1, 2, 2, 3, 0 };
             GL.BufferData(BufferTarget.ElementArrayBuffer, indices.Length * 4, indices, BufferUsageHint.StaticDraw);
 
-            GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+            // Pos: 2 floats, stride 5 floats
+            GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 5 * sizeof(float), 0);
             GL.EnableVertexAttribArray(0);
-            GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
+            // Tex: 3 floats (vec3), stride 5 floats, offset 2 floats
+            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 5 * sizeof(float), 2 * sizeof(float));
             GL.EnableVertexAttribArray(1);
             GL.BindVertexArray(0);
         }
 
         public void UpdateText(string text)
         {
-            // БЫЛО: int w = 512; int h = 128;
-            // СТАЛО (увеличили ширину в 2 раза):
             int w = 1024; int h = 128;
-
             bmpW = w; bmpH = h;
-
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
@@ -51,9 +50,7 @@ namespace EarthBound.UI
                 gfx.Clear(Color.Transparent);
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
                 {
-                    // Тень
                     gfx.DrawString(text, font, Brushes.Black, 2, 2);
-                    // Текст
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
@@ -75,28 +72,28 @@ namespace EarthBound.UI
 
             shader.Bind();
 
-            // !!! ВАЖНО: false !!!
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref projection);
-
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), Vector3.One);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), 1.0f);
 
+            // Text uses 2D texture, so useArray = 0
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useArray"), 0);
+
+            GL.ActiveTexture(TextureUnit.Texture0);
             GL.BindTexture(TextureTarget.Texture2D, textureId);
 
             float w = bmpW * scale;
             float h = bmpH * scale;
 
-            // ИСПРАВЛЕНИЕ: Перевернули V координату (было 1.0 -> стало 0.0 и наоборот)
+            // Updated verts to include Z=0 for texCoord
             float[] verts = {
-                x,     y,     0.0f, 0.0f, // TL (было 0, 1)
-                x + w, y,     1.0f, 0.0f, // TR (было 1, 1)
-                x + w, y + h, 1.0f, 1.0f, // BR (было 1, 0)
-                x,     y + h, 0.0f, 1.0f  // BL (было 0, 0)
+                x,     y,     0.0f, 0.0f, 0.0f, // TL
+                x + w, y,     1.0f, 0.0f, 0.0f, // TR
+                x + w, y + h, 1.0f, 1.0f, 0.0f, // BR
+                x,     y + h, 0.0f, 1.0f, 0.0f  // BL
             };
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-
-
             GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
 
             GL.BindVertexArray(vao);

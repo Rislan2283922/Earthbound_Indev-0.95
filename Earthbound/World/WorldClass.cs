@@ -508,27 +508,21 @@ namespace EarthBound.World
         }
 
         // --- OPTIMIZED RENDER: Solid ---
-        // Добавили camPos в аргументы
-        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
+        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             viewFrustum.Update(viewProjection);
             shader.Bind();
-            Chunk.BindChunkTexture();
+            // Bind the Array
+            Chunk.BindChunkTexture(array);
 
-            // Вычисляем квадрат максимальной дистанции (чтобы не использовать медленный корень)
-            // Добавляем небольшой запас (+16), чтобы чанки не исчезали прямо перед носом
+
             float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
             float maxDistSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                // --- FIX RENDER DISTANCE ---
-                // Считаем дистанцию от игрока до центра чанка (примерно)
                 float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
-
-                // Если чанк слишком далеко — пропускаем его
                 if (distSq > maxDistSq) continue;
-                // ---------------------------
 
                 if (viewFrustum.IsBoxVisible(
                     c.Position.X, 0, c.Position.Z,
@@ -539,21 +533,17 @@ namespace EarthBound.World
             }
         }
 
-        // То же самое для воды
-        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
+        // Render Transparent (Water, Glass)
+        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
-            // (Frustum обновлять второй раз не обязательно, если он тот же, но оставим для надежности)
-            // viewFrustum.Update(viewProjection); 
-
             shader.Bind();
-            Chunk.BindChunkTexture();
+            Chunk.BindChunkTexture(array);
 
             float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
             float maxDistSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                // Дистанция
                 float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
                 if (distSq > maxDistSq) continue;
 
@@ -634,9 +624,9 @@ namespace EarthBound.World
             }
         }
 
-        public void RenderEntities(ShaderProgram shader)
+        public void RenderEntities(ShaderProgram shader, TextureArray array)
         {
-            foreach (var ent in ItemEntities) ent.Render(shader);
+            foreach (var ent in ItemEntities) ent.Render(shader, array);
         }
     }
 }
