@@ -84,14 +84,12 @@ namespace EarthBound.World
         // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
-            // Если чанк уже есть в памяти - выходим
             if (Chunks.ContainsKey(coord)) return;
 
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
             Vector2i regionCoord = new Vector2i(rx, rz);
 
-            // 1. Пробуем загрузить регион (это загрузит данные из файла в Chunks)
             if (!loadedRegions.Contains(regionCoord))
             {
                 RegionManager.LoadRegion(worldName, rx, rz, Chunks);
@@ -99,24 +97,35 @@ namespace EarthBound.World
             }
 
             bool justCreated = false;
+            bool needsLightCalc = false;
 
-            // 2. ПРОВЕРЯЕМ СНОВА: Загрузился ли чанк из файла?
             if (!Chunks.ContainsKey(coord))
             {
-                // НЕТ, в файле его не было -> Генерируем с нуля
                 Chunk c = new Chunk(coord);
                 c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
                 justCreated = true;
+                needsLightCalc = true;
+            }
+            else
+            {
+                // Чанк загружен из файла. 
+                // ПРОВЕРКА: Если это старый мир, там может не быть света.
+                // Проверяем верхний блок (он должен быть освещен солнцем).
+                // Если там 0 - значит чанк "сломан" и надо пересчитать свет.
+                if (Chunks[coord].GetSunLight(0, Chunk.HEIGHT - 1, 0) == 0)
+                {
+                    needsLightCalc = true;
+                }
             }
 
-            if (justCreated)
+            if (needsLightCalc)
             {
-                // START SUNLIGHT CALCULATION
                 lighting.InitializeSunlight(Chunks[coord]);
             }
 
-            if (justCreated || Chunks.ContainsKey(coord))
+            // Обновляем соседей
+            if (justCreated || needsLightCalc)
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X - 1, coord.Y));

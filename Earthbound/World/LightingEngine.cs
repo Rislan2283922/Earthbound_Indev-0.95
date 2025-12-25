@@ -28,114 +28,87 @@ namespace EarthBound.World
             this.world = world;
         }
 
-        // --- INITIALIZATION (Called on chunk generation) ---
+        // --- INITIALIZATION (Updated for better shadows) ---
         public void InitializeSunlight(Chunk chunk)
         {
-            // Initial skylight calculation: Raycast down for each column
+            // 1. Vertical Pass (The "Rain" logic)
+            // Light falls from top to bottom.
             for (int x = 0; x < Chunk.SIZE; x++)
             {
                 for (int z = 0; z < Chunk.SIZE; z++)
                 {
-                    bool isSky = true;
+                    int currentLight = 15; // Start with full sun at the top of the world
+
                     for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                     {
                         BlockType type = chunk.GetBlockType(x, y, z);
                         int opacity = BlockStats.GetOpacity(type);
 
-                        if (isSky)
+                        // Decrease light by opacity
+                        // Air (0) -> remains 15
+                        // Leaves (2) -> drops to 13
+                        // Stone (15) -> drops to 0 immediately
+
+                        if (opacity > 0)
                         {
-                            if (opacity > 0)
-                            {
-                                // Мы встретили препятствие (Листья, Вода, Земля)
-                                isSky = false;
-
-                                // Этот блок все еще получает 15 света (он на солнце),
-                                // НО блок под ним уже не будет "Небом", а будет рассчитываться через распространение.
-                                chunk.SetSunLight(x, y, z, 15);
-
-                                // Добавляем в очередь распространения, чтобы свет "просочился" вниз
-                                // (Например, сквозь листву свет пойдет с затуханием: 15 -> 13 -> 11...)
-                                int worldX = (int)chunk.Position.X + x;
-                                int worldZ = (int)chunk.Position.Z + z;
-                                sunLightQueue.Enqueue(new Vector3i(worldX, y, worldZ));
-                            }
-                            else
-                            {
-                                // Воздух/Стекло под открытым небом = 15
-                                chunk.SetSunLight(x, y, z, 15);
-                            }
+                            currentLight -= opacity;
+                            if (currentLight < 0) currentLight = 0;
                         }
-                        else
+
+                        chunk.SetSunLight(x, y, z, currentLight);
+
+                        // If we still have some light (but not full), or we just hit a block that stopped the light,
+                        // add to queue to spread into adjacent caves/shadows.
+                        if (currentLight < 15 && currentLight > 0)
                         {
-                            // Мы в тени/пещере - пока ставим 0, потом Propagate заполнит
-                            chunk.SetSunLight(x, y, z, 0);
+                            int wx = (int)chunk.Position.X + x;
+                            int wz = (int)chunk.Position.Z + z;
+                            sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
                         }
                     }
                 }
             }
-            // After setting initial values, propagate sideways and downwards
+
+            // 2. Propagation Pass (Spreading light into caves sideways)
             PropagateSunLight();
         }
 
         // --- MAIN UPDATE METHOD ---
-        // Call this when a block changes (placed or broken)
         public void UpdateLightAt(Vector3i pos)
         {
             BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
             int opacity = BlockStats.GetOpacity(type);
             int emission = BlockStats.GetLightEmission(type);
 
-            // 1. Handle Block Light (Torches, Lava)
+            // === 1. BLOCK LIGHT ===
             int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-
-            // Remove old light first
             world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
             blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
             ProcessBlockLightRemoval();
 
-            // If it emits light, add it as a source
             if (emission > 0)
             {
                 world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
                 blockLightQueue.Enqueue(pos);
             }
-
             PropagateBlockLight();
 
-            // 2. Handle Sun Light
+            // === 2. SUN LIGHT ===
             int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
-
-            // Remove old sunlight
             world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
             sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
             ProcessSunLightRemoval();
 
-            // If the block is transparent, it might let sunlight through from above
+            // If we broke a block, allow sunlight to fall down
             if (opacity == 0)
             {
-                // Check block above
                 int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
-                if (valAbove == 15)
+                if (valAbove > 0)
                 {
-                    // Special case: Direct vertical sunlight
-                    // Propagate 15 downwards immediately until we hit something
-                    for (int y = pos.Y; y >= 0; y--)
-                    {
-                        BlockType tDown = world.GetBlock(new Vector3(pos.X, y, pos.Z));
-                        if (BlockStats.GetOpacity(tDown) > 0) break;
-
-                        world.SetSunLight(pos.X, y, pos.Z, 15);
-                        sunLightQueue.Enqueue(new Vector3i(pos.X, y, pos.Z));
-                    }
-                }
-                else if (valAbove > 0)
-                {
-                    // Regular propagation from above
-                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove - 1);
+                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove); // Air doesn't decay sun
                     sunLightQueue.Enqueue(pos);
                 }
             }
-
             PropagateSunLight();
         }
 
@@ -157,13 +130,11 @@ namespace EarthBound.World
 
                     if (neighborLevel < val)
                     {
-                        // This neighbor was powered by us, turn it off and queue removal
                         world.SetBlockLight(n.X, n.Y, n.Z, 0);
                         blockLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
                     }
                     else if (neighborLevel >= val)
                     {
-                        // This neighbor is a separate source or brighter path, add to spread queue
                         blockLightQueue.Enqueue(n);
                     }
                 }
@@ -182,11 +153,10 @@ namespace EarthBound.World
                 {
                     BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
                     int opacity = BlockStats.GetOpacity(nType);
+                    if (opacity >= 15) continue;
 
-                    if (opacity >= 15) continue; // Solid block
-
+                    int expectedVal = val - 1 - opacity;
                     int currentNVal = world.GetBlockLight(n.X, n.Y, n.Z);
-                    int expectedVal = val - 1 - opacity; // Light decay
 
                     if (currentNVal < expectedVal && expectedVal > 0)
                     {
@@ -213,13 +183,9 @@ namespace EarthBound.World
                     int neighborLevel = world.GetSunLight(n.X, n.Y, n.Z);
                     if (neighborLevel == 0) continue;
 
-                    // If neighbor was darker (derived from us) OR 15 but we are 15 (vertical column break)
-                    if (neighborLevel < val || (val == 15 && neighborLevel == 15))
+                    // If neighbor is derived from us (lesser light) OR it's a vertical column (equal 15)
+                    if (neighborLevel < val || (val == 15 && neighborLevel == 15 && n.Y < pos.Y))
                     {
-                        // Special check for vertical sun columns:
-                        // If neighbor is 15, we only remove if it's BELOW us (y-1) or we are blocking the sky.
-                        // But simplified: Just remove and let the queue refill if valid.
-
                         world.SetSunLight(n.X, n.Y, n.Z, 0);
                         sunLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
                     }
@@ -246,12 +212,10 @@ namespace EarthBound.World
                     if (opacity >= 15) continue;
 
                     int currentNVal = world.GetSunLight(n.X, n.Y, n.Z);
-
-                    // Downward flow is special for sun: no decay if opacity is 0
                     int expectedVal = val - 1 - opacity;
 
-                    // Vertical non-decay logic for Sunlight
-                    if (val == 15 && n.Y == pos.Y - 1 && opacity == 0)
+                    // Vertical Rule: Sunlight doesn't decay going DOWN if passing through AIR (opacity 0)
+                    if (n.Y == pos.Y - 1 && opacity == 0 && val == 15)
                     {
                         expectedVal = 15;
                     }

@@ -60,22 +60,22 @@ namespace EarthBound.World
             switch (type)
             {
                 case BlockType.AIR:
-                case BlockType.GLASS: // Стекло пропускает свет полностью (или поставь 1 для легкой тени)
+                case BlockType.GLASS:
                 case BlockType.DEAD_BUSH:
                 case BlockType.FIRE:
                 case BlockType.LIGHTER:
                 case BlockType.LIGHTER_ON:
                     return 0;
 
-                case BlockType.LEAVES: // <--- ИЗМЕНЕНО: Листья теперь задерживают свет (ТЕНИ ПОД ДЕРЕВЬЯМИ)
-                    return 2;
+                case BlockType.LEAVES:
+                    return 1; // Было 2. Ставим 1, чтобы свет проходил дальше (мягкая тень).
 
-                case BlockType.WATER: // Вода мутная, свет тухнет быстрее
+                case BlockType.WATER:
                 case BlockType.LAVA:
                     return 2;
 
                 default:
-                    return 15; // Твердые блоки полностью блокируют свет
+                    return 15; // Камень блокирует наглухо
             }
         }
 
