@@ -105,18 +105,17 @@ namespace EarthBound.World
             {
                 // НЕТ, в файле его не было -> Генерируем с нуля
                 Chunk c = new Chunk(coord);
-                c.GenerateBlocks(this); // <--- ЭТО ЗАПУСКАЕТСЯ ТОЛЬКО ДЛЯ НОВЫХ ЧАНКОВ
+                c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
                 justCreated = true;
             }
+
             if (justCreated)
             {
+                // START SUNLIGHT CALCULATION
                 lighting.InitializeSunlight(Chunks[coord]);
             }
-            // ИНАЧЕ (если он есть), значит он загрузился из файла.
-            // МЫ НЕ ВЫЗЫВАЕМ GenerateBlocks, чтобы не стереть твои постройки!
 
-            // Обновляем соседей (чтобы убрать дыры между чанками)
             if (justCreated || Chunks.ContainsKey(coord))
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
@@ -629,46 +628,86 @@ namespace EarthBound.World
                 }
             }
         }
+        // --- LIGHTING ACCESSORS (Fix for compilation errors) ---
+
         public int GetSunLight(int x, int y, int z)
         {
+            // If above world height, it's full sun
             if (y >= Chunk.HEIGHT) return 15;
             if (y < 0) return 0;
-            Vector2i coord = new Vector2i((int)Math.Floor((float)x / Chunk.SIZE), (int)Math.Floor((float)z / Chunk.SIZE));
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
             if (Chunks.ContainsKey(coord))
             {
-                int lx = x - (coord.X * Chunk.SIZE);
-                int lz = z - (coord.Y * Chunk.SIZE);
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                // Handle negative coords wrap
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
+
                 return Chunks[coord].GetSunLight(lx, y, lz);
             }
-            return 15;
+            return 15; // Assume bright outside loaded chunks for sun
+        }
+
+        public void SetSunLight(int x, int y, int z, int val)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return;
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                Chunks[coord].SetSunLight(lx, y, lz, val);
+                QueueUpdate(coord); // Rebuild mesh
+            }
         }
 
         public int GetBlockLight(int x, int y, int z)
         {
             if (y >= Chunk.HEIGHT || y < 0) return 0;
-            Vector2i coord = new Vector2i((int)Math.Floor((float)x / Chunk.SIZE), (int)Math.Floor((float)z / Chunk.SIZE));
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
             if (Chunks.ContainsKey(coord))
             {
-                int lx = x - (coord.X * Chunk.SIZE);
-                int lz = z - (coord.Y * Chunk.SIZE);
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
+
                 return Chunks[coord].GetBlockLight(lx, y, lz);
             }
-            return 0;
+            return 0; // Default dark
         }
 
         public void SetBlockLight(int x, int y, int z, int val)
         {
-            Vector2i coord = new Vector2i((int)Math.Floor((float)x / Chunk.SIZE), (int)Math.Floor((float)z / Chunk.SIZE));
+            if (y >= Chunk.HEIGHT || y < 0) return;
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
             if (Chunks.ContainsKey(coord))
             {
-                int lx = x - (coord.X * Chunk.SIZE);
-                int lz = z - (coord.Y * Chunk.SIZE);
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
+
                 Chunks[coord].SetBlockLight(lx, y, lz, val);
                 QueueUpdate(coord);
             }
