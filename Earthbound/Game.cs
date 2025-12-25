@@ -174,30 +174,30 @@ namespace EarthBound
         {
             float x = 20;
             float y = 20;
-            float w = 350; // <--- INCREASED WIDTH (was 250)
-            float h = 100; // <--- INCREASED HEIGHT
+            float w = 400; // Even wider
+            float h = 120; // Taller
 
             // Фон панели
-            uiRenderer.DrawRect(x, y, w, h, new Vector3(0.1f, 0.1f, 0.1f), 0.7f);
+            uiRenderer.DrawRect(x, y, w, h, new Vector3(0.1f, 0.1f, 0.1f), 0.8f);
 
-            // Иконка предмета
-            float iconSize = 50;
-            uiRenderer.RenderIcon3D(x + 10, y + 15, iconSize, stack.Type);
+            // Иконка предмета (большая)
+            float iconSize = 60;
+            uiRenderer.RenderIcon3D(x + 15, y + 25, iconSize, stack.Type);
 
-            // Имя
+            // Имя (сверху, правее иконки)
             string name = BlockStats.GetName(stack.Type);
             textRenderer.UpdateText(name);
-            textRenderer.Render(x + 70, y + 15, 0.4f, uiRenderer.GetProjection());
+            textRenderer.Render(x + 90, y + 20, 0.5f, uiRenderer.GetProjection());
 
-            // Описание
+            // Описание (под именем, правее иконки)
             string desc = BlockStats.GetDescription(stack.Type);
             string[] lines = desc.Split('\n');
-            float textY = y + 45;
+            float textY = y + 50;
             foreach (var line in lines)
             {
                 textRenderer.UpdateText(line);
-                textRenderer.Render(x + 70, textY, 0.3f, uiRenderer.GetProjection());
-                textY += 15;
+                textRenderer.Render(x + 90, textY, 0.35f, uiRenderer.GetProjection());
+                textY += 20;
             }
         }
 
@@ -560,23 +560,56 @@ namespace EarthBound
                                 // --- LIGHTER IGNITE LOGIC ---
                                 if (current.Type == BlockType.LIGHTER_ON)
                                 {
-                                    // Check block we hit
                                     BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    // Ignite TNT directly
+                                    // 1. TNT EXPLOSION
                                     if (hitBlock == BlockType.TNT)
                                     {
-                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FIRE); // Simple explode logic for now
-                                        audio.PlayPlaceSound(BlockType.GRASS, camera.position);
+                                        // "Explode" immediately: clear block, make crater, sound
+                                        world.Explode(hit.BlockPos);
+                                        audio.PlayBreakSound("wood", camera.position); // Boom sound placeholder
                                     }
-                                    // Ignite Leaves/Logs (Place fire adjacent or ON if possible)
+                                    // 2. FIRE PLACEMENT
                                     else
                                     {
-                                        Vector3i firePos = hit.BlockPos + hit.FaceNormal;
-                                        if (world.GetBlock(new Vector3(firePos.X, firePos.Y, firePos.Z)) == BlockType.AIR)
+                                        // Determine where to place fire
+                                        Vector3i targetPos = hit.BlockPos; // Block we clicked
+                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal; // Air next to it
+
+                                        // Is the block we clicked flammable?
+                                        bool flammable = BlockStats.IsFlammable(hitBlock);
+
+                                        if (flammable)
                                         {
-                                            world.SetBlock(firePos.X, firePos.Y, firePos.Z, BlockType.FIRE);
-                                            audio.PlayPlaceSound(BlockType.GRASS, new Vector3(firePos.X, firePos.Y, firePos.Z));
+                                            // Place fire on the side of the flammable block
+                                            byte fireData = 0;
+
+                                            // Map Normal to Data: 0=Floor, 1=N, 2=S, 3=W, 4=E
+                                            if (hit.FaceNormal.Y == 1) fireData = 0; // Top face -> Floor fire
+                                            else if (hit.FaceNormal.Z == -1) fireData = 1; // North face
+                                            else if (hit.FaceNormal.Z == 1) fireData = 2;  // South face
+                                            else if (hit.FaceNormal.X == -1) fireData = 3; // West face
+                                            else if (hit.FaceNormal.X == 1) fireData = 4;  // East face
+                                            else return; // Can't put fire on bottom of block for now
+
+                                            // Only place if space is air
+                                            if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                            {
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, fireData);
+                                                audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                            }
+                                        }
+                                        else
+                                        {
+                                            // If clicked Stone/Dirt, only allow fire ON TOP (Floor fire)
+                                            if (hit.FaceNormal.Y == 1)
+                                            {
+                                                if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                                {
+                                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, 0); // Data 0 = Floor
+                                                    audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -584,7 +617,8 @@ namespace EarthBound
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                     Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-                                    if (Vector3.Distance(camera.position + new Vector3(0, 1, 0), pPos) > 0.8f)
+                                    // Prevent placing block inside player head
+                                    if (Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPos) > 0.8f)
                                     {
                                         world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
                                         audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));

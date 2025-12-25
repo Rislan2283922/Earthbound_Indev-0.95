@@ -11,7 +11,6 @@ namespace EarthBound.World
         GLASS, SPONGE, SANDSTONE, MOSSY_COBBLE, OBSIDIAN,
         TNT, BOOKSHELF, WORKBENCH, FURNACE, DEAD_BUSH,
         STICK, WOOD_SWORD, WOOD_PICKAXE, WOOD_SHOVEL, WOOD_AXE,
-        // --- NEW BLOCKS ---
         FIRE, LIGHTER, LIGHTER_ON
     }
 
@@ -66,19 +65,19 @@ namespace EarthBound.World
                 case BlockType.WOOD_AXE: return "Timber!\nChops wood with ease.";
                 case BlockType.WOOD_SHOVEL: return "For digging holes\nand burying secrets.";
                 case BlockType.WOOD_SWORD: return "Pointy end goes\ninto the bad guys.";
-                case BlockType.STICK: return "What's brown and sticky?\nThis stick.";
-                case BlockType.LIGHTER: return "A portable arson kit.\nLMB to Open.";
-                case BlockType.LIGHTER_ON: return "With this, you can\nburn the world :)\nRMB to Ignite.";
+                case BlockType.STICK: return "Just a stick.\nNot a steak."; // Changed description
+                case BlockType.LIGHTER: return "Portable fire source.\nLMB to Open.";
+                case BlockType.LIGHTER_ON: return "Ready to burn!\nRMB on Wood/TNT.";
 
                 // Blocks
                 case BlockType.WORKBENCH: return "Where the magic happens.\nCraft new items here.";
                 case BlockType.FURNACE: return "Smelt ores and\ncook food. Hot!";
-                case BlockType.TNT: return "Boom box.\nHandle with extreme caution.";
+                case BlockType.TNT: return "Boom box.\nHandle with caution.";
                 case BlockType.BOOKSHELF: return "Knowledge is power.\nOr decoration.";
                 case BlockType.SPONGE: return "Thirsty block.\nSoaks up water.";
 
                 // Natural
-                case BlockType.LOG: return "Sturdy oak wood.\nSmells like nature.";
+                case BlockType.LOG: return "Sturdy oak wood.\nFlammable.";
                 case BlockType.LEAVES: return "Crunchy green foliage.\nDisappears without wood.";
                 case BlockType.GRASS: return "The green carpet\nof the world.";
                 case BlockType.DIRT: return "Just dirt.\nDon't expect much.";
@@ -160,7 +159,7 @@ namespace EarthBound.World
                 case BlockType.OBSIDIAN: return 10.0f;
                 case BlockType.LEAVES:
                 case BlockType.DEAD_BUSH:
-                case BlockType.FIRE: return 0.0f; // Fire breaks instantly
+                case BlockType.FIRE: return 0.0f;
                 case BlockType.GLASS: return 0.3f;
                 case BlockType.GRASS: return 0.6f;
                 case BlockType.DIRT:
@@ -223,6 +222,14 @@ namespace EarthBound.World
                     break;
             }
             return baseSpeed;
+        }
+
+        // Checks if block is flammble
+        public static bool IsFlammable(BlockType type)
+        {
+            return type == BlockType.LOG || type == BlockType.PLANKS ||
+                   type == BlockType.LEAVES || type == BlockType.BOOKSHELF ||
+                   type == BlockType.WORKBENCH || type == BlockType.TNT;
         }
 
         public static bool IsItem(BlockType type)

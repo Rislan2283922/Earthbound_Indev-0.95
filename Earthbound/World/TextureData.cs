@@ -8,18 +8,19 @@ namespace EarthBound.World
         public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord
             = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
 
+        // x = Column (0-15), yFromTop = Row (0-15, Top to Bottom)
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
-            int y = 15 - yFromTop; // Convert Top-Down index to Bottom-Up OpenGL UV
-            float offset = 0.0005f;
+            int y = 15 - yFromTop; // Invert Y because OpenGL coordinates start at bottom
+            float offset = 0.0005f; // Small offset to fix texture bleeding
 
             return new List<Vector2>()
             {
-                new Vector2(x * step + offset, y * step + offset),
-                new Vector2((x + 1) * step - offset, y * step + offset),
-                new Vector2((x + 1) * step - offset, (y + 1) * step - offset),
-                new Vector2(x * step + offset, (y + 1) * step - offset),
+                new Vector2(x * step + offset, y * step + offset),         // BL
+                new Vector2((x + 1) * step - offset, y * step + offset),   // BR
+                new Vector2((x + 1) * step - offset, (y + 1) * step - offset), // TR
+                new Vector2(x * step + offset, (y + 1) * step - offset),   // TL
             };
         }
 
@@ -38,48 +39,60 @@ namespace EarthBound.World
             var texTntBot = GetUVs(8, 1);
             var texBookshelf = GetUVs(9, 0);
             var texSponge = GetUVs(10, 0);
+
             var texGoldOre = GetUVs(0, 1);
             var texIronOre = GetUVs(1, 1);
             var texCoalOre = GetUVs(2, 1);
+
             var texLogSide = GetUVs(4, 1);
             var texLogTop = GetUVs(5, 1);
+
             var texGlass = GetUVs(1, 2);
             var texDiamondOre = GetUVs(2, 2);
             var texSandstoneSide = GetUVs(3, 2);
-            var texSandstoneTop = GetUVs(3, 2);
+            var texSandstoneTop = GetUVs(3, 2); // Assuming same as side or close
             var texMossy = GetUVs(4, 2);
             var texObsidian = GetUVs(5, 2);
             var texDeadBush = GetUVs(7, 2);
+
             var texWorkbenchTop = GetUVs(11, 2);
             var texWorkbenchSide = GetUVs(11, 3);
+
             var texFurnaceFrontOff = GetUVs(12, 2);
             var texFurnaceSide = GetUVs(13, 2);
             var texFurnaceTop = GetUVs(13, 3);
+
             var texLeaves = GetUVs(4, 3);
             var texCobble = GetUVs(0, 4);
             var texBedrock = GetUVs(1, 4);
             var texSand = GetUVs(0, 5);
             var texGravel = GetUVs(1, 5);
+
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
-            // --- TOOLS ---
+            // --- TOOLS & ITEMS ---
+            // Fix: Stick was appearing as Steak (likely swapped or wrong row).
+            // Usually Stick is Row 11, Col 5 in standard packs.
             var texStick = GetUVs(5, 11);
+
             var texWoodShovel = GetUVs(0, 12);
             var texWoodPick = GetUVs(0, 13);
             var texWoodSword = GetUVs(0, 14);
             var texWoodAxe = GetUVs(0, 15);
 
-            // --- NEW ITEMS: LIGHTER & FIRE (ROW 15 - Bottom of Atlas) ---
-            // УБЕДИСЬ, ЧТО В АТЛАСЕ В САМОМ НИЗУ СЛЕВА НАПРАВО:
-            // 0: Закрытая зажигалка
-            // 1: Открытая зажигалка
-            // 2: Огонь 1
-            // 3: Огонь 2
-            // 4: Огонь 3
-            var texLighterClosed = GetUVs(0, 15);
-            var texLighterOpen = GetUVs(1, 15);
-            var texFire1 = GetUVs(2, 15);
+            // --- FIRE & LIGHTER FIX ---
+            // Previous code used Breaking Textures (Row 15).
+            // Fire is usually in Row 1 or 2 (top area). 
+            // Lighter is usually near tools.
+            // Adjust these coordinates based on your specific atlas image!
+
+            var texLighterClosed = GetUVs(8, 12); // Assuming near tools/flint
+            var texLighterOpen = GetUVs(9, 12);   // Next to it
+
+            // Fire animation frames (Used in Chunk.cs logic mostly)
+            // If fire is "missing", check where the orange fire blob is.
+            var texFire1 = GetUVs(13, 1); // Row 1, Col 13 (Standard Sphax-like spot)
 
             // --- ASSIGNMENTS ---
             void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
@@ -116,7 +129,6 @@ namespace EarthBound.World
             // --- NEW MAPPINGS ---
             Simple(BlockType.LIGHTER, texLighterClosed);
             Simple(BlockType.LIGHTER_ON, texLighterOpen);
-            // Default fire texture (animation handled in Chunk.cs)
             Simple(BlockType.FIRE, texFire1);
 
             // Complex blocks

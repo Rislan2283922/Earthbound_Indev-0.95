@@ -265,7 +265,7 @@ namespace EarthBound.World
             }
         }
 
-        public void SetBlock(int x, int y, int z, BlockType type)
+        public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
         {
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
@@ -278,15 +278,14 @@ namespace EarthBound.World
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
-                // If placing water/lava, it starts as Source (8)
-                byte data = (type == BlockType.WATER || type == BlockType.LAVA) ? (byte)8 : (byte)0;
+                // Auto-set data for fluid source if not specified
+                if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
-                // Trigger fluid update at this position and neighbors
-                // FORCE UPDATE LAVA FIX
+                // Fluids update
                 Vector3i p = new Vector3i(x, y, z);
                 ScheduleFluidUpdate(p);
                 ScheduleFluidUpdate(p + Vector3i.UnitX);
@@ -296,13 +295,13 @@ namespace EarthBound.World
                 ScheduleFluidUpdate(p + Vector3i.UnitZ);
                 ScheduleFluidUpdate(p - Vector3i.UnitZ);
 
-                // Border updates (Chunk Mesh) logic remains...
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
                 if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
                 if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
             }
         }
+
         public void ScheduleFluidUpdate(Vector3i pos)
         {
             if (!liquidUpdateSet.Contains(pos))
@@ -566,7 +565,29 @@ namespace EarthBound.World
                 }
             }
         }
-
+        public void Explode(Vector3i center)
+        {
+            int r = 2; // Radius
+            for (int x = -r; x <= r; x++)
+            {
+                for (int y = -r; y <= r; y++)
+                {
+                    for (int z = -r; z <= r; z++)
+                    {
+                        if (x * x + y * y + z * z <= r * r + 1)
+                        {
+                            Vector3i pos = center + new Vector3i(x, y, z);
+                            BlockType b = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+                            if (b != BlockType.BEDROCK && b != BlockType.AIR)
+                            {
+                                SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                                // Optional: Spawn drops, particles
+                            }
+                        }
+                    }
+                }
+            }
+        }
         public void SpawnItem(Vector3 pos, BlockType type)
         {
             ItemEntities.Add(new ItemEntity(pos, type, 1));
@@ -574,18 +595,23 @@ namespace EarthBound.World
 
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
+            // Center of player body approx (camera is at 1.62, feet at 0)
+            Vector3 playerCenter = playerPos - new Vector3(0, 0.8f, 0);
+
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
             {
                 var ent = ItemEntities[i];
                 ent.Update(dt, this);
 
-                if (Vector3.Distance(playerPos, ent.Position) < 1.5f && ent.Age > 0.5f)
+                // Increased radius to 2.0f and use playerCenter
+                if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {
                     if (inventory.AddItem(ent.Type, ent.Count))
                     {
                         ent.IsDead = true;
                     }
                 }
+
 
                 if (ent.IsDead)
                 {

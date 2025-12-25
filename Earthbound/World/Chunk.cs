@@ -232,8 +232,8 @@ namespace EarthBound.World
             waterIndexCount = 0;
 
             HasFire = false;
-
             // Cycle fire frames: 0, 1, 2. Using Time for global sync.
+            // Adjust frame source if your fire texture is elsewhere
             int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 3;
 
             for (int x = 0; x < SIZE; x++)
@@ -243,50 +243,82 @@ namespace EarthBound.World
                         if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
                         Vector3 wPos = Position + new Vector3(x, y, z);
                         BlockType current = chunkBlocks[x, y, z].type;
+                        byte data = chunkBlocks[x, y, z].Data;
 
-                        // --- FIRE MESH GENERATION ---
+                        // --- FIRE MESH LOGIC (UPDATED) ---
                         if (current == BlockType.FIRE)
                         {
                             HasFire = true;
-                            // Texture columns: 2, 3, 4 at Row 15
-                            List<Vector2> uv = TextureData.GetUVs(2 + fireFrame, 15);
+                            // Assumes Fire textures are at Row 1, Cols 13, 14, 15 (change indices if needed)
+                            List<Vector2> uv = TextureData.GetUVs(13 + fireFrame, 1);
 
-                            // Randomize noise based on position
-                            Random rnd = new Random(x * 342 + y * 532 + z * 12321);
+                            Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f);
 
-                            // Add to WATER list (Transparent Pass) to fix X-RAY
-                            Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f); // Bright
-
-                            // 6 Plates total. 3 slanted one way, 3 slanted other way.
-                            for (int p = 0; p < 3; p++)
+                            // Data 0 = Floor (Random Plates)
+                            // Data 1-4 = Wall Overlay
+                            if (data == 0)
                             {
-                                float ox = (float)(rnd.NextDouble() * 0.6 - 0.3); // Random X offset
-                                float oz = (float)(rnd.NextDouble() * 0.6 - 0.3); // Random Z offset
+                                Random rnd = new Random(x * 342 + y * 532 + z * 12321);
+                                for (int p = 0; p < 2; p++) // 2 plates usually enough
+                                {
+                                    float ox = (float)(rnd.NextDouble() * 0.4 - 0.2);
+                                    float oz = (float)(rnd.NextDouble() * 0.4 - 0.2);
 
-                                // Plate 1: Diagonal /
-                                AddFirePlate(
-                                    new Vector3(-0.4f + ox, -0.5f, -0.4f + oz),
-                                    new Vector3(0.4f + ox, -0.5f, 0.4f + oz),
-                                    new Vector3(0.4f + ox * 0.5f, 0.5f, 0.4f + oz * 0.5f), // Top slightly moves (shake)
-                                    new Vector3(-0.4f + ox * 0.5f, 0.5f, -0.4f + oz * 0.5f),
-                                    uv, tint, x, y, z // <--- PASSING x, y, z HERE
-                                );
+                                    // Slight Y offset (0.01f) to avoid Z-fighting with floor
+                                    float yOff = 0.01f;
 
-                                // Plate 2: Diagonal \
-                                ox = (float)(rnd.NextDouble() * 0.6 - 0.3);
-                                oz = (float)(rnd.NextDouble() * 0.6 - 0.3);
+                                    AddFirePlate(
+                                        new Vector3(-0.4f + ox, -0.5f + yOff, -0.4f + oz),
+                                        new Vector3(0.4f + ox, -0.5f + yOff, 0.4f + oz),
+                                        new Vector3(0.4f + ox, 0.5f + yOff, 0.4f + oz),
+                                        new Vector3(-0.4f + ox, 0.5f + yOff, -0.4f + oz),
+                                        uv, tint, x, y, z
+                                    );
 
-                                AddFirePlate(
-                                    new Vector3(-0.4f + ox, -0.5f, 0.4f + oz),
-                                    new Vector3(0.4f + ox, -0.5f, -0.4f + oz),
-                                    new Vector3(0.4f + ox * 0.5f, 0.5f, -0.4f + oz * 0.5f),
-                                    new Vector3(-0.4f + ox * 0.5f, 0.5f, 0.4f + oz * 0.5f),
-                                    uv, tint, x, y, z // <--- PASSING x, y, z HERE
-                                );
+                                    // Cross plate
+                                    AddFirePlate(
+                                        new Vector3(-0.4f + ox, -0.5f + yOff, 0.4f + oz),
+                                        new Vector3(0.4f + ox, -0.5f + yOff, -0.4f + oz),
+                                        new Vector3(0.4f + ox, 0.5f + yOff, -0.4f + oz),
+                                        new Vector3(-0.4f + ox, 0.5f + yOff, 0.4f + oz),
+                                        uv, tint, x, y, z
+                                    );
+                                }
+                            }
+                            else
+                            {
+                                // Wall Fire (Overlay style)
+                                // We push the face slightly out (0.51f) to avoid flickering
+                                float offset = 0.51f;
+
+                                Vector3 p1, p2, p3, p4;
+
+                                // 1: North (-Z), 2: South (+Z), 3: West (-X), 4: East (+X)
+                                if (data == 1) // Face North (-Z)
+                                {
+                                    p1 = new Vector3(0.5f, -0.5f, -offset); p2 = new Vector3(-0.5f, -0.5f, -offset);
+                                    p3 = new Vector3(-0.5f, 0.5f, -offset); p4 = new Vector3(0.5f, 0.5f, -offset);
+                                }
+                                else if (data == 2) // Face South (+Z)
+                                {
+                                    p1 = new Vector3(-0.5f, -0.5f, offset); p2 = new Vector3(0.5f, -0.5f, offset);
+                                    p3 = new Vector3(0.5f, 0.5f, offset); p4 = new Vector3(-0.5f, 0.5f, offset);
+                                }
+                                else if (data == 3) // Face West (-X)
+                                {
+                                    p1 = new Vector3(-offset, -0.5f, -0.5f); p2 = new Vector3(-offset, -0.5f, 0.5f);
+                                    p3 = new Vector3(-offset, 0.5f, 0.5f); p4 = new Vector3(-offset, 0.5f, -0.5f);
+                                }
+                                else // Face East (+X)
+                                {
+                                    p1 = new Vector3(offset, -0.5f, 0.5f); p2 = new Vector3(offset, -0.5f, -0.5f);
+                                    p3 = new Vector3(offset, 0.5f, -0.5f); p4 = new Vector3(offset, 0.5f, 0.5f);
+                                }
+
+                                AddFirePlate(p1, p2, p3, p4, uv, tint, x, y, z);
                             }
                             continue;
                         }
-                        // --------------------------------------------------
 
                         CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world);
                         CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1, world);
@@ -297,13 +329,10 @@ namespace EarthBound.World
                     }
         }
 
-        // --- FIXED METHOD SIGNATURE ---
+        // Helper for Fire (Adds to waterVerts for transparency)
         private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector2> uv, Vector3 color, int x, int y, int z)
         {
-            // Calculate Block Local Position relative to Chunk
             Vector3 blockLocal = new Vector3(x, y, z);
-
-            // Add Vertices: PlateOffset + BlockLocal + ChunkPosition
             waterVerts.Add(p1 + blockLocal + Position);
             waterVerts.Add(p2 + blockLocal + Position);
             waterVerts.Add(p3 + blockLocal + Position);
@@ -312,20 +341,11 @@ namespace EarthBound.World
             waterUVs.AddRange(uv);
             for (int i = 0; i < 4; i++) waterColors.Add(color);
 
-            // Indices
             waterIndices.Add(waterIndexCount + 0);
             waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 2);
             waterIndices.Add(waterIndexCount + 2);
             waterIndices.Add(waterIndexCount + 3);
-            waterIndices.Add(waterIndexCount + 0);
-
-            // Double sided
-            waterIndices.Add(waterIndexCount + 0);
-            waterIndices.Add(waterIndexCount + 3);
-            waterIndices.Add(waterIndexCount + 2);
-            waterIndices.Add(waterIndexCount + 2);
-            waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 0);
 
             waterIndexCount += 4;
