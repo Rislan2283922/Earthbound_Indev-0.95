@@ -227,7 +227,8 @@ namespace EarthBound.World
 
         private void GenerateTree(int x, int y, int z, Random rnd)
         {
-            int height = rnd.Next(5, 8);
+            // Lowered tree height (was 5, 8). Now 4 to 6 blocks tall.
+            int height = rnd.Next(4, 7);
             for (int i = 0; i < height; i++) SetBlock(x, y + i, z, BlockType.LOG);
             int leafStart = y + height - 3;
             int leafTop = y + height + 1;

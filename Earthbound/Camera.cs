@@ -45,12 +45,16 @@ namespace EarthBound
 
         // -- COLLISION --
         private const float PLAYER_WIDTH = 0.6f;
-        private const float PLAYER_HEIGHT = 1.8f;
-        private const float EYE_LEVEL = 1.62f;
+        // Increased height to accommodate higher camera
+        private const float PLAYER_HEIGHT = 1.9f;
+        // User requested ~1.8 blocks height for camera view
+        private const float EYE_LEVEL = 1.8f;
 
-        private float currentFov = 75.0f;
+        // Changed FOV to 70 as requested
+        private float currentFov = 70.0f;
         private float bobTimer = 0.0f;
         private float currentBobOffset = 0.0f;
+
 
         private bool firstMove = true;
         private Vector2 lastPos;
