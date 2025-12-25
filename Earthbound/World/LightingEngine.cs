@@ -39,33 +39,41 @@ namespace EarthBound.World
                     bool isSky = true;
                     for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                     {
+                        BlockType type = chunk.GetBlockType(x, y, z);
+                        int opacity = BlockStats.GetOpacity(type);
+
                         if (isSky)
                         {
-                            BlockType type = chunk.GetBlockType(x, y, z);
-                            if (BlockStats.GetOpacity(type) > 0)
+                            if (opacity > 0)
                             {
+                                // Мы встретили препятствие (Листья, Вода, Земля)
                                 isSky = false;
-                                // This block gets light, but blocks below don't get direct sun
+
+                                // Этот блок все еще получает 15 света (он на солнце),
+                                // НО блок под ним уже не будет "Небом", а будет рассчитываться через распространение.
                                 chunk.SetSunLight(x, y, z, 15);
 
-                                // Add to queue to spread into caves/sides
+                                // Добавляем в очередь распространения, чтобы свет "просочился" вниз
+                                // (Например, сквозь листву свет пойдет с затуханием: 15 -> 13 -> 11...)
                                 int worldX = (int)chunk.Position.X + x;
                                 int worldZ = (int)chunk.Position.Z + z;
                                 sunLightQueue.Enqueue(new Vector3i(worldX, y, worldZ));
                             }
                             else
                             {
+                                // Воздух/Стекло под открытым небом = 15
                                 chunk.SetSunLight(x, y, z, 15);
                             }
                         }
                         else
                         {
+                            // Мы в тени/пещере - пока ставим 0, потом Propagate заполнит
                             chunk.SetSunLight(x, y, z, 0);
                         }
                     }
                 }
             }
-            // After setting initial values, propagate sideways
+            // After setting initial values, propagate sideways and downwards
             PropagateSunLight();
         }
 

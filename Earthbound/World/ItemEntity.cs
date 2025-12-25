@@ -62,8 +62,13 @@ namespace EarthBound.World
 
             // --- CUBE RENDER LOGIC FOR BLOCKS ---
             List<Vector3> verts = new List<Vector3>();
-            List<Vector3> uvs = new List<Vector3>(); // Changed to Vector3
+            List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
+
+            // --- FIX: Light List ---
+            List<Vector2> lights = new List<Vector2>();
+            // -----------------------
+
             List<uint> indices = new List<uint>();
             uint idx = 0;
 
@@ -85,7 +90,6 @@ namespace EarthBound.World
                     layer = TextureData.BlockLayerIndices[Type][face];
                 }
 
-                // Standard UVs (0..1) + Layer
                 List<Vector3> faceUVs = new List<Vector3>
                 {
                     new Vector3(0, 0, layer),
@@ -99,7 +103,13 @@ namespace EarthBound.World
 
                 foreach (var v in raw) verts.Add(v * scale);
                 uvs.AddRange(faceUVs);
-                for (int i = 0; i < 4; i++) colors.Add(faceColor);
+
+                // Add Color and Light for 4 vertices
+                for (int i = 0; i < 4; i++)
+                {
+                    colors.Add(faceColor);
+                    lights.Add(new Vector2(15, 15)); // Full brightness for items
+                }
 
                 indices.Add(idx); indices.Add(idx + 1); indices.Add(idx + 2);
                 indices.Add(idx + 2); indices.Add(idx + 3); indices.Add(idx + 0);
@@ -111,9 +121,18 @@ namespace EarthBound.World
             vao = new VAO();
             vao.Bind();
             vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
-            // UV is now size 3
             vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
             vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
+
+            // --- FIX: Bind Light VBO ---
+            // Note: We create a temporary VBO here but don't store it in a class field 
+            // because ItemEntity handles deletion manually usually, 
+            // but let's just create it and let GC handle it or add to Delete() if strictly needed.
+            // For simplicity in this jam code style:
+            VBO vboLight = new VBO(lights);
+            vao.LinkToVAO(3, 2, vboLight);
+            // ---------------------------
+
             ibo = new IBO(indices);
             vao.Unbind();
         }

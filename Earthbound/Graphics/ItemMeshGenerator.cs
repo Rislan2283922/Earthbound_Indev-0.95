@@ -89,6 +89,11 @@ namespace EarthBound.Graphics
             List<Vector3> verts = new List<Vector3>();
             List<Vector3> uvCoords = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
+
+            // --- FIX: Add Light List ---
+            List<Vector2> lights = new List<Vector2>();
+            // ---------------------------
+
             List<uint> indices = new List<uint>();
             uint idx = 0;
 
@@ -114,7 +119,7 @@ namespace EarthBound.Graphics
                     float vMax = (y + 1) / 16.0f;
 
                     // Front
-                    AddQuad(verts, uvCoords, colors, indices, ref idx,
+                    AddQuad(verts, uvCoords, colors, lights, indices, ref idx,
                         new Vector3(px, py, thickness / 2),
                         new Vector3(px + pixelSize, py, thickness / 2),
                         new Vector3(px + pixelSize, py + pixelSize, thickness / 2),
@@ -123,7 +128,7 @@ namespace EarthBound.Graphics
                     );
 
                     // Back
-                    AddQuad(verts, uvCoords, colors, indices, ref idx,
+                    AddQuad(verts, uvCoords, colors, lights, indices, ref idx,
                         new Vector3(px + pixelSize, py, -thickness / 2),
                         new Vector3(px, py, -thickness / 2),
                         new Vector3(px, py + pixelSize, -thickness / 2),
@@ -132,13 +137,13 @@ namespace EarthBound.Graphics
                     );
 
                     if (x == 0 || !pixels[x - 1, y])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax, layer);
                     if (x == 15 || !pixels[x + 1, y])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py + pixelSize, px + pixelSize, py, thickness, uMax, vMax, uMax, vMin, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px + pixelSize, py + pixelSize, px + pixelSize, py, thickness, uMax, vMax, uMax, vMin, layer);
                     if (y == 0 || !pixels[x, y - 1])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py, px, py, thickness, uMax, vMin, uMin, vMin, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px + pixelSize, py, px, py, thickness, uMax, vMin, uMin, vMin, layer);
                     if (y == 15 || !pixels[x, y + 1])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px, py + pixelSize, px + pixelSize, py + pixelSize, thickness, uMin, vMax, uMax, vMax, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px, py + pixelSize, px + pixelSize, py + pixelSize, thickness, uMin, vMax, uMax, vMax, layer);
                 }
             }
 
@@ -147,6 +152,11 @@ namespace EarthBound.Graphics
             VBO vboP = new VBO(verts); newVao.LinkToVAO(0, 3, vboP);
             VBO vboU = new VBO(uvCoords); newVao.LinkToVAO(1, 3, vboU);
             VBO vboC = new VBO(colors); newVao.LinkToVAO(2, 3, vboC);
+
+            // --- FIX: Bind Light VBO ---
+            VBO vboL = new VBO(lights); newVao.LinkToVAO(3, 2, vboL);
+            // ---------------------------
+
             IBO newIbo = new IBO(indices);
             newVao.Unbind();
 
@@ -154,7 +164,7 @@ namespace EarthBound.Graphics
             indexCountCache[type] = indices.Count;
         }
 
-        private static void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<uint> i, ref uint idx,
+        private static void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
             Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, float uMin, float vMin, float uMax, float vMax, int layer)
         {
             v.Add(bl); v.Add(br); v.Add(tr); v.Add(tl);
@@ -162,13 +172,20 @@ namespace EarthBound.Graphics
             uv.Add(new Vector3(uMax, vMin, layer));
             uv.Add(new Vector3(uMax, vMax, layer));
             uv.Add(new Vector3(uMin, vMax, layer));
-            for (int k = 0; k < 4; k++) c.Add(Vector3.One);
+
+            // Full Brightness for items
+            for (int k = 0; k < 4; k++)
+            {
+                c.Add(Vector3.One);
+                l.Add(new Vector2(15, 15));
+            }
+
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
             i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
             idx += 4;
         }
 
-        private static void AddSide(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<uint> i, ref uint idx,
+        private static void AddSide(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
            float x1, float y1, float x2, float y2, float thick, float u1, float v1, float u2, float v2, int layer)
         {
             v.Add(new Vector3(x1, y1, thick / 2));
@@ -181,7 +198,12 @@ namespace EarthBound.Graphics
             uv.Add(new Vector3(u2, v2, layer));
             uv.Add(new Vector3(u1, v1, layer));
 
-            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.7f));
+            // Full Brightness for items (sides slightly darker color but full light)
+            for (int k = 0; k < 4; k++)
+            {
+                c.Add(new Vector3(0.7f));
+                l.Add(new Vector2(15, 15));
+            }
 
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
             i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);

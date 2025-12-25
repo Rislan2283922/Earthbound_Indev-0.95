@@ -60,20 +60,25 @@ namespace EarthBound.World
             switch (type)
             {
                 case BlockType.AIR:
-                case BlockType.GLASS:
-                case BlockType.LEAVES: // Leaves diffuse light slightly
+                case BlockType.GLASS: // Стекло пропускает свет полностью (или поставь 1 для легкой тени)
                 case BlockType.DEAD_BUSH:
                 case BlockType.FIRE:
                 case BlockType.LIGHTER:
                 case BlockType.LIGHTER_ON:
                     return 0;
-                case BlockType.WATER:
+
+                case BlockType.LEAVES: // <--- ИЗМЕНЕНО: Листья теперь задерживают свет (ТЕНИ ПОД ДЕРЕВЬЯМИ)
+                    return 2;
+
+                case BlockType.WATER: // Вода мутная, свет тухнет быстрее
                 case BlockType.LAVA:
-                    return 2; // Liquids reduce light slightly
+                    return 2;
+
                 default:
-                    return 15; // Solid blocks block light completely
+                    return 15; // Твердые блоки полностью блокируют свет
             }
         }
+
 
         // Returns light emission level (0-15)
         public static int GetLightEmission(BlockType type)

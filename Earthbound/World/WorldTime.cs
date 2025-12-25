@@ -42,53 +42,49 @@ namespace EarthBound.World
             // Calculate progress 0.0 to 1.0
             float progress = CurrentTime / DAY_LENGTH_SECONDS;
 
-            // Sun Rotation: 0 is Sunrise, PI/2 is Noon, PI is Sunset
-            // We map 0..1200 to a full circle + offset to make "Noon" happen at middle of Day phase
+            // Sun Rotation
             SunAngle = (progress * MathF.PI * 2.0f) - (MathF.PI / 2.0f);
 
-            // Define colors
-            Vector3 colNight = new Vector3(0.02f, 0.02f, 0.05f);
+            // Colors
+            Vector3 colNight = new Vector3(0.01f, 0.01f, 0.03f); // Очень темная синяя ночь
             Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);
-            Vector3 colDay = new Vector3(0.4f, 0.6f, 1.0f);
+            Vector3 colDay = new Vector3(0.5f, 0.7f, 1.0f);      // Чуть ярче небо
             Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);
 
             // Light intensity (Global Light for shader)
-            // Night = 0.2, Day = 1.0
-            float lightIntensity = 0.2f;
+            // Night was 0.2 -> Now 0.05 (Very dark)
+            float lightIntensity = 0.05f;
 
             if (CurrentTime < 120) // Dawn (0 - 2 min)
             {
                 float t = CurrentTime / 120.0f;
                 SkyColor = Vector3.Lerp(colNight, colDawn, t);
-                lightIntensity = MathHelper.Lerp(0.2f, 0.8f, t);
+                lightIntensity = MathHelper.Lerp(0.05f, 0.7f, t);
                 StarAlpha = 1.0f - t;
             }
             else if (CurrentTime < 720) // Day (2 - 12 min)
             {
                 float t = (CurrentTime - 120) / 600.0f;
-                // Fade Dawn -> Day -> Sunset transition prep
                 if (t < 0.2f) SkyColor = Vector3.Lerp(colDawn, colDay, t * 5.0f);
                 else SkyColor = colDay;
 
-                lightIntensity = 1.0f;
+                lightIntensity = 1.0f; // Full sun
                 StarAlpha = 0.0f;
             }
             else if (CurrentTime < 840) // Sunset (12 - 14 min)
             {
                 float t = (CurrentTime - 720) / 120.0f;
                 SkyColor = Vector3.Lerp(colDay, colSunset, t);
-                // Slowly darken
-                lightIntensity = MathHelper.Lerp(1.0f, 0.6f, t);
+                lightIntensity = MathHelper.Lerp(1.0f, 0.5f, t);
                 StarAlpha = t * 0.5f;
             }
             else // Night (14 - 20 min)
             {
                 float t = (CurrentTime - 840) / 360.0f;
-                // Sunset -> Night
                 if (t < 0.2f) SkyColor = Vector3.Lerp(colSunset, colNight, t * 5.0f);
                 else SkyColor = colNight;
 
-                lightIntensity = 0.2f;
+                lightIntensity = 0.05f; // Dark night
                 StarAlpha = 1.0f;
             }
 

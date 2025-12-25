@@ -242,14 +242,14 @@ namespace EarthBound
             // Инициализация трещин
             crackVAO = new VAO();
             crackVAO.Bind();
-            // Add Dummy Light VBO for cracks
-            VBO crackLight = new VBO(new List<Vector2>());
-            crackVAO.LinkToVAO(3, 2, crackLight);
-
 
             crackVBO = new VBO(new List<Vector3>());
-            crackUV = new VBO(new List<Vector2>());
+            crackUV = new VBO(new List<Vector3>()); // Used to be Vec2, now Vec3
             crackColor = new VBO(new List<Vector3>());
+
+            // --- FIX: Initialize crackLight HERE ---
+            crackLight = new VBO(new List<Vector2>()); // Init empty
+            // ---------------------------------------
 
             crackIBO = new IBO(new List<uint> {
                 0, 1, 2, 2, 3, 0,
@@ -261,10 +261,12 @@ namespace EarthBound
             });
 
             crackVAO.LinkToVAO(0, 3, crackVBO);
-            crackVAO.LinkToVAO(1, 2, crackUV);
+            crackVAO.LinkToVAO(1, 3, crackUV); // Make sure this matches 3 floats
             crackVAO.LinkToVAO(2, 3, crackColor);
-            crackLight = new VBO(new List<Vector2>()); // Инициализируем пустой VBO
-            crackVAO.LinkToVAO(3, 2, crackLight);      // Привязываем к 3-му атрибуту (свет)
+
+            // --- FIX: Link Light Attribute ---
+            crackVAO.LinkToVAO(3, 2, crackLight);
+            // ---------------------------------
 
             crackVAO.Unbind();
             crackInit = true;

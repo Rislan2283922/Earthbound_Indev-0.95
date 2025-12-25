@@ -560,7 +560,7 @@ namespace EarthBound
         VAO crackVAO;
         IBO crackIBO;
         bool crackInit = false;
-        VBO crackVBO, crackUV, crackColor;
+        VBO crackVBO, crackUV, crackColor, crackLight; // Добавили crackLight
         // --- ДЛЯ ОБВОДКИ (OUTLINE) ---
         VAO outlineVAO;
         VBO outlineVBO;
@@ -715,10 +715,13 @@ namespace EarthBound
             crackVAO = new VAO();
             crackVAO.Bind();
 
-
             crackVBO = new VBO(new List<Vector3>());
-            crackUV = new VBO(new List<Vector2>());
+            crackUV = new VBO(new List<Vector3>()); // Used to be Vec2, now Vec3
             crackColor = new VBO(new List<Vector3>());
+
+            // --- FIX: Initialize crackLight HERE ---
+            crackLight = new VBO(new List<Vector2>()); // Init empty
+            // ---------------------------------------
 
             crackIBO = new IBO(new List<uint> {
                 0, 1, 2, 2, 3, 0,
@@ -730,8 +733,12 @@ namespace EarthBound
             });
 
             crackVAO.LinkToVAO(0, 3, crackVBO);
-            crackVAO.LinkToVAO(1, 2, crackUV);
+            crackVAO.LinkToVAO(1, 3, crackUV); // Make sure this matches 3 floats
             crackVAO.LinkToVAO(2, 3, crackColor);
+
+            // --- FIX: Link Light Attribute ---
+            crackVAO.LinkToVAO(3, 2, crackLight);
+            // ---------------------------------
 
             crackVAO.Unbind();
             crackInit = true;
@@ -2134,7 +2141,12 @@ namespace EarthBound
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
+            // Fill dummy light data (full brightness 15)
+            List<Vector2> lightData = new List<Vector2>();
+            for (int i = 0; i < verts.Count; i++) lightData.Add(new Vector2(15, 15));
 
+            GL.BindBuffer(BufferTarget.ArrayBuffer, crackLight.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, lightData.Count * Vector2.SizeInBytes, lightData.ToArray(), BufferUsageHint.DynamicDraw);
             // Настройка шейдера
             shader.Bind();
             Matrix4 model = Matrix4.Identity;
@@ -2661,6 +2673,11 @@ namespace EarthBound.Graphics
             List<Vector3> verts = new List<Vector3>();
             List<Vector3> uvCoords = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
+
+            // --- FIX: Add Light List ---
+            List<Vector2> lights = new List<Vector2>();
+            // ---------------------------
+
             List<uint> indices = new List<uint>();
             uint idx = 0;
 
@@ -2686,7 +2703,7 @@ namespace EarthBound.Graphics
                     float vMax = (y + 1) / 16.0f;
 
                     // Front
-                    AddQuad(verts, uvCoords, colors, indices, ref idx,
+                    AddQuad(verts, uvCoords, colors, lights, indices, ref idx,
                         new Vector3(px, py, thickness / 2),
                         new Vector3(px + pixelSize, py, thickness / 2),
                         new Vector3(px + pixelSize, py + pixelSize, thickness / 2),
@@ -2695,7 +2712,7 @@ namespace EarthBound.Graphics
                     );
 
                     // Back
-                    AddQuad(verts, uvCoords, colors, indices, ref idx,
+                    AddQuad(verts, uvCoords, colors, lights, indices, ref idx,
                         new Vector3(px + pixelSize, py, -thickness / 2),
                         new Vector3(px, py, -thickness / 2),
                         new Vector3(px, py + pixelSize, -thickness / 2),
@@ -2704,13 +2721,13 @@ namespace EarthBound.Graphics
                     );
 
                     if (x == 0 || !pixels[x - 1, y])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px, py, px, py + pixelSize, thickness, uMin, vMin, uMin, vMax, layer);
                     if (x == 15 || !pixels[x + 1, y])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py + pixelSize, px + pixelSize, py, thickness, uMax, vMax, uMax, vMin, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px + pixelSize, py + pixelSize, px + pixelSize, py, thickness, uMax, vMax, uMax, vMin, layer);
                     if (y == 0 || !pixels[x, y - 1])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px + pixelSize, py, px, py, thickness, uMax, vMin, uMin, vMin, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px + pixelSize, py, px, py, thickness, uMax, vMin, uMin, vMin, layer);
                     if (y == 15 || !pixels[x, y + 1])
-                        AddSide(verts, uvCoords, colors, indices, ref idx, px, py + pixelSize, px + pixelSize, py + pixelSize, thickness, uMin, vMax, uMax, vMax, layer);
+                        AddSide(verts, uvCoords, colors, lights, indices, ref idx, px, py + pixelSize, px + pixelSize, py + pixelSize, thickness, uMin, vMax, uMax, vMax, layer);
                 }
             }
 
@@ -2719,6 +2736,11 @@ namespace EarthBound.Graphics
             VBO vboP = new VBO(verts); newVao.LinkToVAO(0, 3, vboP);
             VBO vboU = new VBO(uvCoords); newVao.LinkToVAO(1, 3, vboU);
             VBO vboC = new VBO(colors); newVao.LinkToVAO(2, 3, vboC);
+
+            // --- FIX: Bind Light VBO ---
+            VBO vboL = new VBO(lights); newVao.LinkToVAO(3, 2, vboL);
+            // ---------------------------
+
             IBO newIbo = new IBO(indices);
             newVao.Unbind();
 
@@ -2726,7 +2748,7 @@ namespace EarthBound.Graphics
             indexCountCache[type] = indices.Count;
         }
 
-        private static void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<uint> i, ref uint idx,
+        private static void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
             Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, float uMin, float vMin, float uMax, float vMax, int layer)
         {
             v.Add(bl); v.Add(br); v.Add(tr); v.Add(tl);
@@ -2734,13 +2756,20 @@ namespace EarthBound.Graphics
             uv.Add(new Vector3(uMax, vMin, layer));
             uv.Add(new Vector3(uMax, vMax, layer));
             uv.Add(new Vector3(uMin, vMax, layer));
-            for (int k = 0; k < 4; k++) c.Add(Vector3.One);
+
+            // Full Brightness for items
+            for (int k = 0; k < 4; k++)
+            {
+                c.Add(Vector3.One);
+                l.Add(new Vector2(15, 15));
+            }
+
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
             i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
             idx += 4;
         }
 
-        private static void AddSide(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<uint> i, ref uint idx,
+        private static void AddSide(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
            float x1, float y1, float x2, float y2, float thick, float u1, float v1, float u2, float v2, int layer)
         {
             v.Add(new Vector3(x1, y1, thick / 2));
@@ -2753,7 +2782,12 @@ namespace EarthBound.Graphics
             uv.Add(new Vector3(u2, v2, layer));
             uv.Add(new Vector3(u1, v1, layer));
 
-            for (int k = 0; k < 4; k++) c.Add(new Vector3(0.7f));
+            // Full Brightness for items (sides slightly darker color but full light)
+            for (int k = 0; k < 4; k++)
+            {
+                c.Add(new Vector3(0.7f));
+                l.Add(new Vector2(15, 15));
+            }
 
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
             i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
@@ -3545,6 +3579,7 @@ START OF FILE 'Shaders\Default.frag'
 
 in vec3 texCoord;
 in vec3 vertColor;
+in vec2 lightLevels; // x = Sun, y = Block
 
 out vec4 FragColor;
 
@@ -3554,47 +3589,52 @@ uniform sampler2DArray textureArray;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec4 overlayColor;
-uniform vec3 globalLight;
+uniform vec3 globalLight; // We use this as "Sun Intensity" (0.2 at night, 1.0 at day)
 uniform int isCrack;
 
 void main()
 {
-    // 1. Sample color from texture
     vec4 texColor = texture(textureArray, texCoord);
 
     // --- CRACK LOGIC ---
     if (isCrack == 1)
     {
-        // Calculate pixel brightness (0.0 - 1.0)
         float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
-
-        // Discard bright pixels (e.g. light background)
-        if (brightness > 0.4)
-            discard;
-
-        // Force remaining pixels to pure black for high contrast
+        if (brightness > 0.4) discard;
         texColor = vec4(0.0, 0.0, 0.0, 1.0);
     }
     else
     {
-        // Regular block: discard transparent pixels
-        if (texColor.a < 0.1)
-            discard;
+        if (texColor.a < 0.1) discard;
     }
 
-    // 2. Lighting
-    vec3 lighting = vertColor * globalLight;
+    // --- VOXEL LIGHTING LOGIC ---
+    // Normalize light levels from 0-15 to 0.0-1.0
+    float sunLevel = lightLevels.x / 15.0;
+    float blockLevel = lightLevels.y / 15.0;
 
-    // Disable lighting for cracks so they stay sharp and black
-    if (isCrack == 1)
-        lighting = vec3(1.0);
+    // Apply global sun intensity (Day/Night cycle) to the sun level
+    // globalLight.x is roughly the brightness 0.2 to 1.0
+    float sunIntensity = globalLight.x; 
+    float dynamicSun = sunLevel * sunIntensity;
+
+    // Combine lights. We take the max of Block light and Dynamic Sun light.
+    // We assume a minimum ambient light of 0.05 so it's never pitch black
+    float finalLight = max(dynamicSun, blockLevel);
+    finalLight = max(finalLight, 0.05);
+
+    // Crack overlays are always full brightness
+    if (isCrack == 1) finalLight = 1.0;
+
+    // Apply tint (vertColor contains AO and Biome colors)
+    vec3 lighting = vertColor * vec3(finalLight);
 
     vec3 tintedColor = texColor.rgb * lighting;
 
-    // 3. Color overlay (damage flash, etc.)
+    // Color overlay (damage flash)
     tintedColor = mix(tintedColor, overlayColor.rgb, overlayColor.a);
 
-    // 4. Fog
+    // Fog
     float z = gl_FragCoord.z / gl_FragCoord.w;
     float fogFactor = exp(-pow(z * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
@@ -3603,7 +3643,6 @@ void main()
 
     FragColor = vec4(finalColor, texColor.a);
 }
-
 END OF FILE 'Shaders\Default.frag'
 
 START OF FILE 'Shaders\Default.vert'
@@ -3611,10 +3650,12 @@ START OF FILE 'Shaders\Default.vert'
 
 layout (location = 0) in vec3 aPosition;
 layout (location = 1) in vec3 aTexCoord; // 3D coordinates: U, V, Layer Index
-layout (location = 2) in vec3 aColor;
+layout (location = 2) in vec3 aColor;    // Biome tint + AO
+layout (location = 3) in vec2 aLight;    // x = Sun Light (0-15), y = Block Light (0-15)
 
 out vec3 texCoord;
 out vec3 vertColor;
+out vec2 lightLevels;
 
 uniform mat4 model;
 uniform mat4 view;
@@ -3625,6 +3666,7 @@ void main()
     gl_Position = vec4(aPosition, 1.0) * model * view * projection;
     texCoord = aTexCoord;
     vertColor = aColor;
+    lightLevels = aLight;
 }
 END OF FILE 'Shaders\Default.vert'
 
@@ -4210,11 +4252,38 @@ namespace EarthBound.World
         // Data: 8 = Source, 7-1 = Flow
         public byte Data;
 
+        // High 4 bits: Sun Light (0-15)
+        // Low 4 bits: Block Light (0-15)
+        public byte Light;
+
         public Block(Vector3 position, BlockType blockType = BlockType.AIR, byte data = 0)
         {
             this.type = blockType;
             this.position = position;
             this.Data = data;
+            this.Light = 0;
+        }
+
+        public void SetSunLight(int val)
+        {
+            int blockL = Light & 0x0F;
+            Light = (byte)((val << 4) | blockL);
+        }
+
+        public int GetSunLight()
+        {
+            return (Light >> 4) & 0x0F;
+        }
+
+        public void SetBlockLight(int val)
+        {
+            int sunL = (Light >> 4) & 0x0F;
+            Light = (byte)((sunL << 4) | val);
+        }
+
+        public int GetBlockLight()
+        {
+            return Light & 0x0F;
         }
 
         public List<Vector3> AddTransformedVertices(List<Vector3> vertices)
@@ -4234,9 +4303,6 @@ namespace EarthBound.World
             List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
             List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
 
-            // UVs are now generated in Chunk.cs using TextureArray indices
-            // We just return vertices here.
-
             if (type == BlockType.WATER && Data < 8 && Data > 0)
             {
                 float drop = (8 - Data) * 0.12f;
@@ -4254,7 +4320,7 @@ namespace EarthBound.World
             return new FaceData
             {
                 vertices = finalVerts,
-                uv = null // Chunk.cs handles this
+                uv = null
             };
         }
     }
@@ -4318,7 +4384,39 @@ namespace EarthBound.World
                 default: return type.ToString().Replace('_', ' ');
             }
         }
+        // Returns opacity (0 = transparent, 15 = solid)
+        public static int GetOpacity(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.AIR:
+                case BlockType.GLASS:
+                case BlockType.LEAVES: // Leaves diffuse light slightly
+                case BlockType.DEAD_BUSH:
+                case BlockType.FIRE:
+                case BlockType.LIGHTER:
+                case BlockType.LIGHTER_ON:
+                    return 0;
+                case BlockType.WATER:
+                case BlockType.LAVA:
+                    return 2; // Liquids reduce light slightly
+                default:
+                    return 15; // Solid blocks block light completely
+            }
+        }
 
+        // Returns light emission level (0-15)
+        public static int GetLightEmission(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.LAVA: return 15;
+                case BlockType.FIRE: return 15;
+                case BlockType.LIGHTER_ON: return 12;
+                case BlockType.FURNACE: return 13; // Example: active furnace
+                default: return 0;
+            }
+        }
         public static string GetDescription(BlockType type)
         {
             switch (type)
@@ -4510,18 +4608,54 @@ using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+
 namespace EarthBound.World
 {
     internal class Chunk
     {
+        public const int SIZE = 16;
+        public const int HEIGHT = 128;
+        public const int SEA_LEVEL = 40;
+
+        public Vector2i Coord;
+        public Vector3 Position;
+
+        private List<Vector3> solidVerts = new List<Vector3>();
+        private List<Vector3> solidUVs = new List<Vector3>();
+        private List<Vector3> solidColors = new List<Vector3>();
+        private List<Vector2> solidLightLevels = new List<Vector2>(); // x=Sun, y=Block
+        private List<uint> solidIndices = new List<uint>();
+        private uint solidIndexCount = 0;
+
+        private List<Vector3> waterVerts = new List<Vector3>();
+        private List<Vector3> waterUVs = new List<Vector3>();
+        private List<Vector3> waterColors = new List<Vector3>();
+        private List<Vector2> waterLightLevels = new List<Vector2>();
+        private List<uint> waterIndices = new List<uint>();
+        private uint waterIndexCount = 0;
+
+        private VAO vaoSolid, vaoWater;
+        private VBO vboSolidPos, vboSolidUV, vboSolidColor, vboSolidLight;
+        private VBO vboWaterPos, vboWaterUV, vboWaterColor, vboWaterLight;
+        private IBO iboSolid, iboWater;
+
+        private Block[,,] chunkBlocks;
+        public bool HasFire = false;
+
+        public Chunk(Vector2i coord)
+        {
+            this.Coord = coord;
+            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
+            chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
+        }
+
         public byte[] Serialize()
         {
             using (MemoryStream output = new MemoryStream())
             {
-                byte[] rawData = new byte[SIZE * HEIGHT * SIZE * 2];
+                byte[] rawData = new byte[SIZE * HEIGHT * SIZE * 3];
                 int i = 0;
                 for (int x = 0; x < SIZE; x++)
                 {
@@ -4531,7 +4665,8 @@ namespace EarthBound.World
                         {
                             rawData[i] = (byte)chunkBlocks[x, y, z].type;
                             rawData[i + 1] = chunkBlocks[x, y, z].Data;
-                            i += 2;
+                            rawData[i + 2] = chunkBlocks[x, y, z].Light;
+                            i += 3;
                         }
                     }
                 }
@@ -4542,6 +4677,7 @@ namespace EarthBound.World
                 return output.ToArray();
             }
         }
+
         public void Deserialize(byte[] data)
         {
             try
@@ -4564,6 +4700,9 @@ namespace EarthBound.World
         private void ApplyRawData(byte[] data)
         {
             int i = 0;
+            bool hasLight = data.Length >= (SIZE * HEIGHT * SIZE * 3);
+            int step = hasLight ? 3 : 2;
+
             for (int x = 0; x < SIZE; x++)
             {
                 for (int z = 0; z < SIZE; z++)
@@ -4573,46 +4712,14 @@ namespace EarthBound.World
                         if (i + 1 >= data.Length) break;
                         BlockType type = (BlockType)data[i];
                         byte meta = data[i + 1];
+                        byte light = hasLight ? data[i + 2] : (byte)0;
+
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, meta);
-                        i += 2;
+                        chunkBlocks[x, y, z].Light = light;
+                        i += step;
                     }
                 }
             }
-        }
-
-        public const int SIZE = 16;
-        public const int HEIGHT = 128;
-        public const int SEA_LEVEL = 40;
-
-        public Vector2i Coord;
-        public Vector3 Position;
-
-        private List<Vector3> solidVerts = new List<Vector3>();
-        private List<Vector3> solidUVs = new List<Vector3>(); // Changed to Vector3 (U, V, Layer)
-        private List<Vector3> solidColors = new List<Vector3>();
-        private List<uint> solidIndices = new List<uint>();
-        private uint solidIndexCount = 0;
-
-        private List<Vector3> waterVerts = new List<Vector3>();
-        private List<Vector3> waterUVs = new List<Vector3>(); // Changed to Vector3
-        private List<Vector3> waterColors = new List<Vector3>();
-        private List<uint> waterIndices = new List<uint>();
-        private uint waterIndexCount = 0;
-
-        private VAO vaoSolid, vaoWater;
-        // The VBO for UVs now holds Vector3 instead of Vector2
-        private VBO vboSolidPos, vboSolidUV, vboSolidColor;
-        private VBO vboWaterPos, vboWaterUV, vboWaterColor;
-        private IBO iboSolid, iboWater;
-
-        private Block[,,] chunkBlocks;
-        public bool HasFire = false;
-
-        public Chunk(Vector2i coord)
-        {
-            this.Coord = coord;
-            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
-            chunkBlocks = new Block[SIZE, HEIGHT, SIZE];
         }
 
         public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
@@ -4633,6 +4740,27 @@ namespace EarthBound.World
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
             return chunkBlocks[x, y, z].Data;
+        }
+
+        public void SetSunLight(int x, int y, int z, int val)
+        {
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[x, y, z].SetSunLight(val);
+        }
+        public int GetSunLight(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 15;
+            return chunkBlocks[x, y, z].GetSunLight();
+        }
+        public void SetBlockLight(int x, int y, int z, int val)
+        {
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[x, y, z].SetBlockLight(val);
+        }
+        public int GetBlockLight(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
+            return chunkBlocks[x, y, z].GetBlockLight();
         }
 
         public void GenerateBlocks(WorldClass world)
@@ -4730,13 +4858,12 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
-            solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear();
+            solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear(); solidLightLevels.Clear();
             solidIndexCount = 0;
-            waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear();
+            waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear(); waterLightLevels.Clear();
             waterIndexCount = 0;
 
             HasFire = false;
-            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 2;
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -4750,15 +4877,15 @@ namespace EarthBound.World
                         if (current == BlockType.FIRE)
                         {
                             HasFire = true;
-                            // Retrieve texture layer from registry
                             int layer = TextureData.BlockLayerIndices[BlockType.FIRE][Faces.FRONT];
-
                             List<Vector3> uv = new List<Vector3> {
-                            new Vector3(0, 0, layer), new Vector3(1, 0, layer),
-                            new Vector3(1, 1, layer), new Vector3(0, 1, layer)
-                        };
-
+                                new Vector3(0, 0, layer), new Vector3(1, 0, layer),
+                                new Vector3(1, 1, layer), new Vector3(0, 1, layer)
+                            };
                             Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f);
+
+                            // Fire is always bright
+                            Vector2 fireLight = new Vector2(15, 15);
 
                             if (data == 0)
                             {
@@ -4774,15 +4901,14 @@ namespace EarthBound.World
                                         new Vector3(0.4f + ox, -0.5f + yOff, 0.4f + oz),
                                         new Vector3(0.4f + ox, 0.5f + yOff, 0.4f + oz),
                                         new Vector3(-0.4f + ox, 0.5f + yOff, -0.4f + oz),
-                                        uv, tint, x, y, z
+                                        uv, tint, x, y, z, fireLight
                                     );
-
                                     AddFirePlate(
                                         new Vector3(-0.4f + ox, -0.5f + yOff, 0.4f + oz),
                                         new Vector3(0.4f + ox, -0.5f + yOff, -0.4f + oz),
                                         new Vector3(0.4f + ox, 0.5f + yOff, -0.4f + oz),
                                         new Vector3(-0.4f + ox, 0.5f + yOff, 0.4f + oz),
-                                        uv, tint, x, y, z
+                                        uv, tint, x, y, z, fireLight
                                     );
                                 }
                             }
@@ -4791,27 +4917,11 @@ namespace EarthBound.World
                                 float offset = 0.52f;
                                 Vector3 p1, p2, p3, p4;
 
-                                if (data == 1)
-                                {
-                                    p1 = new Vector3(0.5f, -0.5f, -offset); p2 = new Vector3(-0.5f, -0.5f, -offset);
-                                    p3 = new Vector3(-0.5f, 0.5f, -offset); p4 = new Vector3(0.5f, 0.5f, -offset);
-                                }
-                                else if (data == 2)
-                                {
-                                    p1 = new Vector3(-0.5f, -0.5f, offset); p2 = new Vector3(0.5f, -0.5f, offset);
-                                    p3 = new Vector3(0.5f, 0.5f, offset); p4 = new Vector3(-0.5f, 0.5f, offset);
-                                }
-                                else if (data == 3)
-                                {
-                                    p1 = new Vector3(-offset, -0.5f, -0.5f); p2 = new Vector3(-offset, -0.5f, 0.5f);
-                                    p3 = new Vector3(-offset, 0.5f, 0.5f); p4 = new Vector3(-offset, 0.5f, -0.5f);
-                                }
-                                else
-                                {
-                                    p1 = new Vector3(offset, -0.5f, 0.5f); p2 = new Vector3(offset, -0.5f, -0.5f);
-                                    p3 = new Vector3(offset, 0.5f, -0.5f); p4 = new Vector3(offset, 0.5f, 0.5f);
-                                }
-                                AddFirePlate(p1, p2, p3, p4, uv, tint, x, y, z);
+                                if (data == 1) { p1 = new Vector3(0.5f, -0.5f, -offset); p2 = new Vector3(-0.5f, -0.5f, -offset); p3 = new Vector3(-0.5f, 0.5f, -offset); p4 = new Vector3(0.5f, 0.5f, -offset); }
+                                else if (data == 2) { p1 = new Vector3(-0.5f, -0.5f, offset); p2 = new Vector3(0.5f, -0.5f, offset); p3 = new Vector3(0.5f, 0.5f, offset); p4 = new Vector3(-0.5f, 0.5f, offset); }
+                                else if (data == 3) { p1 = new Vector3(-offset, -0.5f, -0.5f); p2 = new Vector3(-offset, -0.5f, 0.5f); p3 = new Vector3(-offset, 0.5f, 0.5f); p4 = new Vector3(-offset, 0.5f, -0.5f); }
+                                else { p1 = new Vector3(offset, -0.5f, 0.5f); p2 = new Vector3(offset, -0.5f, -0.5f); p3 = new Vector3(offset, 0.5f, -0.5f); p4 = new Vector3(offset, 0.5f, 0.5f); }
+                                AddFirePlate(p1, p2, p3, p4, uv, tint, x, y, z, fireLight);
                             }
                             continue;
                         }
@@ -4825,32 +4935,19 @@ namespace EarthBound.World
                     }
         }
 
-        private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector3> uv, Vector3 color, int x, int y, int z)
+        private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector3> uv, Vector3 color, int x, int y, int z, Vector2 light)
         {
             Vector3 blockLocal = new Vector3(x, y, z);
-            waterVerts.Add(p1 + blockLocal + Position);
-            waterVerts.Add(p2 + blockLocal + Position);
-            waterVerts.Add(p3 + blockLocal + Position);
-            waterVerts.Add(p4 + blockLocal + Position);
+            waterVerts.Add(p1 + blockLocal + Position); waterVerts.Add(p2 + blockLocal + Position);
+            waterVerts.Add(p3 + blockLocal + Position); waterVerts.Add(p4 + blockLocal + Position);
 
             waterUVs.AddRange(uv);
-            for (int i = 0; i < 4; i++) waterColors.Add(color);
+            for (int i = 0; i < 4; i++) { waterColors.Add(color); waterLightLevels.Add(light); }
 
-            waterIndices.Add(waterIndexCount + 0);
-            waterIndices.Add(waterIndexCount + 1);
-            waterIndices.Add(waterIndexCount + 2);
-            waterIndices.Add(waterIndexCount + 2);
-            waterIndices.Add(waterIndexCount + 3);
-            waterIndices.Add(waterIndexCount + 0);
-
-            waterIndices.Add(waterIndexCount + 0);
-            waterIndices.Add(waterIndexCount + 3);
-            waterIndices.Add(waterIndexCount + 2);
-            waterIndices.Add(waterIndexCount + 2);
-            waterIndices.Add(waterIndexCount + 1);
-            waterIndices.Add(waterIndexCount + 0);
-
-            waterIndexCount += 4;
+            AddIndices(waterIndices, ref waterIndexCount);
+            // Double sided for fire
+            waterIndices.Add(waterIndexCount - 4); waterIndices.Add(waterIndexCount - 1); waterIndices.Add(waterIndexCount - 2);
+            waterIndices.Add(waterIndexCount - 2); waterIndices.Add(waterIndexCount - 3); waterIndices.Add(waterIndexCount - 4);
         }
 
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world)
@@ -4896,26 +4993,15 @@ namespace EarthBound.World
 
             if (draw)
             {
-                // Retrieve vertices (local space)
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
-
-                // Retrieve Layer Index for this specific BlockType and Face
                 int layer = 0;
-                if (TextureData.BlockLayerIndices.ContainsKey(current) &&
-                    TextureData.BlockLayerIndices[current].ContainsKey(face))
-                {
+                if (TextureData.BlockLayerIndices.ContainsKey(current) && TextureData.BlockLayerIndices[current].ContainsKey(face))
                     layer = TextureData.BlockLayerIndices[current][face];
-                }
 
-                // Construct UVs for this face (U, V, Layer)
-                // Standard quad mapping: (0,0), (1,0), (1,1), (0,1)
-                List<Vector3> uvs3D = new List<Vector3>
-            {
-                new Vector3(0, 0, layer),
-                new Vector3(1, 0, layer),
-                new Vector3(1, 1, layer),
-                new Vector3(0, 1, layer)
-            };
+                List<Vector3> uvs3D = new List<Vector3> {
+                    new Vector3(0, 0, layer), new Vector3(1, 0, layer),
+                    new Vector3(1, 1, layer), new Vector3(0, 1, layer)
+                };
 
                 Vector3 color = Vector3.One;
                 if (current == BlockType.GRASS)
@@ -4927,32 +5013,50 @@ namespace EarthBound.World
                 else if (current == BlockType.LEAVES) color = new Vector3(0.2f, 0.6f, 0.1f);
                 else if (current == BlockType.WATER) color = new Vector3(0.8f, 0.9f, 1.0f);
 
-                if (current != BlockType.LAVA && current != BlockType.FIRE)
+                // --- LIGHTING ---
+                int lx = x + ox;
+                int ly = y + oy;
+                int lz = z + oz;
+
+                int sunL = 15;
+                int blockL = 0;
+
+                // Grab light from the neighbor block (the one facing us)
+                if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly >= 0 && ly < HEIGHT)
                 {
-                    float lightLevel = 1.0f;
-                    if (face == Faces.BOTTOM) lightLevel = 0.5f;
-                    else if (face != Faces.TOP) lightLevel = 0.8f;
-                    if (y < HEIGHT - 1)
-                    {
-                        BlockType above = GetBlockType(x, y + 1, z);
-                        if (above != BlockType.AIR && above != BlockType.WATER && above != BlockType.LAVA && above != BlockType.GLASS && above != BlockType.LEAVES && above != BlockType.FIRE)
-                            lightLevel *= 0.6f;
-                    }
-                    color *= lightLevel;
+                    sunL = chunkBlocks[lx, ly, lz].GetSunLight();
+                    blockL = chunkBlocks[lx, ly, lz].GetBlockLight();
                 }
+                else
+                {
+                    Vector3 nWorldPos = wPos + new Vector3(ox, oy, oz);
+                    sunL = world.GetSunLight((int)nWorldPos.X, (int)nWorldPos.Y, (int)nWorldPos.Z);
+                    blockL = world.GetBlockLight((int)nWorldPos.X, (int)nWorldPos.Y, (int)nWorldPos.Z);
+                }
+
+                if (BlockStats.GetLightEmission(current) > 0) blockL = 15;
+
+                // Simple AO for corners (optional, keeping minimal for now)
+                if (current != BlockType.LAVA && current != BlockType.FIRE && current != BlockType.WATER)
+                {
+                    if (face == Faces.BOTTOM) color *= 0.5f;
+                    else if (face != Faces.TOP) color *= 0.8f;
+                }
+
+                Vector2 lightVec = new Vector2(sunL, blockL);
 
                 if (current == BlockType.WATER)
                 {
                     foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
                     waterUVs.AddRange(uvs3D);
-                    for (int i = 0; i < 4; i++) waterColors.Add(color);
+                    for (int i = 0; i < 4; i++) { waterColors.Add(color); waterLightLevels.Add(lightVec); }
                     AddIndices(waterIndices, ref waterIndexCount);
                 }
                 else
                 {
                     foreach (var v in faceData.vertices) solidVerts.Add(v + Position);
                     solidUVs.AddRange(uvs3D);
-                    for (int i = 0; i < 4; i++) solidColors.Add(color);
+                    for (int i = 0; i < 4; i++) { solidColors.Add(color); solidLightLevels.Add(lightVec); }
                     AddIndices(solidIndices, ref solidIndexCount);
                 }
             }
@@ -4979,9 +5083,9 @@ namespace EarthBound.World
                 if (vaoSolid == null) vaoSolid = new VAO();
                 vaoSolid.Bind();
                 if (vboSolidPos != null) vboSolidPos.Delete(); vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
-                // VBO for UVs now takes Vector3
                 if (vboSolidUV != null) vboSolidUV.Delete(); vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
                 if (vboSolidColor != null) vboSolidColor.Delete(); vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
+                if (vboSolidLight != null) vboSolidLight.Delete(); vboSolidLight = new VBO(solidLightLevels); vaoSolid.LinkToVAO(3, 2, vboSolidLight);
                 if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
                 vaoSolid.Unbind();
             }
@@ -4993,29 +5097,25 @@ namespace EarthBound.World
                 if (vboWaterPos != null) vboWaterPos.Delete(); vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
                 if (vboWaterUV != null) vboWaterUV.Delete(); vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
                 if (vboWaterColor != null) vboWaterColor.Delete(); vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
+                if (vboWaterLight != null) vboWaterLight.Delete(); vboWaterLight = new VBO(waterLightLevels); vaoWater.LinkToVAO(3, 2, vboWaterLight);
                 if (iboWater != null) iboWater.Delete(); iboWater = new IBO(waterIndices);
                 vaoWater.Unbind();
             }
         }
 
-        public static void BindChunkTexture(TextureArray array)
-        {
-            array.Bind();
-        }
+        public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
         public void RenderSolid(ShaderProgram program)
         {
             if (solidIndices.Count == 0 || vaoSolid == null) return;
-            vaoSolid.Bind();
-            iboSolid.Bind();
+            vaoSolid.Bind(); iboSolid.Bind();
             GL.DrawElements(PrimitiveType.Triangles, solidIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
 
         public void RenderWater(ShaderProgram program)
         {
             if (waterIndices.Count == 0 || vaoWater == null) return;
-            vaoWater.Bind();
-            iboWater.Bind();
+            vaoWater.Bind(); iboWater.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
         }
     }
@@ -5176,8 +5276,13 @@ namespace EarthBound.World
 
             // --- CUBE RENDER LOGIC FOR BLOCKS ---
             List<Vector3> verts = new List<Vector3>();
-            List<Vector3> uvs = new List<Vector3>(); // Changed to Vector3
+            List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
+
+            // --- FIX: Light List ---
+            List<Vector2> lights = new List<Vector2>();
+            // -----------------------
+
             List<uint> indices = new List<uint>();
             uint idx = 0;
 
@@ -5199,7 +5304,6 @@ namespace EarthBound.World
                     layer = TextureData.BlockLayerIndices[Type][face];
                 }
 
-                // Standard UVs (0..1) + Layer
                 List<Vector3> faceUVs = new List<Vector3>
                 {
                     new Vector3(0, 0, layer),
@@ -5213,7 +5317,13 @@ namespace EarthBound.World
 
                 foreach (var v in raw) verts.Add(v * scale);
                 uvs.AddRange(faceUVs);
-                for (int i = 0; i < 4; i++) colors.Add(faceColor);
+
+                // Add Color and Light for 4 vertices
+                for (int i = 0; i < 4; i++)
+                {
+                    colors.Add(faceColor);
+                    lights.Add(new Vector2(15, 15)); // Full brightness for items
+                }
 
                 indices.Add(idx); indices.Add(idx + 1); indices.Add(idx + 2);
                 indices.Add(idx + 2); indices.Add(idx + 3); indices.Add(idx + 0);
@@ -5225,9 +5335,18 @@ namespace EarthBound.World
             vao = new VAO();
             vao.Bind();
             vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
-            // UV is now size 3
             vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
             vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
+
+            // --- FIX: Bind Light VBO ---
+            // Note: We create a temporary VBO here but don't store it in a class field 
+            // because ItemEntity handles deletion manually usually, 
+            // but let's just create it and let GC handle it or add to Delete() if strictly needed.
+            // For simplicity in this jam code style:
+            VBO vboLight = new VBO(lights);
+            vao.LinkToVAO(3, 2, vboLight);
+            // ---------------------------
+
             ibo = new IBO(indices);
             vao.Unbind();
         }
@@ -5321,6 +5440,279 @@ namespace EarthBound.World
     }
 }
 END OF FILE 'World\ItemEntity.cs'
+
+START OF FILE 'World\LightingEngine.cs'
+﻿using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+
+namespace EarthBound.World
+{
+    internal class LightingEngine
+    {
+        private WorldClass world;
+
+        // Queues for Block Light
+        private Queue<Vector3i> blockLightQueue = new Queue<Vector3i>();
+        private Queue<LightNode> blockLightRemovalQueue = new Queue<LightNode>();
+
+        // Queues for Sun Light
+        private Queue<Vector3i> sunLightQueue = new Queue<Vector3i>();
+        private Queue<LightNode> sunLightRemovalQueue = new Queue<LightNode>();
+
+        private struct LightNode
+        {
+            public Vector3i Pos;
+            public int Val;
+            public LightNode(Vector3i p, int v) { Pos = p; Val = v; }
+        }
+
+        public LightingEngine(WorldClass world)
+        {
+            this.world = world;
+        }
+
+        // --- INITIALIZATION (Called on chunk generation) ---
+        public void InitializeSunlight(Chunk chunk)
+        {
+            // Initial skylight calculation: Raycast down for each column
+            for (int x = 0; x < Chunk.SIZE; x++)
+            {
+                for (int z = 0; z < Chunk.SIZE; z++)
+                {
+                    bool isSky = true;
+                    for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+                    {
+                        if (isSky)
+                        {
+                            BlockType type = chunk.GetBlockType(x, y, z);
+                            if (BlockStats.GetOpacity(type) > 0)
+                            {
+                                isSky = false;
+                                // This block gets light, but blocks below don't get direct sun
+                                chunk.SetSunLight(x, y, z, 15);
+
+                                // Add to queue to spread into caves/sides
+                                int worldX = (int)chunk.Position.X + x;
+                                int worldZ = (int)chunk.Position.Z + z;
+                                sunLightQueue.Enqueue(new Vector3i(worldX, y, worldZ));
+                            }
+                            else
+                            {
+                                chunk.SetSunLight(x, y, z, 15);
+                            }
+                        }
+                        else
+                        {
+                            chunk.SetSunLight(x, y, z, 0);
+                        }
+                    }
+                }
+            }
+            // After setting initial values, propagate sideways
+            PropagateSunLight();
+        }
+
+        // --- MAIN UPDATE METHOD ---
+        // Call this when a block changes (placed or broken)
+        public void UpdateLightAt(Vector3i pos)
+        {
+            BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+            int opacity = BlockStats.GetOpacity(type);
+            int emission = BlockStats.GetLightEmission(type);
+
+            // 1. Handle Block Light (Torches, Lava)
+            int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
+
+            // Remove old light first
+            world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
+            blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
+            ProcessBlockLightRemoval();
+
+            // If it emits light, add it as a source
+            if (emission > 0)
+            {
+                world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
+                blockLightQueue.Enqueue(pos);
+            }
+
+            PropagateBlockLight();
+
+            // 2. Handle Sun Light
+            int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
+
+            // Remove old sunlight
+            world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
+            sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
+            ProcessSunLightRemoval();
+
+            // If the block is transparent, it might let sunlight through from above
+            if (opacity == 0)
+            {
+                // Check block above
+                int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
+                if (valAbove == 15)
+                {
+                    // Special case: Direct vertical sunlight
+                    // Propagate 15 downwards immediately until we hit something
+                    for (int y = pos.Y; y >= 0; y--)
+                    {
+                        BlockType tDown = world.GetBlock(new Vector3(pos.X, y, pos.Z));
+                        if (BlockStats.GetOpacity(tDown) > 0) break;
+
+                        world.SetSunLight(pos.X, y, pos.Z, 15);
+                        sunLightQueue.Enqueue(new Vector3i(pos.X, y, pos.Z));
+                    }
+                }
+                else if (valAbove > 0)
+                {
+                    // Regular propagation from above
+                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove - 1);
+                    sunLightQueue.Enqueue(pos);
+                }
+            }
+
+            PropagateSunLight();
+        }
+
+        // ================= BLOCK LIGHT LOGIC =================
+
+        private void ProcessBlockLightRemoval()
+        {
+            while (blockLightRemovalQueue.Count > 0)
+            {
+                LightNode node = blockLightRemovalQueue.Dequeue();
+                Vector3i pos = node.Pos;
+                int val = node.Val;
+
+                Vector3i[] neighbors = GetNeighbors(pos);
+                foreach (Vector3i n in neighbors)
+                {
+                    int neighborLevel = world.GetBlockLight(n.X, n.Y, n.Z);
+                    if (neighborLevel == 0) continue;
+
+                    if (neighborLevel < val)
+                    {
+                        // This neighbor was powered by us, turn it off and queue removal
+                        world.SetBlockLight(n.X, n.Y, n.Z, 0);
+                        blockLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
+                    }
+                    else if (neighborLevel >= val)
+                    {
+                        // This neighbor is a separate source or brighter path, add to spread queue
+                        blockLightQueue.Enqueue(n);
+                    }
+                }
+            }
+        }
+
+        private void PropagateBlockLight()
+        {
+            while (blockLightQueue.Count > 0)
+            {
+                Vector3i pos = blockLightQueue.Dequeue();
+                int val = world.GetBlockLight(pos.X, pos.Y, pos.Z);
+
+                Vector3i[] neighbors = GetNeighbors(pos);
+                foreach (Vector3i n in neighbors)
+                {
+                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
+                    int opacity = BlockStats.GetOpacity(nType);
+
+                    if (opacity >= 15) continue; // Solid block
+
+                    int currentNVal = world.GetBlockLight(n.X, n.Y, n.Z);
+                    int expectedVal = val - 1 - opacity; // Light decay
+
+                    if (currentNVal < expectedVal && expectedVal > 0)
+                    {
+                        world.SetBlockLight(n.X, n.Y, n.Z, expectedVal);
+                        blockLightQueue.Enqueue(n);
+                    }
+                }
+            }
+        }
+
+        // ================= SUN LIGHT LOGIC =================
+
+        private void ProcessSunLightRemoval()
+        {
+            while (sunLightRemovalQueue.Count > 0)
+            {
+                LightNode node = sunLightRemovalQueue.Dequeue();
+                Vector3i pos = node.Pos;
+                int val = node.Val;
+
+                Vector3i[] neighbors = GetNeighbors(pos);
+                foreach (Vector3i n in neighbors)
+                {
+                    int neighborLevel = world.GetSunLight(n.X, n.Y, n.Z);
+                    if (neighborLevel == 0) continue;
+
+                    // If neighbor was darker (derived from us) OR 15 but we are 15 (vertical column break)
+                    if (neighborLevel < val || (val == 15 && neighborLevel == 15))
+                    {
+                        // Special check for vertical sun columns:
+                        // If neighbor is 15, we only remove if it's BELOW us (y-1) or we are blocking the sky.
+                        // But simplified: Just remove and let the queue refill if valid.
+
+                        world.SetSunLight(n.X, n.Y, n.Z, 0);
+                        sunLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
+                    }
+                    else if (neighborLevel >= val)
+                    {
+                        sunLightQueue.Enqueue(n);
+                    }
+                }
+            }
+        }
+
+        private void PropagateSunLight()
+        {
+            while (sunLightQueue.Count > 0)
+            {
+                Vector3i pos = sunLightQueue.Dequeue();
+                int val = world.GetSunLight(pos.X, pos.Y, pos.Z);
+
+                Vector3i[] neighbors = GetNeighbors(pos);
+                foreach (Vector3i n in neighbors)
+                {
+                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
+                    int opacity = BlockStats.GetOpacity(nType);
+                    if (opacity >= 15) continue;
+
+                    int currentNVal = world.GetSunLight(n.X, n.Y, n.Z);
+
+                    // Downward flow is special for sun: no decay if opacity is 0
+                    int expectedVal = val - 1 - opacity;
+
+                    // Vertical non-decay logic for Sunlight
+                    if (val == 15 && n.Y == pos.Y - 1 && opacity == 0)
+                    {
+                        expectedVal = 15;
+                    }
+
+                    if (currentNVal < expectedVal && expectedVal > 0)
+                    {
+                        world.SetSunLight(n.X, n.Y, n.Z, expectedVal);
+                        sunLightQueue.Enqueue(n);
+                    }
+                }
+            }
+        }
+
+        private Vector3i[] GetNeighbors(Vector3i pos)
+        {
+            return new Vector3i[]
+            {
+                pos + Vector3i.UnitX, pos - Vector3i.UnitX,
+                pos + Vector3i.UnitY, pos - Vector3i.UnitY,
+                pos + Vector3i.UnitZ, pos - Vector3i.UnitZ
+            };
+        }
+    }
+}
+END OF FILE 'World\LightingEngine.cs'
 
 START OF FILE 'World\Physics.cs'
 ﻿using OpenTK.Mathematics;
@@ -6013,11 +6405,12 @@ namespace EarthBound.World
 
         // Нужно знать имя папки для загрузки
         private string worldName;
+        private LightingEngine lighting;
 
         public WorldClass(string worldName, int seed)
         {
             this.worldName = worldName;
-
+            lighting = new LightingEngine(this);
             TerrainNoise = new FastNoiseLite();
             BiomeNoise = new FastNoiseLite();
             RiverNoise = new FastNoiseLite();
@@ -6085,14 +6478,17 @@ namespace EarthBound.World
             {
                 // НЕТ, в файле его не было -> Генерируем с нуля
                 Chunk c = new Chunk(coord);
-                c.GenerateBlocks(this); // <--- ЭТО ЗАПУСКАЕТСЯ ТОЛЬКО ДЛЯ НОВЫХ ЧАНКОВ
+                c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
                 justCreated = true;
             }
-            // ИНАЧЕ (если он есть), значит он загрузился из файла.
-            // МЫ НЕ ВЫЗЫВАЕМ GenerateBlocks, чтобы не стереть твои постройки!
 
-            // Обновляем соседей (чтобы убрать дыры между чанками)
+            if (justCreated)
+            {
+                // START SUNLIGHT CALCULATION
+                lighting.InitializeSunlight(Chunks[coord]);
+            }
+
             if (justCreated || Chunks.ContainsKey(coord))
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
@@ -6263,6 +6659,7 @@ namespace EarthBound.World
                 if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
+                lighting.UpdateLightAt(new Vector3i(x, y, z));
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
@@ -6604,7 +7001,90 @@ namespace EarthBound.World
                 }
             }
         }
+        // --- LIGHTING ACCESSORS (Fix for compilation errors) ---
 
+        public int GetSunLight(int x, int y, int z)
+        {
+            // If above world height, it's full sun
+            if (y >= Chunk.HEIGHT) return 15;
+            if (y < 0) return 0;
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                // Handle negative coords wrap
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                return Chunks[coord].GetSunLight(lx, y, lz);
+            }
+            return 15; // Assume bright outside loaded chunks for sun
+        }
+
+        public void SetSunLight(int x, int y, int z, int val)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return;
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                Chunks[coord].SetSunLight(lx, y, lz, val);
+                QueueUpdate(coord); // Rebuild mesh
+            }
+        }
+
+        public int GetBlockLight(int x, int y, int z)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return 0;
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                return Chunks[coord].GetBlockLight(lx, y, lz);
+            }
+            return 0; // Default dark
+        }
+
+        public void SetBlockLight(int x, int y, int z, int val)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return;
+
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                Chunks[coord].SetBlockLight(lx, y, lz, val);
+                QueueUpdate(coord);
+            }
+        }
         public void RenderEntities(ShaderProgram shader, TextureArray array)
         {
             foreach (var ent in ItemEntities) ent.Render(shader, array);
