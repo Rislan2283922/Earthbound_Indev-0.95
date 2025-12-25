@@ -174,10 +174,10 @@ namespace EarthBound
         {
             float x = 20;
             float y = 20;
-            float w = 250;
-            float h = 80;
+            float w = 350; // <--- INCREASED WIDTH (was 250)
+            float h = 100; // <--- INCREASED HEIGHT
 
-            // Фон панели (растянутый хотбар или просто темный фон)
+            // Фон панели
             uiRenderer.DrawRect(x, y, w, h, new Vector3(0.1f, 0.1f, 0.1f), 0.7f);
 
             // Иконка предмета
@@ -187,17 +187,16 @@ namespace EarthBound
             // Имя
             string name = BlockStats.GetName(stack.Type);
             textRenderer.UpdateText(name);
-            // Рендерим имя (Scale 0.4)
             textRenderer.Render(x + 70, y + 15, 0.4f, uiRenderer.GetProjection());
 
-            // Описание (разбиваем на строки, если есть \n)
+            // Описание
             string desc = BlockStats.GetDescription(stack.Type);
             string[] lines = desc.Split('\n');
             float textY = y + 45;
             foreach (var line in lines)
             {
                 textRenderer.UpdateText(line);
-                textRenderer.Render(x + 70, textY, 0.3f, uiRenderer.GetProjection()); // Мелкий шрифт
+                textRenderer.Render(x + 70, textY, 0.3f, uiRenderer.GetProjection());
                 textY += 15;
             }
         }
@@ -345,16 +344,16 @@ namespace EarthBound
                         if (feetBlock == BlockType.LAVA || legBlock == BlockType.LAVA)
                         {
                             isBurning = true;
-                            burnTimer = 10.0f; // Reset burn timer to max if in lava
+                            burnTimer = 10.0f;
                             if (hitSoundTimer <= 0)
                             {
-                                playerHealth -= 2.0f; // Lava hurts fast
+                                playerHealth -= 4.0f; // Lava hurts fast
                                 camera.TriggerDamageEffect();
                                 hitSoundTimer = 0.5f;
                             }
                         }
-                        // Fire Damage (Standing IN fire)
-                        else if (feetBlock == BlockType.FIRE)
+                        // Fire Damage
+                        else if (feetBlock == BlockType.FIRE || legBlock == BlockType.FIRE)
                         {
                             isBurning = true;
                             burnTimer = 5.0f;
@@ -366,22 +365,28 @@ namespace EarthBound
                             burnTimer -= dt;
                             if (burnTimer <= 0) isBurning = false;
 
-                            // Hurt periodically
                             if (frames % 60 == 0) // Roughly once a second
                             {
                                 playerHealth -= 1.0f;
                                 camera.TriggerDamageEffect();
                             }
 
-                            // Extinguish in water
                             if (feetBlock == BlockType.WATER || legBlock == BlockType.WATER)
                             {
                                 isBurning = false;
                                 burnTimer = 0;
-                                audio.PlayFootstep("water", pPos); // Sizzle sound
+                                audio.PlayFootstep("water", pPos);
                             }
                         }
-                        // -------------------------
+
+                        // --- DEATH CHECK (MOVED HERE TO CATCH FIRE DEATH) ---
+                        if (playerHealth <= 0)
+                        {
+                            playerHealth = 0;
+                            CurrentState = GameState.Dead;
+                            CursorState = CursorState.Normal;
+                        }
+                        // ----------------------------------------------------
 
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
@@ -476,64 +481,67 @@ namespace EarthBound
 
                         // --- LIGHTER TOGGLE LOGIC ---
                         ItemStack held = inventory.GetStack(selectedHotbarSlot);
-                        // Using IsButtonPressed to prevent rapid toggling
                         if (MouseState.IsButtonPressed(MouseButton.Left))
                         {
                             if (held != null)
                             {
                                 if (held.Type == BlockType.LIGHTER)
                                 {
-                                    held.Type = BlockType.LIGHTER_ON; // Open
-                                    audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); // Click sound
-                                    return; // Don't break block if toggling
+                                    held.Type = BlockType.LIGHTER_ON;
+                                    audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position);
+                                    return;
                                 }
                                 else if (held.Type == BlockType.LIGHTER_ON)
                                 {
-                                    held.Type = BlockType.LIGHTER; // Close
+                                    held.Type = BlockType.LIGHTER;
                                     audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position);
                                     return;
                                 }
                             }
                         }
-                        // -----------------------------
 
                         if (hit.Hit)
                         {
-                            if (!isBreaking || breakingTarget != hit.BlockPos)
-                            {
-                                isBreaking = true;
-                                breakingTarget = hit.BlockPos;
-                                breakingTimer = 0;
-                                hitSoundTimer = 0;
-                            }
-
+                            // INSTANTLY EXTINGUISH FIRE
                             BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                            float hardness = BlockStats.GetHardness(targetType);
-
-                            ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
-                            BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
-                            float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
-
-                            breakingTimer += dt * speedMultiplier;
-
-                            hitSoundTimer -= dt;
-                            if (hitSoundTimer <= 0)
-                            {
-                                string mat = BlockStats.GetSoundCategory(targetType);
-                                audio.PlayHitSound(mat, camera.position);
-                                hitSoundTimer = 0.25f;
-                            }
-
-                            if (breakingTimer >= hardness)
+                            if (targetType == BlockType.FIRE)
                             {
                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
-                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
-
-                                string mat = BlockStats.GetSoundCategory(targetType);
-                                audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-
+                                audio.PlayFootstep("grass", camera.position); // Extinguish sound
                                 isBreaking = false;
-                                breakingTimer = 0;
+                            }
+                            else
+                            {
+                                // Normal breaking
+                                if (!isBreaking || breakingTarget != hit.BlockPos)
+                                {
+                                    isBreaking = true;
+                                    breakingTarget = hit.BlockPos;
+                                    breakingTimer = 0;
+                                    hitSoundTimer = 0;
+                                }
+                                float hardness = BlockStats.GetHardness(targetType);
+                                ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
+                                BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
+                                float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
+
+                                breakingTimer += dt * speedMultiplier;
+                                hitSoundTimer -= dt;
+                                if (hitSoundTimer <= 0)
+                                {
+                                    string mat = BlockStats.GetSoundCategory(targetType);
+                                    audio.PlayHitSound(mat, camera.position);
+                                    hitSoundTimer = 0.25f;
+                                }
+                                if (breakingTimer >= hardness)
+                                {
+                                    world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                    world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+                                    string mat = BlockStats.GetSoundCategory(targetType);
+                                    audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                    isBreaking = false;
+                                    breakingTimer = 0;
+                                }
                             }
                         }
                         else { isBreaking = false; breakingTimer = 0; }
@@ -547,23 +555,31 @@ namespace EarthBound
                         if (hit.Hit)
                         {
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
-
                             if (current != null)
                             {
                                 // --- LIGHTER IGNITE LOGIC ---
                                 if (current.Type == BlockType.LIGHTER_ON)
                                 {
-                                    // Place fire on the side of the block
-                                    Vector3i firePos = hit.BlockPos + hit.FaceNormal;
-                                    BlockType target = world.GetBlock(new Vector3(firePos.X, firePos.Y, firePos.Z));
+                                    // Check block we hit
+                                    BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    if (target == BlockType.AIR)
+                                    // Ignite TNT directly
+                                    if (hitBlock == BlockType.TNT)
                                     {
-                                        world.SetBlock(firePos.X, firePos.Y, firePos.Z, BlockType.FIRE);
-                                        audio.PlayPlaceSound(BlockType.GRASS, new Vector3(firePos.X, firePos.Y, firePos.Z)); // Whoosh
+                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FIRE); // Simple explode logic for now
+                                        audio.PlayPlaceSound(BlockType.GRASS, camera.position);
+                                    }
+                                    // Ignite Leaves/Logs (Place fire adjacent or ON if possible)
+                                    else
+                                    {
+                                        Vector3i firePos = hit.BlockPos + hit.FaceNormal;
+                                        if (world.GetBlock(new Vector3(firePos.X, firePos.Y, firePos.Z)) == BlockType.AIR)
+                                        {
+                                            world.SetBlock(firePos.X, firePos.Y, firePos.Z, BlockType.FIRE);
+                                            audio.PlayPlaceSound(BlockType.GRASS, new Vector3(firePos.X, firePos.Y, firePos.Z));
+                                        }
                                     }
                                 }
-                                // Standard block placement
                                 else if (!BlockStats.IsItem(current.Type))
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
@@ -578,6 +594,7 @@ namespace EarthBound
                             }
                         }
                     }
+
                     break;
 
                 case GameState.Dead:

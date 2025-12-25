@@ -63,20 +63,23 @@ namespace EarthBound.World
             var texWater = GetUVs(14, 0);
             var texLava = GetUVs(15, 0);
 
-            // --- FIXED TOOLS UVs ---
+            // --- TOOLS ---
             var texStick = GetUVs(5, 11);
             var texWoodShovel = GetUVs(0, 12);
             var texWoodPick = GetUVs(0, 13);
             var texWoodSword = GetUVs(0, 14);
             var texWoodAxe = GetUVs(0, 15);
 
-            // --- NEW ITEMS: LIGHTER & FIRE ---
-            // Assuming we placed them at Row 10
-            var texLighterClosed = GetUVs(1, 10);
-            var texLighterOpen = GetUVs(2, 10);
-            var texFire1 = GetUVs(3, 10); // Anim Frame 1
-            var texFire2 = GetUVs(4, 10); // Anim Frame 2
-            var texFire3 = GetUVs(5, 10); // Anim Frame 3
+            // --- NEW ITEMS: LIGHTER & FIRE (ROW 15 - Bottom of Atlas) ---
+            // УБЕДИСЬ, ЧТО В АТЛАСЕ В САМОМ НИЗУ СЛЕВА НАПРАВО:
+            // 0: Закрытая зажигалка
+            // 1: Открытая зажигалка
+            // 2: Огонь 1
+            // 3: Огонь 2
+            // 4: Огонь 3
+            var texLighterClosed = GetUVs(0, 15);
+            var texLighterOpen = GetUVs(1, 15);
+            var texFire1 = GetUVs(2, 15);
 
             // --- ASSIGNMENTS ---
             void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
@@ -113,7 +116,7 @@ namespace EarthBound.World
             // --- NEW MAPPINGS ---
             Simple(BlockType.LIGHTER, texLighterClosed);
             Simple(BlockType.LIGHTER_ON, texLighterOpen);
-            // Fire uses the first texture by default, animation handles the rest
+            // Default fire texture (animation handled in Chunk.cs)
             Simple(BlockType.FIRE, texFire1);
 
             // Complex blocks

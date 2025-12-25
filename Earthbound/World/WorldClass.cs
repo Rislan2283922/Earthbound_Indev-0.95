@@ -173,48 +173,53 @@ namespace EarthBound.World
         }
 
         private float fireTimer = 0.0f;
+        private float fireAnimTimer = 0.0f;
 
         public void TickFire(float dt)
         {
-            fireTimer += dt;
-            if (fireTimer < 1.0f) return; // Tick fire every second
-            fireTimer = 0;
+            // --- 1. Animation Updates (Frequent) ---
+            fireAnimTimer += dt;
+            if (fireAnimTimer > 0.2f) // Update animation every 200ms
+            {
+                fireAnimTimer = 0;
+                foreach (var c in Chunks.Values)
+                {
+                    if (c.HasFire) // Only rebuild chunks that actually have fire
+                    {
+                        QueueUpdate(c.Coord);
+                    }
+                }
+            }
 
-            // Randomly update loaded chunks for fire spread
-            // To be efficient, we scan a random subset or rely on active updates.
-            // For this implementation, we will check random blocks in loaded chunks.
+            // --- 2. Spread Logic (Slow) ---
+            fireTimer += dt;
+            if (fireTimer < 1.0f) return;
+            fireTimer = 0;
 
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
-            // Pick 3 random chunks to process per second
             for (int i = 0; i < 3; i++)
             {
                 if (keys.Count == 0) break;
                 Vector2i key = keys[rnd.Next(keys.Count)];
                 Chunk c = Chunks[key];
 
-                // Pick 10 random blocks in that chunk
-                for (int j = 0; j < 10; j++)
+                for (int j = 0; j < 15; j++)
                 {
                     int x = rnd.Next(Chunk.SIZE);
                     int y = rnd.Next(Chunk.HEIGHT);
                     int z = rnd.Next(Chunk.SIZE);
 
-                    BlockType type = c.GetBlockType(x, y, z);
-
-                    // If block is FIRE
-                    if (type == BlockType.FIRE)
+                    if (c.GetBlockType(x, y, z) == BlockType.FIRE)
                     {
-                        // 1. Burn out (turn to air) chance
-                        if (rnd.NextDouble() < 0.3)
+                        if (rnd.NextDouble() < 0.2)
                         {
                             c.SetBlock(x, y, z, BlockType.AIR);
                             QueueUpdate(key);
                             continue;
                         }
 
-                        // 2. Spread to neighbors
                         Vector3i worldPos = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
                         TrySpreadFire(worldPos + Vector3i.UnitX, rnd);
                         TrySpreadFire(worldPos - Vector3i.UnitX, rnd);
