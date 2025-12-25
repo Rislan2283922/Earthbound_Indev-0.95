@@ -362,13 +362,15 @@ namespace EarthBound
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
-            int minX = (int)MathF.Floor(pos.X - r);
-            int maxX = (int)MathF.Floor(pos.X + r);
-            int minZ = (int)MathF.Floor(pos.Z - r);
-            int maxZ = (int)MathF.Floor(pos.Z + r);
+            // FIX: Add 0.5f because blocks are rendered centered at integer coordinates (-0.5 to +0.5)
+            // Without this offset, collision mesh is misaligned with visual mesh by half a block.
+            int minX = (int)MathF.Floor(pos.X - r + 0.5f);
+            int maxX = (int)MathF.Floor(pos.X + r + 0.5f);
+            int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
+            int maxZ = (int)MathF.Floor(pos.Z + r + 0.5f);
 
-            int minY = (int)MathF.Floor(pos.Y);
-            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f);
+            int minY = (int)MathF.Floor(pos.Y + 0.5f);
+            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f + 0.5f);
 
             for (int x = minX; x <= maxX; x++)
             {

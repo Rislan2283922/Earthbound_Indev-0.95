@@ -13,36 +13,32 @@ namespace EarthBound.World
 
     internal static class Physics
     {
-        public static RaycastResult Raycast(
-    Vector3 origin,
-    Vector3 direction,
-    float maxDistance,
-    WorldClass world)
+        public static RaycastResult Raycast(Vector3 origin, Vector3 direction, float maxDistance, WorldClass world)
         {
             RaycastResult result = new RaycastResult();
             result.Hit = false;
 
-            Vector3 dir = direction.Normalized();   // <<< ВАЖНО
+            Vector3 dir = direction.Normalized();
             Vector3 pos = origin;
 
-            float step = 0.05f;
+            float step = 0.05f; // Precision step
 
             for (float d = 0; d < maxDistance; d += step)
             {
                 pos += dir * step;
 
-                int bx = (int)MathF.Floor(pos.X);
-                int by = (int)MathF.Floor(pos.Y);
-                int bz = (int)MathF.Floor(pos.Z);
+                // FIX: Add 0.5f offset to align logic with centered block rendering
+                int bx = (int)MathF.Floor(pos.X + 0.5f);
+                int by = (int)MathF.Floor(pos.Y + 0.5f);
+                int bz = (int)MathF.Floor(pos.Z + 0.5f);
 
                 if (world.IsBlockSolid(bx, by, bz))
                 {
                     result.Hit = true;
                     result.BlockPos = new Vector3i(bx, by, bz);
 
-                    // определяем нормаль стороны (упрощённо, но стабильно)
-                    Vector3 hitPos = pos - dir * step;
-                    Vector3 local = pos - new Vector3(bx + 0.5f, by + 0.5f, bz + 0.5f);
+                    // Determine face normal relative to the block CENTER (bx, by, bz)
+                    Vector3 local = pos - new Vector3(bx, by, bz);
 
                     Vector3 abs = new Vector3(
                         MathF.Abs(local.X),

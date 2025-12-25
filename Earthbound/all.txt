@@ -3579,24 +3579,23 @@ START OF FILE 'Shaders\Default.frag'
 
 in vec3 texCoord;
 in vec3 vertColor;
-in vec2 lightLevels; // x = Sun, y = Block
+in vec2 lightLevels; // x = Sun (0-15), y = Block (0-15)
 
 out vec4 FragColor;
 
-// Array sampler
 uniform sampler2DArray textureArray;
 
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec4 overlayColor;
-uniform vec3 globalLight; // We use this as "Sun Intensity" (0.2 at night, 1.0 at day)
+uniform vec3 globalLight; // x = Sun intensity (0.05 night -> 1.0 day)
 uniform int isCrack;
 
 void main()
 {
     vec4 texColor = texture(textureArray, texCoord);
 
-    // --- CRACK LOGIC ---
+    // --- CRACK OVERLAY ---
     if (isCrack == 1)
     {
         float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
@@ -3608,41 +3607,54 @@ void main()
         if (texColor.a < 0.1) discard;
     }
 
-    // --- VOXEL LIGHTING LOGIC ---
-    // Normalize light levels from 0-15 to 0.0-1.0
-    float sunLevel = lightLevels.x / 15.0;
-    float blockLevel = lightLevels.y / 15.0;
+    // --- REALISTIC LIGHTING ---
+    
+    float sunRaw = lightLevels.x / 15.0;
+    float blockRaw = lightLevels.y / 15.0;
 
-    // Apply global sun intensity (Day/Night cycle) to the sun level
-    // globalLight.x is roughly the brightness 0.2 to 1.0
-    float sunIntensity = globalLight.x; 
-    float dynamicSun = sunLevel * sunIntensity;
+    // Sun depends on time of day
+    float sunFinal = sunRaw * globalLight.x;
 
-    // Combine lights. We take the max of Block light and Dynamic Sun light.
-    // We assume a minimum ambient light of 0.05 so it's never pitch black
-    float finalLight = max(dynamicSun, blockLevel);
-    finalLight = max(finalLight, 0.05);
+    // Mix lighting (take the brightest source)
+    float lightAmt = max(sunFinal, blockRaw);
 
-    // Crack overlays are always full brightness
-    if (isCrack == 1) finalLight = 1.0;
+    // --- GAMMA / SOFTNESS ---
+    // 1.0 = Linear (flat)
+    // 2.2 = High contrast (black shadows)
+    // 1.4 = Golden middle ground (soft shadows, but dark caves)
+    float contrast = pow(lightAmt, 1.4);
 
-    // Apply tint (vertColor contains AO and Biome colors)
-    vec3 lighting = vertColor * vec3(finalLight);
+    // --- AMBIENT (Minimum light) ---
+    // During the day shadows are brighter (atmospheric scattering).
+    // At night shadows are black.
+    // If globalLight.x (day) = 1.0 -> ambient = 0.15 (soft shadows)
+    // If globalLight.x (night) = 0.05 -> ambient = 0.02 (darkness)
+    float dayAmbient = 0.15 * globalLight.x; 
+    float minAmbient = max(0.02, dayAmbient);
 
-    vec3 tintedColor = texColor.rgb * lighting;
+    // Final brightness
+    float finalIntensity = max(contrast, minAmbient);
 
-    // Color overlay (damage flash)
-    tintedColor = mix(tintedColor, overlayColor.rgb, overlayColor.a);
+    // Cracks are always visible
+    if (isCrack == 1) finalIntensity = 1.0;
+
+    // Apply lighting + biome color (AO)
+    vec3 lighting = vertColor * vec3(finalIntensity);
+    vec3 finalObjColor = texColor.rgb * lighting;
+
+    // Damage (red screen overlay)
+    finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);
 
     // Fog
-    float z = gl_FragCoord.z / gl_FragCoord.w;
-    float fogFactor = exp(-pow(z * fogDensity, 2.0));
+    float dist = gl_FragCoord.z / gl_FragCoord.w;
+    float fogFactor = exp(-pow(dist * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
 
-    vec3 finalColor = mix(fogColor, tintedColor, fogFactor);
+    vec3 result = mix(fogColor, finalObjColor, fogFactor);
 
-    FragColor = vec4(finalColor, texColor.a);
+    FragColor = vec4(result, texColor.a);
 }
+
 END OF FILE 'Shaders\Default.frag'
 
 START OF FILE 'Shaders\Default.vert'
@@ -4391,19 +4403,24 @@ namespace EarthBound.World
             {
                 case BlockType.AIR:
                 case BlockType.GLASS:
-                case BlockType.LEAVES: // Leaves diffuse light slightly
                 case BlockType.DEAD_BUSH:
                 case BlockType.FIRE:
                 case BlockType.LIGHTER:
                 case BlockType.LIGHTER_ON:
                     return 0;
+
+                case BlockType.LEAVES:
+                    return 1; // Было 2. Ставим 1, чтобы свет проходил дальше (мягкая тень).
+
                 case BlockType.WATER:
                 case BlockType.LAVA:
-                    return 2; // Liquids reduce light slightly
+                    return 2;
+
                 default:
-                    return 15; // Solid blocks block light completely
+                    return 15; // Камень блокирует наглухо
             }
         }
+
 
         // Returns light emission level (0-15)
         public static int GetLightEmission(BlockType type)
@@ -5472,106 +5489,87 @@ namespace EarthBound.World
             this.world = world;
         }
 
-        // --- INITIALIZATION (Called on chunk generation) ---
+        // --- INITIALIZATION (Updated for better shadows) ---
         public void InitializeSunlight(Chunk chunk)
         {
-            // Initial skylight calculation: Raycast down for each column
+            // 1. Vertical Pass (The "Rain" logic)
+            // Light falls from top to bottom.
             for (int x = 0; x < Chunk.SIZE; x++)
             {
                 for (int z = 0; z < Chunk.SIZE; z++)
                 {
-                    bool isSky = true;
+                    int currentLight = 15; // Start with full sun at the top of the world
+
                     for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                     {
-                        if (isSky)
-                        {
-                            BlockType type = chunk.GetBlockType(x, y, z);
-                            if (BlockStats.GetOpacity(type) > 0)
-                            {
-                                isSky = false;
-                                // This block gets light, but blocks below don't get direct sun
-                                chunk.SetSunLight(x, y, z, 15);
+                        BlockType type = chunk.GetBlockType(x, y, z);
+                        int opacity = BlockStats.GetOpacity(type);
 
-                                // Add to queue to spread into caves/sides
-                                int worldX = (int)chunk.Position.X + x;
-                                int worldZ = (int)chunk.Position.Z + z;
-                                sunLightQueue.Enqueue(new Vector3i(worldX, y, worldZ));
-                            }
-                            else
-                            {
-                                chunk.SetSunLight(x, y, z, 15);
-                            }
-                        }
-                        else
+                        // Decrease light by opacity
+                        // Air (0) -> remains 15
+                        // Leaves (2) -> drops to 13
+                        // Stone (15) -> drops to 0 immediately
+
+                        if (opacity > 0)
                         {
-                            chunk.SetSunLight(x, y, z, 0);
+                            currentLight -= opacity;
+                            if (currentLight < 0) currentLight = 0;
+                        }
+
+                        chunk.SetSunLight(x, y, z, currentLight);
+
+                        // If we still have some light (but not full), or we just hit a block that stopped the light,
+                        // add to queue to spread into adjacent caves/shadows.
+                        if (currentLight < 15 && currentLight > 0)
+                        {
+                            int wx = (int)chunk.Position.X + x;
+                            int wz = (int)chunk.Position.Z + z;
+                            sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
                         }
                     }
                 }
             }
-            // After setting initial values, propagate sideways
+
+            // 2. Propagation Pass (Spreading light into caves sideways)
             PropagateSunLight();
         }
 
         // --- MAIN UPDATE METHOD ---
-        // Call this when a block changes (placed or broken)
         public void UpdateLightAt(Vector3i pos)
         {
             BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
             int opacity = BlockStats.GetOpacity(type);
             int emission = BlockStats.GetLightEmission(type);
 
-            // 1. Handle Block Light (Torches, Lava)
+            // === 1. BLOCK LIGHT ===
             int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-
-            // Remove old light first
             world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
             blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
             ProcessBlockLightRemoval();
 
-            // If it emits light, add it as a source
             if (emission > 0)
             {
                 world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
                 blockLightQueue.Enqueue(pos);
             }
-
             PropagateBlockLight();
 
-            // 2. Handle Sun Light
+            // === 2. SUN LIGHT ===
             int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
-
-            // Remove old sunlight
             world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
             sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
             ProcessSunLightRemoval();
 
-            // If the block is transparent, it might let sunlight through from above
+            // If we broke a block, allow sunlight to fall down
             if (opacity == 0)
             {
-                // Check block above
                 int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
-                if (valAbove == 15)
+                if (valAbove > 0)
                 {
-                    // Special case: Direct vertical sunlight
-                    // Propagate 15 downwards immediately until we hit something
-                    for (int y = pos.Y; y >= 0; y--)
-                    {
-                        BlockType tDown = world.GetBlock(new Vector3(pos.X, y, pos.Z));
-                        if (BlockStats.GetOpacity(tDown) > 0) break;
-
-                        world.SetSunLight(pos.X, y, pos.Z, 15);
-                        sunLightQueue.Enqueue(new Vector3i(pos.X, y, pos.Z));
-                    }
-                }
-                else if (valAbove > 0)
-                {
-                    // Regular propagation from above
-                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove - 1);
+                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove); // Air doesn't decay sun
                     sunLightQueue.Enqueue(pos);
                 }
             }
-
             PropagateSunLight();
         }
 
@@ -5593,13 +5591,11 @@ namespace EarthBound.World
 
                     if (neighborLevel < val)
                     {
-                        // This neighbor was powered by us, turn it off and queue removal
                         world.SetBlockLight(n.X, n.Y, n.Z, 0);
                         blockLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
                     }
                     else if (neighborLevel >= val)
                     {
-                        // This neighbor is a separate source or brighter path, add to spread queue
                         blockLightQueue.Enqueue(n);
                     }
                 }
@@ -5618,11 +5614,10 @@ namespace EarthBound.World
                 {
                     BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
                     int opacity = BlockStats.GetOpacity(nType);
+                    if (opacity >= 15) continue;
 
-                    if (opacity >= 15) continue; // Solid block
-
+                    int expectedVal = val - 1 - opacity;
                     int currentNVal = world.GetBlockLight(n.X, n.Y, n.Z);
-                    int expectedVal = val - 1 - opacity; // Light decay
 
                     if (currentNVal < expectedVal && expectedVal > 0)
                     {
@@ -5649,13 +5644,9 @@ namespace EarthBound.World
                     int neighborLevel = world.GetSunLight(n.X, n.Y, n.Z);
                     if (neighborLevel == 0) continue;
 
-                    // If neighbor was darker (derived from us) OR 15 but we are 15 (vertical column break)
-                    if (neighborLevel < val || (val == 15 && neighborLevel == 15))
+                    // If neighbor is derived from us (lesser light) OR it's a vertical column (equal 15)
+                    if (neighborLevel < val || (val == 15 && neighborLevel == 15 && n.Y < pos.Y))
                     {
-                        // Special check for vertical sun columns:
-                        // If neighbor is 15, we only remove if it's BELOW us (y-1) or we are blocking the sky.
-                        // But simplified: Just remove and let the queue refill if valid.
-
                         world.SetSunLight(n.X, n.Y, n.Z, 0);
                         sunLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
                     }
@@ -5682,12 +5673,10 @@ namespace EarthBound.World
                     if (opacity >= 15) continue;
 
                     int currentNVal = world.GetSunLight(n.X, n.Y, n.Z);
-
-                    // Downward flow is special for sun: no decay if opacity is 0
                     int expectedVal = val - 1 - opacity;
 
-                    // Vertical non-decay logic for Sunlight
-                    if (val == 15 && n.Y == pos.Y - 1 && opacity == 0)
+                    // Vertical Rule: Sunlight doesn't decay going DOWN if passing through AIR (opacity 0)
+                    if (n.Y == pos.Y - 1 && opacity == 0 && val == 15)
                     {
                         expectedVal = 15;
                     }
@@ -6457,14 +6446,12 @@ namespace EarthBound.World
         // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
-            // Если чанк уже есть в памяти - выходим
             if (Chunks.ContainsKey(coord)) return;
 
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
             Vector2i regionCoord = new Vector2i(rx, rz);
 
-            // 1. Пробуем загрузить регион (это загрузит данные из файла в Chunks)
             if (!loadedRegions.Contains(regionCoord))
             {
                 RegionManager.LoadRegion(worldName, rx, rz, Chunks);
@@ -6472,24 +6459,35 @@ namespace EarthBound.World
             }
 
             bool justCreated = false;
+            bool needsLightCalc = false;
 
-            // 2. ПРОВЕРЯЕМ СНОВА: Загрузился ли чанк из файла?
             if (!Chunks.ContainsKey(coord))
             {
-                // НЕТ, в файле его не было -> Генерируем с нуля
                 Chunk c = new Chunk(coord);
                 c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
                 justCreated = true;
+                needsLightCalc = true;
+            }
+            else
+            {
+                // Чанк загружен из файла. 
+                // ПРОВЕРКА: Если это старый мир, там может не быть света.
+                // Проверяем верхний блок (он должен быть освещен солнцем).
+                // Если там 0 - значит чанк "сломан" и надо пересчитать свет.
+                if (Chunks[coord].GetSunLight(0, Chunk.HEIGHT - 1, 0) == 0)
+                {
+                    needsLightCalc = true;
+                }
             }
 
-            if (justCreated)
+            if (needsLightCalc)
             {
-                // START SUNLIGHT CALCULATION
                 lighting.InitializeSunlight(Chunks[coord]);
             }
 
-            if (justCreated || Chunks.ContainsKey(coord))
+            // Обновляем соседей
+            if (justCreated || needsLightCalc)
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X - 1, coord.Y));
@@ -7138,53 +7136,49 @@ namespace EarthBound.World
             // Calculate progress 0.0 to 1.0
             float progress = CurrentTime / DAY_LENGTH_SECONDS;
 
-            // Sun Rotation: 0 is Sunrise, PI/2 is Noon, PI is Sunset
-            // We map 0..1200 to a full circle + offset to make "Noon" happen at middle of Day phase
+            // Sun Rotation
             SunAngle = (progress * MathF.PI * 2.0f) - (MathF.PI / 2.0f);
 
-            // Define colors
-            Vector3 colNight = new Vector3(0.02f, 0.02f, 0.05f);
+            // Colors
+            Vector3 colNight = new Vector3(0.01f, 0.01f, 0.03f); // Очень темная синяя ночь
             Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);
-            Vector3 colDay = new Vector3(0.4f, 0.6f, 1.0f);
+            Vector3 colDay = new Vector3(0.5f, 0.7f, 1.0f);      // Чуть ярче небо
             Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);
 
             // Light intensity (Global Light for shader)
-            // Night = 0.2, Day = 1.0
-            float lightIntensity = 0.2f;
+            // Night was 0.2 -> Now 0.05 (Very dark)
+            float lightIntensity = 0.05f;
 
             if (CurrentTime < 120) // Dawn (0 - 2 min)
             {
                 float t = CurrentTime / 120.0f;
                 SkyColor = Vector3.Lerp(colNight, colDawn, t);
-                lightIntensity = MathHelper.Lerp(0.2f, 0.8f, t);
+                lightIntensity = MathHelper.Lerp(0.05f, 0.7f, t);
                 StarAlpha = 1.0f - t;
             }
             else if (CurrentTime < 720) // Day (2 - 12 min)
             {
                 float t = (CurrentTime - 120) / 600.0f;
-                // Fade Dawn -> Day -> Sunset transition prep
                 if (t < 0.2f) SkyColor = Vector3.Lerp(colDawn, colDay, t * 5.0f);
                 else SkyColor = colDay;
 
-                lightIntensity = 1.0f;
+                lightIntensity = 1.0f; // Full sun
                 StarAlpha = 0.0f;
             }
             else if (CurrentTime < 840) // Sunset (12 - 14 min)
             {
                 float t = (CurrentTime - 720) / 120.0f;
                 SkyColor = Vector3.Lerp(colDay, colSunset, t);
-                // Slowly darken
-                lightIntensity = MathHelper.Lerp(1.0f, 0.6f, t);
+                lightIntensity = MathHelper.Lerp(1.0f, 0.5f, t);
                 StarAlpha = t * 0.5f;
             }
             else // Night (14 - 20 min)
             {
                 float t = (CurrentTime - 840) / 360.0f;
-                // Sunset -> Night
                 if (t < 0.2f) SkyColor = Vector3.Lerp(colSunset, colNight, t * 5.0f);
                 else SkyColor = colNight;
 
-                lightIntensity = 0.2f;
+                lightIntensity = 0.05f; // Dark night
                 StarAlpha = 1.0f;
             }
 
