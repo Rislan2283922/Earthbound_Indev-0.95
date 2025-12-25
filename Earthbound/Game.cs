@@ -557,67 +557,67 @@ namespace EarthBound
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
                             if (current != null)
                             {
-                                // --- LIGHTER IGNITE LOGIC ---
-                                if (current.Type == BlockType.LIGHTER_ON)
+                                // --- IGNITE LOGIC ---
+                                if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
                                 {
+                                    // If closed, open it first (optional UX)
+                                    if (current.Type == BlockType.LIGHTER)
+                                    {
+                                        current.Type = BlockType.LIGHTER_ON;
+                                        return;
+                                    }
+
                                     BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    // 1. TNT EXPLOSION
+                                    // 1. TNT EXPLODE
                                     if (hitBlock == BlockType.TNT)
                                     {
-                                        // "Explode" immediately: clear block, make crater, sound
                                         world.Explode(hit.BlockPos);
-                                        audio.PlayBreakSound("wood", camera.position); // Boom sound placeholder
+                                        audio.PlayBreakSound("wood", camera.position);
                                     }
-                                    // 2. FIRE PLACEMENT
+                                    // 2. PLACE FIRE
                                     else
                                     {
-                                        // Determine where to place fire
                                         Vector3i targetPos = hit.BlockPos; // Block we clicked
                                         Vector3i placePos = hit.BlockPos + hit.FaceNormal; // Air next to it
 
-                                        // Is the block we clicked flammable?
-                                        bool flammable = BlockStats.IsFlammable(hitBlock);
-
-                                        if (flammable)
+                                        // Check block we are trying to put fire INTO is Air
+                                        if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
                                         {
-                                            // Place fire on the side of the flammable block
                                             byte fireData = 0;
+                                            bool canPlace = false;
 
-                                            // Map Normal to Data: 0=Floor, 1=N, 2=S, 3=W, 4=E
-                                            if (hit.FaceNormal.Y == 1) fireData = 0; // Top face -> Floor fire
-                                            else if (hit.FaceNormal.Z == -1) fireData = 1; // North face
-                                            else if (hit.FaceNormal.Z == 1) fireData = 2;  // South face
-                                            else if (hit.FaceNormal.X == -1) fireData = 3; // West face
-                                            else if (hit.FaceNormal.X == 1) fireData = 4;  // East face
-                                            else return; // Can't put fire on bottom of block for now
+                                            // Logic:
+                                            // Normal Y=1 (Top) -> Floor Fire (Data 0)
+                                            // Normal X/Z -> Wall Fire (Data 1-4)
 
-                                            // Only place if space is air
-                                            if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                            if (hit.FaceNormal.Y == 1)
+                                            {
+                                                fireData = 0; canPlace = true;
+                                            }
+                                            else if (BlockStats.IsFlammable(hitBlock)) // Only stick to walls if flammable
+                                            {
+                                                // Map Normal to Data: 1=N, 2=S, 3=W, 4=E
+                                                // IMPORTANT: Normal Z=-1 means we clicked North face, so fire faces North.
+                                                if (hit.FaceNormal.Z == -1) { fireData = 1; canPlace = true; }
+                                                else if (hit.FaceNormal.Z == 1) { fireData = 2; canPlace = true; }
+                                                else if (hit.FaceNormal.X == -1) { fireData = 3; canPlace = true; }
+                                                else if (hit.FaceNormal.X == 1) { fireData = 4; canPlace = true; }
+                                            }
+
+                                            if (canPlace)
                                             {
                                                 world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, fireData);
                                                 audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                             }
                                         }
-                                        else
-                                        {
-                                            // If clicked Stone/Dirt, only allow fire ON TOP (Floor fire)
-                                            if (hit.FaceNormal.Y == 1)
-                                            {
-                                                if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
-                                                {
-                                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, 0); // Data 0 = Floor
-                                                    audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                                }
-                                            }
-                                        }
                                     }
                                 }
+                                // --- BLOCK PLACEMENT ---
                                 else if (!BlockStats.IsItem(current.Type))
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                     Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-                                    // Prevent placing block inside player head
                                     if (Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPos) > 0.8f)
                                     {
                                         world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);

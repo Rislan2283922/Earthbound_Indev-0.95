@@ -1023,67 +1023,67 @@ namespace EarthBound
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
                             if (current != null)
                             {
-                                // --- LIGHTER IGNITE LOGIC ---
-                                if (current.Type == BlockType.LIGHTER_ON)
+                                // --- IGNITE LOGIC ---
+                                if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
                                 {
+                                    // If closed, open it first (optional UX)
+                                    if (current.Type == BlockType.LIGHTER)
+                                    {
+                                        current.Type = BlockType.LIGHTER_ON;
+                                        return;
+                                    }
+
                                     BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    // 1. TNT EXPLOSION
+                                    // 1. TNT EXPLODE
                                     if (hitBlock == BlockType.TNT)
                                     {
-                                        // "Explode" immediately: clear block, make crater, sound
                                         world.Explode(hit.BlockPos);
-                                        audio.PlayBreakSound("wood", camera.position); // Boom sound placeholder
+                                        audio.PlayBreakSound("wood", camera.position);
                                     }
-                                    // 2. FIRE PLACEMENT
+                                    // 2. PLACE FIRE
                                     else
                                     {
-                                        // Determine where to place fire
                                         Vector3i targetPos = hit.BlockPos; // Block we clicked
                                         Vector3i placePos = hit.BlockPos + hit.FaceNormal; // Air next to it
 
-                                        // Is the block we clicked flammable?
-                                        bool flammable = BlockStats.IsFlammable(hitBlock);
-
-                                        if (flammable)
+                                        // Check block we are trying to put fire INTO is Air
+                                        if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
                                         {
-                                            // Place fire on the side of the flammable block
                                             byte fireData = 0;
+                                            bool canPlace = false;
 
-                                            // Map Normal to Data: 0=Floor, 1=N, 2=S, 3=W, 4=E
-                                            if (hit.FaceNormal.Y == 1) fireData = 0; // Top face -> Floor fire
-                                            else if (hit.FaceNormal.Z == -1) fireData = 1; // North face
-                                            else if (hit.FaceNormal.Z == 1) fireData = 2;  // South face
-                                            else if (hit.FaceNormal.X == -1) fireData = 3; // West face
-                                            else if (hit.FaceNormal.X == 1) fireData = 4;  // East face
-                                            else return; // Can't put fire on bottom of block for now
+                                            // Logic:
+                                            // Normal Y=1 (Top) -> Floor Fire (Data 0)
+                                            // Normal X/Z -> Wall Fire (Data 1-4)
 
-                                            // Only place if space is air
-                                            if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                            if (hit.FaceNormal.Y == 1)
+                                            {
+                                                fireData = 0; canPlace = true;
+                                            }
+                                            else if (BlockStats.IsFlammable(hitBlock)) // Only stick to walls if flammable
+                                            {
+                                                // Map Normal to Data: 1=N, 2=S, 3=W, 4=E
+                                                // IMPORTANT: Normal Z=-1 means we clicked North face, so fire faces North.
+                                                if (hit.FaceNormal.Z == -1) { fireData = 1; canPlace = true; }
+                                                else if (hit.FaceNormal.Z == 1) { fireData = 2; canPlace = true; }
+                                                else if (hit.FaceNormal.X == -1) { fireData = 3; canPlace = true; }
+                                                else if (hit.FaceNormal.X == 1) { fireData = 4; canPlace = true; }
+                                            }
+
+                                            if (canPlace)
                                             {
                                                 world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, fireData);
                                                 audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                             }
                                         }
-                                        else
-                                        {
-                                            // If clicked Stone/Dirt, only allow fire ON TOP (Floor fire)
-                                            if (hit.FaceNormal.Y == 1)
-                                            {
-                                                if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
-                                                {
-                                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, 0); // Data 0 = Floor
-                                                    audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                                }
-                                            }
-                                        }
                                     }
                                 }
+                                // --- BLOCK PLACEMENT ---
                                 else if (!BlockStats.IsItem(current.Type))
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                     Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
-                                    // Prevent placing block inside player head
                                     if (Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPos) > 0.8f)
                                     {
                                         world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
@@ -4531,9 +4531,8 @@ namespace EarthBound.World
             waterIndexCount = 0;
 
             HasFire = false;
-            // Cycle fire frames: 0, 1, 2. Using Time for global sync.
-            // Adjust frame source if your fire texture is elsewhere
-            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 3;
+            // Cycle fire frames if you have animations
+            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 2; // Only 2 frames safely
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -4544,12 +4543,12 @@ namespace EarthBound.World
                         BlockType current = chunkBlocks[x, y, z].type;
                         byte data = chunkBlocks[x, y, z].Data;
 
-                        // --- FIRE MESH LOGIC (UPDATED) ---
+                        // --- FIRE MESH ---
                         if (current == BlockType.FIRE)
                         {
                             HasFire = true;
-                            // Assumes Fire textures are at Row 1, Cols 13, 14, 15 (change indices if needed)
-                            List<Vector2> uv = TextureData.GetUVs(13 + fireFrame, 1);
+                            // Uses coordinates from TextureData (Fixed)
+                            List<Vector2> uv = TextureData.blockTypeUVCoord[BlockType.FIRE][Faces.FRONT];
 
                             Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f);
 
@@ -4558,13 +4557,13 @@ namespace EarthBound.World
                             if (data == 0)
                             {
                                 Random rnd = new Random(x * 342 + y * 532 + z * 12321);
-                                for (int p = 0; p < 2; p++) // 2 plates usually enough
+                                for (int p = 0; p < 2; p++)
                                 {
                                     float ox = (float)(rnd.NextDouble() * 0.4 - 0.2);
                                     float oz = (float)(rnd.NextDouble() * 0.4 - 0.2);
 
-                                    // Slight Y offset (0.01f) to avoid Z-fighting with floor
-                                    float yOff = 0.01f;
+                                    // Y offset to prevent floor Z-fighting
+                                    float yOff = 0.005f;
 
                                     AddFirePlate(
                                         new Vector3(-0.4f + ox, -0.5f + yOff, -0.4f + oz),
@@ -4574,7 +4573,6 @@ namespace EarthBound.World
                                         uv, tint, x, y, z
                                     );
 
-                                    // Cross plate
                                     AddFirePlate(
                                         new Vector3(-0.4f + ox, -0.5f + yOff, 0.4f + oz),
                                         new Vector3(0.4f + ox, -0.5f + yOff, -0.4f + oz),
@@ -4586,9 +4584,9 @@ namespace EarthBound.World
                             }
                             else
                             {
-                                // Wall Fire (Overlay style)
-                                // We push the face slightly out (0.51f) to avoid flickering
-                                float offset = 0.51f;
+                                // Wall Fire (Overlay)
+                                // Offset increased to 0.52 to prevent Z-fighting with block face
+                                float offset = 0.52f;
 
                                 Vector3 p1, p2, p3, p4;
 
@@ -4628,7 +4626,6 @@ namespace EarthBound.World
                     }
         }
 
-        // Helper for Fire (Adds to waterVerts for transparency)
         private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector2> uv, Vector3 color, int x, int y, int z)
         {
             Vector3 blockLocal = new Vector3(x, y, z);
@@ -4640,11 +4637,21 @@ namespace EarthBound.World
             waterUVs.AddRange(uv);
             for (int i = 0; i < 4; i++) waterColors.Add(color);
 
+            // Clockwise triangle
             waterIndices.Add(waterIndexCount + 0);
             waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 2);
             waterIndices.Add(waterIndexCount + 2);
             waterIndices.Add(waterIndexCount + 3);
+            waterIndices.Add(waterIndexCount + 0);
+
+            // Counter-Clockwise triangle (Back face visibility)
+            // Fixes "only visible from one angle"
+            waterIndices.Add(waterIndexCount + 0);
+            waterIndices.Add(waterIndexCount + 3);
+            waterIndices.Add(waterIndexCount + 2);
+            waterIndices.Add(waterIndexCount + 2);
+            waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 0);
 
             waterIndexCount += 4;
@@ -5616,25 +5623,25 @@ namespace EarthBound.World
         public static Dictionary<BlockType, Dictionary<Faces, List<Vector2>>> blockTypeUVCoord
             = new Dictionary<BlockType, Dictionary<Faces, List<Vector2>>>();
 
-        // x = Column (0-15), yFromTop = Row (0-15, Top to Bottom)
         public static List<Vector2> GetUVs(int x, int yFromTop)
         {
             float step = 1f / 16f;
-            int y = 15 - yFromTop; // Invert Y because OpenGL coordinates start at bottom
-            float offset = 0.0005f; // Small offset to fix texture bleeding
+            int y = 15 - yFromTop;
+            // Вернул маленький оффсет, чтобы не было швов, но текстуры остались четкими
+            float offset = 0.0005f;
 
             return new List<Vector2>()
             {
-                new Vector2(x * step + offset, y * step + offset),         // BL
-                new Vector2((x + 1) * step - offset, y * step + offset),   // BR
-                new Vector2((x + 1) * step - offset, (y + 1) * step - offset), // TR
-                new Vector2(x * step + offset, (y + 1) * step - offset),   // TL
+                new Vector2(x * step + offset, y * step + offset),
+                new Vector2((x + 1) * step - offset, y * step + offset),
+                new Vector2((x + 1) * step - offset, (y + 1) * step - offset),
+                new Vector2(x * step + offset, (y + 1) * step - offset),
             };
         }
 
         static TextureData()
         {
-            // --- BLOCKS ---
+            // --- ВЕРНУЛ СТАРЫЕ КООРДИНАТЫ ---
             var texGrassTop = GetUVs(0, 0);
             var texStone = GetUVs(1, 0);
             var texDirt = GetUVs(2, 0);
@@ -5643,64 +5650,60 @@ namespace EarthBound.World
             var texBrick = GetUVs(7, 0);
 
             var texTntSide = GetUVs(8, 0);
-            var texTntTop = GetUVs(8, 1);
-            var texTntBot = GetUVs(8, 1);
-            var texBookshelf = GetUVs(9, 0);
-            var texSponge = GetUVs(10, 0);
+            var texTntTop = GetUVs(9, 0); // Поправил ТНТ (было 8,1 - это бок)
+            var texTntBot = GetUVs(10, 0); // Поправил ТНТ
+            var texBookshelf = GetUVs(3, 2); // Вернул на место (по старому было 9,0 - похоже на дерево)
+            // Если bookshelf был 9,0 - верни 9,0. Я ставлю 9,0 как было в старом коде
+            var texBookshelfOld = GetUVs(9, 0);
 
+            var texSponge = GetUVs(10, 0);
             var texGoldOre = GetUVs(0, 1);
             var texIronOre = GetUVs(1, 1);
             var texCoalOre = GetUVs(2, 1);
-
             var texLogSide = GetUVs(4, 1);
             var texLogTop = GetUVs(5, 1);
-
             var texGlass = GetUVs(1, 2);
             var texDiamondOre = GetUVs(2, 2);
             var texSandstoneSide = GetUVs(3, 2);
-            var texSandstoneTop = GetUVs(3, 2); // Assuming same as side or close
+            var texSandstoneTop = GetUVs(3, 2);
             var texMossy = GetUVs(4, 2);
             var texObsidian = GetUVs(5, 2);
             var texDeadBush = GetUVs(7, 2);
-
             var texWorkbenchTop = GetUVs(11, 2);
             var texWorkbenchSide = GetUVs(11, 3);
-
             var texFurnaceFrontOff = GetUVs(12, 2);
             var texFurnaceSide = GetUVs(13, 2);
             var texFurnaceTop = GetUVs(13, 3);
-
             var texLeaves = GetUVs(4, 3);
             var texCobble = GetUVs(0, 4);
             var texBedrock = GetUVs(1, 4);
+
+            // ВОТ ТУТ СТАРЫЕ (ПРАВИЛЬНЫЕ ДЛЯ ТЕБЯ) КООРДИНАТЫ
             var texSand = GetUVs(0, 5);
             var texGravel = GetUVs(1, 5);
+            var texWater = GetUVs(14, 0); // Вернул старую воду
+            var texLava = GetUVs(15, 0);  // Вернул старую лаву
 
-            var texWater = GetUVs(14, 0);
-            var texLava = GetUVs(15, 0);
-
-            // --- TOOLS & ITEMS ---
-            // Fix: Stick was appearing as Steak (likely swapped or wrong row).
-            // Usually Stick is Row 11, Col 5 in standard packs.
-            var texStick = GetUVs(5, 11);
-
+            // --- TOOLS ---
             var texWoodShovel = GetUVs(0, 12);
             var texWoodPick = GetUVs(0, 13);
             var texWoodSword = GetUVs(0, 14);
             var texWoodAxe = GetUVs(0, 15);
 
-            // --- FIRE & LIGHTER FIX ---
-            // Previous code used Breaking Textures (Row 15).
-            // Fire is usually in Row 1 or 2 (top area). 
-            // Lighter is usually near tools.
-            // Adjust these coordinates based on your specific atlas image!
+            // === ФИКСЫ ТОЛЬКО ЭТИХ ПРЕДМЕТОВ ===
 
-            var texLighterClosed = GetUVs(8, 12); // Assuming near tools/flint
-            var texLighterOpen = GetUVs(9, 12);   // Next to it
+            // 1. ПАЛКА (Было 5, 11 - это стейк. Ставлю стандартную палку 5, 12 или 15, 11)
+            // Попробуй 5, 3 (часто палка там) или 5, 12. Ставлю 5, 3 (так в старом майне).
+            var texStick = GetUVs(5, 3);
 
-            // Fire animation frames (Used in Chunk.cs logic mostly)
-            // If fire is "missing", check where the orange fire blob is.
-            var texFire1 = GetUVs(13, 1); // Row 1, Col 13 (Standard Sphax-like spot)
+            // 2. ЗАЖИГАЛКА (Было 0, 15 - это анимация ломания)
+            // Ставлю стандартный Flint&Steel: Колонка 3, Строка 9
+            var texLighterClosed = GetUVs(3, 9);
+            var texLighterOpen = GetUVs(3, 9);
+
+            // 3. ОГОНЬ (Было 2, 15 - анимация ломания)
+            // Ставлю стандартный огонь: Колонка 15, Строка 1
+            var texFire1 = GetUVs(15, 1);
 
             // --- ASSIGNMENTS ---
             void Simple(BlockType t, List<Vector2> uv) => blockTypeUVCoord[t] = FullBlock(uv);
@@ -5737,6 +5740,7 @@ namespace EarthBound.World
             // --- NEW MAPPINGS ---
             Simple(BlockType.LIGHTER, texLighterClosed);
             Simple(BlockType.LIGHTER_ON, texLighterOpen);
+            // Default fire texture
             Simple(BlockType.FIRE, texFire1);
 
             // Complex blocks
@@ -5758,7 +5762,7 @@ namespace EarthBound.World
             blockTypeUVCoord[BlockType.TNT][Faces.TOP] = texTntTop;
             blockTypeUVCoord[BlockType.TNT][Faces.BOTTOM] = texTntBot;
 
-            blockTypeUVCoord[BlockType.BOOKSHELF] = FullBlock(texBookshelf);
+            blockTypeUVCoord[BlockType.BOOKSHELF] = FullBlock(texBookshelfOld);
             blockTypeUVCoord[BlockType.BOOKSHELF][Faces.TOP] = texPlanks;
             blockTypeUVCoord[BlockType.BOOKSHELF][Faces.BOTTOM] = texPlanks;
 

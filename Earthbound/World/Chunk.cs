@@ -232,9 +232,8 @@ namespace EarthBound.World
             waterIndexCount = 0;
 
             HasFire = false;
-            // Cycle fire frames: 0, 1, 2. Using Time for global sync.
-            // Adjust frame source if your fire texture is elsewhere
-            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 3;
+            // Cycle fire frames if you have animations
+            int fireFrame = (int)(DateTime.Now.TimeOfDay.TotalSeconds / 0.15) % 2; // Only 2 frames safely
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -245,12 +244,12 @@ namespace EarthBound.World
                         BlockType current = chunkBlocks[x, y, z].type;
                         byte data = chunkBlocks[x, y, z].Data;
 
-                        // --- FIRE MESH LOGIC (UPDATED) ---
+                        // --- FIRE MESH ---
                         if (current == BlockType.FIRE)
                         {
                             HasFire = true;
-                            // Assumes Fire textures are at Row 1, Cols 13, 14, 15 (change indices if needed)
-                            List<Vector2> uv = TextureData.GetUVs(13 + fireFrame, 1);
+                            // Uses coordinates from TextureData (Fixed)
+                            List<Vector2> uv = TextureData.blockTypeUVCoord[BlockType.FIRE][Faces.FRONT];
 
                             Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f);
 
@@ -259,13 +258,13 @@ namespace EarthBound.World
                             if (data == 0)
                             {
                                 Random rnd = new Random(x * 342 + y * 532 + z * 12321);
-                                for (int p = 0; p < 2; p++) // 2 plates usually enough
+                                for (int p = 0; p < 2; p++)
                                 {
                                     float ox = (float)(rnd.NextDouble() * 0.4 - 0.2);
                                     float oz = (float)(rnd.NextDouble() * 0.4 - 0.2);
 
-                                    // Slight Y offset (0.01f) to avoid Z-fighting with floor
-                                    float yOff = 0.01f;
+                                    // Y offset to prevent floor Z-fighting
+                                    float yOff = 0.005f;
 
                                     AddFirePlate(
                                         new Vector3(-0.4f + ox, -0.5f + yOff, -0.4f + oz),
@@ -275,7 +274,6 @@ namespace EarthBound.World
                                         uv, tint, x, y, z
                                     );
 
-                                    // Cross plate
                                     AddFirePlate(
                                         new Vector3(-0.4f + ox, -0.5f + yOff, 0.4f + oz),
                                         new Vector3(0.4f + ox, -0.5f + yOff, -0.4f + oz),
@@ -287,9 +285,9 @@ namespace EarthBound.World
                             }
                             else
                             {
-                                // Wall Fire (Overlay style)
-                                // We push the face slightly out (0.51f) to avoid flickering
-                                float offset = 0.51f;
+                                // Wall Fire (Overlay)
+                                // Offset increased to 0.52 to prevent Z-fighting with block face
+                                float offset = 0.52f;
 
                                 Vector3 p1, p2, p3, p4;
 
@@ -329,7 +327,6 @@ namespace EarthBound.World
                     }
         }
 
-        // Helper for Fire (Adds to waterVerts for transparency)
         private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector2> uv, Vector3 color, int x, int y, int z)
         {
             Vector3 blockLocal = new Vector3(x, y, z);
@@ -341,11 +338,21 @@ namespace EarthBound.World
             waterUVs.AddRange(uv);
             for (int i = 0; i < 4; i++) waterColors.Add(color);
 
+            // Clockwise triangle
             waterIndices.Add(waterIndexCount + 0);
             waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 2);
             waterIndices.Add(waterIndexCount + 2);
             waterIndices.Add(waterIndexCount + 3);
+            waterIndices.Add(waterIndexCount + 0);
+
+            // Counter-Clockwise triangle (Back face visibility)
+            // Fixes "only visible from one angle"
+            waterIndices.Add(waterIndexCount + 0);
+            waterIndices.Add(waterIndexCount + 3);
+            waterIndices.Add(waterIndexCount + 2);
+            waterIndices.Add(waterIndexCount + 2);
+            waterIndices.Add(waterIndexCount + 1);
             waterIndices.Add(waterIndexCount + 0);
 
             waterIndexCount += 4;
