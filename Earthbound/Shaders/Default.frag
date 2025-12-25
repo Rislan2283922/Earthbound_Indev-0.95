@@ -2,6 +2,7 @@
 
 in vec3 texCoord;
 in vec3 vertColor;
+in vec2 lightLevels; // x = Sun, y = Block
 
 out vec4 FragColor;
 
@@ -11,47 +12,52 @@ uniform sampler2DArray textureArray;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec4 overlayColor;
-uniform vec3 globalLight;
+uniform vec3 globalLight; // We use this as "Sun Intensity" (0.2 at night, 1.0 at day)
 uniform int isCrack;
 
 void main()
 {
-    // 1. Sample color from texture
     vec4 texColor = texture(textureArray, texCoord);
 
     // --- CRACK LOGIC ---
     if (isCrack == 1)
     {
-        // Calculate pixel brightness (0.0 - 1.0)
         float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
-
-        // Discard bright pixels (e.g. light background)
-        if (brightness > 0.4)
-            discard;
-
-        // Force remaining pixels to pure black for high contrast
+        if (brightness > 0.4) discard;
         texColor = vec4(0.0, 0.0, 0.0, 1.0);
     }
     else
     {
-        // Regular block: discard transparent pixels
-        if (texColor.a < 0.1)
-            discard;
+        if (texColor.a < 0.1) discard;
     }
 
-    // 2. Lighting
-    vec3 lighting = vertColor * globalLight;
+    // --- VOXEL LIGHTING LOGIC ---
+    // Normalize light levels from 0-15 to 0.0-1.0
+    float sunLevel = lightLevels.x / 15.0;
+    float blockLevel = lightLevels.y / 15.0;
 
-    // Disable lighting for cracks so they stay sharp and black
-    if (isCrack == 1)
-        lighting = vec3(1.0);
+    // Apply global sun intensity (Day/Night cycle) to the sun level
+    // globalLight.x is roughly the brightness 0.2 to 1.0
+    float sunIntensity = globalLight.x; 
+    float dynamicSun = sunLevel * sunIntensity;
+
+    // Combine lights. We take the max of Block light and Dynamic Sun light.
+    // We assume a minimum ambient light of 0.05 so it's never pitch black
+    float finalLight = max(dynamicSun, blockLevel);
+    finalLight = max(finalLight, 0.05);
+
+    // Crack overlays are always full brightness
+    if (isCrack == 1) finalLight = 1.0;
+
+    // Apply tint (vertColor contains AO and Biome colors)
+    vec3 lighting = vertColor * vec3(finalLight);
 
     vec3 tintedColor = texColor.rgb * lighting;
 
-    // 3. Color overlay (damage flash, etc.)
+    // Color overlay (damage flash)
     tintedColor = mix(tintedColor, overlayColor.rgb, overlayColor.a);
 
-    // 4. Fog
+    // Fog
     float z = gl_FragCoord.z / gl_FragCoord.w;
     float fogFactor = exp(-pow(z * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);

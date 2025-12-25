@@ -54,7 +54,39 @@ namespace EarthBound.World
                 default: return type.ToString().Replace('_', ' ');
             }
         }
+        // Returns opacity (0 = transparent, 15 = solid)
+        public static int GetOpacity(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.AIR:
+                case BlockType.GLASS:
+                case BlockType.LEAVES: // Leaves diffuse light slightly
+                case BlockType.DEAD_BUSH:
+                case BlockType.FIRE:
+                case BlockType.LIGHTER:
+                case BlockType.LIGHTER_ON:
+                    return 0;
+                case BlockType.WATER:
+                case BlockType.LAVA:
+                    return 2; // Liquids reduce light slightly
+                default:
+                    return 15; // Solid blocks block light completely
+            }
+        }
 
+        // Returns light emission level (0-15)
+        public static int GetLightEmission(BlockType type)
+        {
+            switch (type)
+            {
+                case BlockType.LAVA: return 15;
+                case BlockType.FIRE: return 15;
+                case BlockType.LIGHTER_ON: return 12;
+                case BlockType.FURNACE: return 13; // Example: active furnace
+                default: return 0;
+            }
+        }
         public static string GetDescription(BlockType type)
         {
             switch (type)

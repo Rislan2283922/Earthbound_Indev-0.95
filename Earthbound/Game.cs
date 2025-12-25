@@ -88,7 +88,7 @@ namespace EarthBound
         VAO crackVAO;
         IBO crackIBO;
         bool crackInit = false;
-        VBO crackVBO, crackUV, crackColor;
+        VBO crackVBO, crackUV, crackColor, crackLight; // Добавили crackLight
         // --- ДЛЯ ОБВОДКИ (OUTLINE) ---
         VAO outlineVAO;
         VBO outlineVBO;
@@ -242,6 +242,9 @@ namespace EarthBound
             // Инициализация трещин
             crackVAO = new VAO();
             crackVAO.Bind();
+            // Add Dummy Light VBO for cracks
+            VBO crackLight = new VBO(new List<Vector2>());
+            crackVAO.LinkToVAO(3, 2, crackLight);
 
 
             crackVBO = new VBO(new List<Vector3>());
@@ -260,6 +263,8 @@ namespace EarthBound
             crackVAO.LinkToVAO(0, 3, crackVBO);
             crackVAO.LinkToVAO(1, 2, crackUV);
             crackVAO.LinkToVAO(2, 3, crackColor);
+            crackLight = new VBO(new List<Vector2>()); // Инициализируем пустой VBO
+            crackVAO.LinkToVAO(3, 2, crackLight);      // Привязываем к 3-му атрибуту (свет)
 
             crackVAO.Unbind();
             crackInit = true;
@@ -1662,7 +1667,12 @@ namespace EarthBound
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
+            // Fill dummy light data (full brightness 15)
+            List<Vector2> lightData = new List<Vector2>();
+            for (int i = 0; i < verts.Count; i++) lightData.Add(new Vector2(15, 15));
 
+            GL.BindBuffer(BufferTarget.ArrayBuffer, crackLight.ID);
+            GL.BufferData(BufferTarget.ArrayBuffer, lightData.Count * Vector2.SizeInBytes, lightData.ToArray(), BufferUsageHint.DynamicDraw);
             // Настройка шейдера
             shader.Bind();
             Matrix4 model = Matrix4.Identity;

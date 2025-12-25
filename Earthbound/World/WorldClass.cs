@@ -32,11 +32,12 @@ namespace EarthBound.World
 
         // Нужно знать имя папки для загрузки
         private string worldName;
+        private LightingEngine lighting;
 
         public WorldClass(string worldName, int seed)
         {
             this.worldName = worldName;
-
+            lighting = new LightingEngine(this);
             TerrainNoise = new FastNoiseLite();
             BiomeNoise = new FastNoiseLite();
             RiverNoise = new FastNoiseLite();
@@ -107,6 +108,10 @@ namespace EarthBound.World
                 c.GenerateBlocks(this); // <--- ЭТО ЗАПУСКАЕТСЯ ТОЛЬКО ДЛЯ НОВЫХ ЧАНКОВ
                 Chunks.Add(coord, c);
                 justCreated = true;
+            }
+            if (justCreated)
+            {
+                lighting.InitializeSunlight(Chunks[coord]);
             }
             // ИНАЧЕ (если он есть), значит он загрузился из файла.
             // МЫ НЕ ВЫЗЫВАЕМ GenerateBlocks, чтобы не стереть твои постройки!
@@ -282,6 +287,7 @@ namespace EarthBound.World
                 if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
+                lighting.UpdateLightAt(new Vector3i(x, y, z));
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
@@ -623,7 +629,50 @@ namespace EarthBound.World
                 }
             }
         }
+        public int GetSunLight(int x, int y, int z)
+        {
+            if (y >= Chunk.HEIGHT) return 15;
+            if (y < 0) return 0;
+            Vector2i coord = new Vector2i((int)Math.Floor((float)x / Chunk.SIZE), (int)Math.Floor((float)z / Chunk.SIZE));
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (coord.X * Chunk.SIZE);
+                int lz = z - (coord.Y * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                return Chunks[coord].GetSunLight(lx, y, lz);
+            }
+            return 15;
+        }
 
+        public int GetBlockLight(int x, int y, int z)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return 0;
+            Vector2i coord = new Vector2i((int)Math.Floor((float)x / Chunk.SIZE), (int)Math.Floor((float)z / Chunk.SIZE));
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (coord.X * Chunk.SIZE);
+                int lz = z - (coord.Y * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                return Chunks[coord].GetBlockLight(lx, y, lz);
+            }
+            return 0;
+        }
+
+        public void SetBlockLight(int x, int y, int z, int val)
+        {
+            Vector2i coord = new Vector2i((int)Math.Floor((float)x / Chunk.SIZE), (int)Math.Floor((float)z / Chunk.SIZE));
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (coord.X * Chunk.SIZE);
+                int lz = z - (coord.Y * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                Chunks[coord].SetBlockLight(lx, y, lz, val);
+                QueueUpdate(coord);
+            }
+        }
         public void RenderEntities(ShaderProgram shader, TextureArray array)
         {
             foreach (var ent in ItemEntities) ent.Render(shader, array);

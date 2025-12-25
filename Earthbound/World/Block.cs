@@ -9,11 +9,38 @@ namespace EarthBound.World
         // Data: 8 = Source, 7-1 = Flow
         public byte Data;
 
+        // High 4 bits: Sun Light (0-15)
+        // Low 4 bits: Block Light (0-15)
+        public byte Light;
+
         public Block(Vector3 position, BlockType blockType = BlockType.AIR, byte data = 0)
         {
             this.type = blockType;
             this.position = position;
             this.Data = data;
+            this.Light = 0;
+        }
+
+        public void SetSunLight(int val)
+        {
+            int blockL = Light & 0x0F;
+            Light = (byte)((val << 4) | blockL);
+        }
+
+        public int GetSunLight()
+        {
+            return (Light >> 4) & 0x0F;
+        }
+
+        public void SetBlockLight(int val)
+        {
+            int sunL = (Light >> 4) & 0x0F;
+            Light = (byte)((sunL << 4) | val);
+        }
+
+        public int GetBlockLight()
+        {
+            return Light & 0x0F;
         }
 
         public List<Vector3> AddTransformedVertices(List<Vector3> vertices)
@@ -33,9 +60,6 @@ namespace EarthBound.World
             List<Vector3> rawVerts = FaceDataRaw.rawVertexData[face];
             List<Vector3> finalVerts = AddTransformedVertices(rawVerts);
 
-            // UVs are now generated in Chunk.cs using TextureArray indices
-            // We just return vertices here.
-
             if (type == BlockType.WATER && Data < 8 && Data > 0)
             {
                 float drop = (8 - Data) * 0.12f;
@@ -53,7 +77,7 @@ namespace EarthBound.World
             return new FaceData
             {
                 vertices = finalVerts,
-                uv = null // Chunk.cs handles this
+                uv = null
             };
         }
     }
