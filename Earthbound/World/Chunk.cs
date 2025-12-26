@@ -352,7 +352,7 @@ namespace EarthBound.World
         {
             Vector3 wPos = Position + new Vector3(x, y, z);
 
-            // --- CROSS MODEL (Flowers & Mushrooms) ---
+            // --- МОДЕЛЬ КРЕСТА (Цветы, Грибы, Кусты) ---
             if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW || type == BlockType.DEAD_BUSH ||
                 type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN)
             {
@@ -360,36 +360,38 @@ namespace EarthBound.World
                 Vector3 tint = Vector3.One;
                 Vector2 light = new Vector2(GetSunLight(x, y, z), GetBlockLight(x, y, z));
 
-                long seed = (x * 3129871) ^ (z * 116129781L) ^ (y);
-                float ox = ((seed & 15) / 15.0f - 0.5f) * 0.3f;
-                float oz = (((seed >> 4) & 15) / 15.0f - 0.5f) * 0.3f;
-
+                // Базовая позиция - это ЦЕНТР блока (x, y, z)
                 Vector3 basePos = new Vector3(x, y, z) + Position;
 
-                // ИСПРАВЛЕНИЕ: Y координаты изменены на -0.5f (низ) и 0.5f (верх)
+                // Смещение от центра. 
+                // 0.35f означает ширину цветка в 0.7 блока (как в майне).
+                // Y идет от -0.5 (низ блока) до 0.5 (верх блока).
+                float offset = 0.35f;
+
+                // Диагональ 1: (X-offset, Z-offset) -> (X+offset, Z+offset)
                 AddQuadCustom(
-                    basePos + new Vector3(0.15f + ox, -0.5f, 0.15f + oz),
-                    basePos + new Vector3(0.85f + ox, -0.5f, 0.85f + oz),
-                    basePos + new Vector3(0.85f + ox, 0.5f, 0.85f + oz),
-                    basePos + new Vector3(0.15f + ox, 0.5f, 0.15f + oz),
+                    basePos + new Vector3(-offset, -0.5f, -offset), // Низ-Лево
+                    basePos + new Vector3(offset, -0.5f, offset),   // Низ-Право
+                    basePos + new Vector3(offset, 0.5f, offset),    // Верх-Право
+                    basePos + new Vector3(-offset, 0.5f, -offset),  // Верх-Лево
                     Vector3.Zero, layer, tint, light
                 );
 
+                // Диагональ 2: (X-offset, Z+offset) -> (X+offset, Z-offset)
                 AddQuadCustom(
-                    basePos + new Vector3(0.15f + ox, -0.5f, 0.85f + oz),
-                    basePos + new Vector3(0.85f + ox, -0.5f, 0.15f + oz),
-                    basePos + new Vector3(0.85f + ox, 0.5f, 0.15f + oz),
-                    basePos + new Vector3(0.15f + ox, 0.5f, 0.85f + oz),
+                    basePos + new Vector3(-offset, -0.5f, offset),  // Низ-Лево
+                    basePos + new Vector3(offset, -0.5f, -offset),  // Низ-Право
+                    basePos + new Vector3(offset, 0.5f, -offset),   // Верх-Право
+                    basePos + new Vector3(-offset, 0.5f, offset),   // Верх-Лево
                     Vector3.Zero, layer, tint, light
                 );
                 return;
             }
 
-
-            // --- SNOW LAYER ---
+            // --- СЛОЙ СНЕГА (SNOW LAYER) ---
             if (type == BlockType.SNOW_LAYER)
             {
-                float h = ((data & 7) + 1) * 0.125f; // Layer height
+                float h = ((data & 7) + 1) * 0.125f;
                 AddFace(x, y, z, wPos, Faces.TOP, h, world, type);
                 CheckFaceSpecial(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world, h);
                 CheckFaceSpecial(x, y, z, wPos, Faces.BACK, 0, 0, -1, world, h);
@@ -398,6 +400,7 @@ namespace EarthBound.World
                 CheckFaceSpecial(x, y, z, wPos, Faces.BOTTOM, 0, -1, 0, world, h);
             }
         }
+
 
         // Helper for Cross Model
         private void AddQuadCustom(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Vector3 offset, int layer, Vector3 color, Vector2 light)

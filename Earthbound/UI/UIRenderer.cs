@@ -221,13 +221,16 @@ namespace EarthBound.UI
         {
             Prepare();
 
-            // --- Flat Item Logic ---
-            if (BlockStats.IsItem(type))
+            if (BlockStats.IsItem(type) ||
+    type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
+    type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
+    type == BlockType.DEAD_BUSH || type == BlockType.FIRE)
             {
                 // Retrieve Layer from TextureData
                 int layer = 0;
                 if (TextureData.BlockLayerIndices.ContainsKey(type))
                     layer = TextureData.BlockLayerIndices[type][Faces.FRONT];
+
 
                 float cx = x + size / 2.0f;
                 float cy = y + size / 2.0f;

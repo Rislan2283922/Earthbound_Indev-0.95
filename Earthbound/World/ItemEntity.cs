@@ -52,13 +52,19 @@ namespace EarthBound.World
 
         private void BuildMesh()
         {
-            isFlatItem = BlockStats.IsItem(Type);
+            // ИСПРАВЛЕНИЕ: Расширенный список плоских предметов
+            isFlatItem = BlockStats.IsItem(Type) ||
+                         Type == BlockType.FLOWER_RED || Type == BlockType.FLOWER_YELLOW ||
+                         Type == BlockType.MUSHROOM_RED || Type == BlockType.MUSHROOM_BROWN ||
+                         Type == BlockType.DEAD_BUSH || Type == BlockType.FIRE;
 
             if (isFlatItem)
             {
+                // Генерируем плоскую модель из текстуры
                 ItemMeshGenerator.Init();
                 return;
             }
+
 
             // --- CUBE RENDER LOGIC FOR BLOCKS ---
             List<Vector3> verts = new List<Vector3>();

@@ -954,14 +954,22 @@ namespace EarthBound
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
                 Matrix4 handModel;
 
-                if (BlockStats.IsItem(held.Type))
+                // ИСПРАВЛЕНИЕ: Добавили сюда цветы, грибы, кусты и огонь
+                bool isFlat = BlockStats.IsItem(held.Type) ||
+                              held.Type == BlockType.FLOWER_RED || held.Type == BlockType.FLOWER_YELLOW ||
+                              held.Type == BlockType.MUSHROOM_RED || held.Type == BlockType.MUSHROOM_BROWN ||
+                              held.Type == BlockType.DEAD_BUSH || held.Type == BlockType.FIRE;
+
+                if (isFlat)
                 {
+                    // Позиция как у предмета (меч/палка)
                     handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
                                 Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) *
                                 Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -0.8f - (swingAngle * 0.4f));
                 }
                 else
                 {
+                    // Позиция как у блока (куб)
                     handModel = Matrix4.CreateRotationZ(swingAngle) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
                                 Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
@@ -974,6 +982,7 @@ namespace EarthBound
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
             }
+
 
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing)
