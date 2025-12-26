@@ -1383,6 +1383,7 @@ namespace EarthBound
             }
 
             shader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), (float)TimeSinceStart());
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
 
@@ -4820,7 +4821,7 @@ global using global::System.Threading.Tasks;
 START OF FILE "Earthbound.sourcelink.json"
 obj\Release\net8.0\Earthbound.sourcelink.json
 "
-{"documents":{"C:\\Users\\Rb\\source\\repos\\Earthbound\\*":"https://raw.githubusercontent.com/Rislan2283922/Earthbound/1ab7b1953e9f4e47f4a306424bffbcb107bcd7bb/*"}}
+{"documents":{"C:\\Users\\Rb\\source\\repos\\Earthbound\\*":"https://raw.githubusercontent.com/Rislan2283922/Earthbound/4cce90855cfd11a07c2287e68fc993c6ec2eb940/*"}}
 "
 
 START OF FILE "TextRenderer.cs"
@@ -5377,7 +5378,9 @@ namespace EarthBound.World
 
         // --- НОВЫЕ БЛОКИ (ID из генератора) ---
         STONE_STAIRS = 50,
-        PLANKS_STAIRS = 51
+        PLANKS_STAIRS = 51.
+        CHRISTMAS_TREE = 52
+
     }
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
@@ -6982,6 +6985,7 @@ namespace EarthBound.World
             AssignSideTopBot(BlockType.LOG, "blocks/wood/log_side.png", "blocks/wood/log_top.png", "blocks/wood/log_top.png");
             AssignAll((BlockType)50, "blocks/stone/cobblestone.png"); // Используем текстуру булыжника для Stone Stairs
             AssignAll((BlockType)51, "blocks/wood/planks.png");      // Используем текстуру досок для Planks Stairs
+            AssignAll(BlockType.CHRISTMAS_TREE, "blocks/nature/spruce_bottom.png");
 
             // TNT
             AssignSideTopBot(BlockType.TNT, "blocks/utility/tnt_side.png", "blocks/utility/tnt_top.png", "blocks/utility/tnt_top.png");
@@ -8214,6 +8218,125 @@ namespace EarthBound.World.Blocks
     }
 }
 
+"
+
+START OF FILE "ChristmasTreeBlock.cs"
+World\Blocks\Blocks\ChristmasTreeBlock.cs
+"
+﻿using OpenTK.Mathematics;
+using System.Collections.Generic;
+using EarthBound.Graphics;
+
+namespace EarthBound.World.Blocks
+{
+    public class ChristmasTreeBlock : Block
+    {
+        public const int Index = 52;
+
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override string DisplayName => "Christmas Tree";
+        public override string SoundCategory => "grass";
+        public override float Hardness => 0.2f;
+        public override int LightEmission => 15; // Светится как лампа
+
+        public override AABB GetBoundingBox(byte data)
+        {
+            // Хитбокс
+            return new AABB(new Vector3(-0.4f, -0.5f, -0.4f), new Vector3(0.4f, 0.5f, 0.4f));
+        }
+
+        // --- ГЕНЕРАЦИЯ ДЛЯ МИРА ---
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
+        {
+            ChunkBlock me = chunk.GetChunkBlockData(localPos.X, localPos.Y, localPos.Z);
+
+            // Если Data == 0 -> Низ. Если Data == 1 -> Верх.
+            bool isTop = (me.Data == 1);
+
+            // Получаем слои текстур
+            int layerBottom = GetTextureLayer(Faces.FRONT, 0); // spruce_bottom
+            int layerTop = GetTextureLayer(Faces.TOP, 0);      // spruce_top (мы назначили его на TOP в TextureData)
+
+            int layer = isTop ? layerTop : layerBottom;
+
+            // Специальный цвет-сигнал для шейдера (R > 2.0), чтобы включить RGB
+            Vector3 rgbSignal = new Vector3(10.0f, 0.0f, 0.0f);
+
+            // Свет максимальный
+            Vector2 lightVec = new Vector2(15, 15);
+
+            float off = 0.5f;
+            Vector3 center = worldPos;
+
+            // Рисуем крест (2 диагонали)
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(-off, -0.5f, -off), center + new Vector3(off, -0.5f, off),
+                center + new Vector3(off, 0.5f, off), center + new Vector3(-off, 0.5f, -off),
+                layer, rgbSignal, lightVec);
+
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(-off, -0.5f, off), center + new Vector3(off, -0.5f, -off),
+                center + new Vector3(off, 0.5f, -off), center + new Vector3(-off, 0.5f, off),
+                layer, rgbSignal, lightVec);
+        }
+
+        // --- ГЕНЕРАЦИЯ ДЛЯ ИНВЕНТАРЯ (Сразу целая елка) ---
+        public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
+        {
+            int layerBottom = GetTextureLayer(Faces.FRONT, 0);
+            int layerTop = GetTextureLayer(Faces.TOP, 0);
+
+            // Цвет в инвентаре обычный белый (без RGB мигания, или можно включить RGB и тут)
+            // Давай сделаем и тут RGB для красоты
+            Vector3 col = new Vector3(10.0f, 0.0f, 0.0f);
+
+            float size = 0.5f;
+
+            // 1. НИЖНЯЯ ЧАСТЬ (Y от -1.0 до 0.0) - сдвигаем вниз, чтобы вся елка влезла
+            // Рисуем Bottom
+            AddItemCross(verts, uvs, colors, layerBottom, col, new Vector3(0, -0.5f, 0));
+
+            // 2. ВЕРХНЯЯ ЧАСТЬ (Y от 0.0 до 1.0) - ставим наверх
+            // Рисуем Top
+            AddItemCross(verts, uvs, colors, layerTop, col, new Vector3(0, 0.5f, 0));
+        }
+
+        private void AddItemCross(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, int layer, Vector3 col, Vector3 offset)
+        {
+            float s = 0.5f;
+            // Quad 1
+            AddItemQuad(verts, uvs, colors,
+                offset + new Vector3(-s, -s, -s), offset + new Vector3(s, -s, s),
+                offset + new Vector3(s, s, s), offset + new Vector3(-s, s, -s), layer, col);
+            // Quad 2
+            AddItemQuad(verts, uvs, colors,
+                offset + new Vector3(-s, -s, s), offset + new Vector3(s, -s, -s),
+                offset + new Vector3(s, s, -s), offset + new Vector3(-s, s, s), layer, col);
+        }
+
+        private void AddItemQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer, Vector3 col)
+        {
+            v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
+            uv.Add(new Vector3(0, 0, layer)); uv.Add(new Vector3(1, 0, layer));
+            uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(0, 1, layer));
+            for (int i = 0; i < 4; i++) c.Add(col);
+        }
+
+        private void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer, Vector3 col, Vector2 light)
+        {
+            // Front face
+            v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
+            uv.Add(new Vector3(0, 0, layer)); uv.Add(new Vector3(1, 0, layer)); uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(0, 1, layer));
+            for (int i = 0; i < 4; i++) { c.Add(col); l.Add(light); }
+
+            // Back face (double sided)
+            v.Add(p4); v.Add(p3); v.Add(p2); v.Add(p1);
+            uv.Add(new Vector3(0, 1, layer)); uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(1, 0, layer)); uv.Add(new Vector3(0, 0, layer));
+            for (int i = 0; i < 4; i++) { c.Add(col); l.Add(light); }
+        }
+    }
+}
 "
 
 START OF FILE "CoalOreBlock.cs"

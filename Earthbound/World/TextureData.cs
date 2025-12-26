@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System; // Для Enum
 using EarthBound.Graphics;
 
 namespace EarthBound.World
@@ -58,8 +59,17 @@ namespace EarthBound.World
 
             // Log
             AssignSideTopBot(BlockType.LOG, "blocks/wood/log_side.png", "blocks/wood/log_top.png", "blocks/wood/log_top.png");
-            AssignAll((BlockType)50, "blocks/stone/cobblestone.png"); // Используем текстуру булыжника для Stone Stairs
-            AssignAll((BlockType)51, "blocks/wood/planks.png");      // Используем текстуру досок для Planks Stairs
+            AssignAll((BlockType)50, "blocks/stone/cobblestone.png");
+            AssignAll((BlockType)51, "blocks/wood/planks.png");
+
+            // --- CHRISTMAS TREE (Разные текстуры для низа и верха) ---
+            _blockPaths[BlockType.CHRISTMAS_TREE] = new Dictionary<Faces, string>();
+            // По умолчанию все грани - низ
+            foreach (Faces f in Enum.GetValues(typeof(Faces)))
+                _blockPaths[BlockType.CHRISTMAS_TREE][f] = "blocks/nature/spruce_bottom.png";
+            // Верхнюю грань (которую мы используем как идентификатор для верхушки) ставим на spruce_top
+            _blockPaths[BlockType.CHRISTMAS_TREE][Faces.TOP] = "blocks/nature/spruce_top.png";
+            // --------------------------------------------------------
 
             // TNT
             AssignSideTopBot(BlockType.TNT, "blocks/utility/tnt_side.png", "blocks/utility/tnt_top.png", "blocks/utility/tnt_top.png");
@@ -94,17 +104,17 @@ namespace EarthBound.World
         private static void AssignAll(BlockType type, string path)
         {
             _blockPaths[type] = new Dictionary<Faces, string>();
-            foreach (Faces f in System.Enum.GetValues(typeof(Faces)))
+            foreach (Faces f in Enum.GetValues(typeof(Faces)))
                 _blockPaths[type][f] = path;
         }
 
         private static void AssignSideTopBot(BlockType type, string side, string top, string bot)
         {
             _blockPaths[type] = new Dictionary<Faces, string>
-        {
-            { Faces.LEFT, side }, { Faces.RIGHT, side }, { Faces.FRONT, side }, { Faces.BACK, side },
-            { Faces.TOP, top }, { Faces.BOTTOM, bot }
-        };
+            {
+                { Faces.LEFT, side }, { Faces.RIGHT, side }, { Faces.FRONT, side }, { Faces.BACK, side },
+                { Faces.TOP, top }, { Faces.BOTTOM, bot }
+            };
         }
 
         public static string GetPath(BlockType type, Faces face)

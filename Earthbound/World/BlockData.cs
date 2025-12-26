@@ -19,7 +19,9 @@ namespace EarthBound.World
 
         // --- НОВЫЕ БЛОКИ (ID из генератора) ---
         STONE_STAIRS = 50,
-        PLANKS_STAIRS = 51
+        PLANKS_STAIRS = 51,
+        CHRISTMAS_TREE = 52
+
     }
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }

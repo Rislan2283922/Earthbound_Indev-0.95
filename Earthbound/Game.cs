@@ -534,7 +534,28 @@ namespace EarthBound
 
                                 if (breakingTimer >= hardness)
                                 {
+                                    // --- ЛОГИКА МУЛЬТИ-БЛОКОВ (ЕЛКА) ---
+                                    if (targetType == BlockType.CHRISTMAS_TREE)
+                                    {
+                                        byte data = world.GetBlockData(hit.BlockPos);
+                                        // Если ломаем низ (Data=0), удаляем и верх
+                                        if (data == 0)
+                                        {
+                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
+                                        }
+                                        // Если ломаем верх (Data=1), удаляем и низ
+                                        else if (data == 1)
+                                        {
+                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
+                                        }
+                                    }
+                                    // -----------------------------------
+
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+
+                                    // Спавним предмет (только если это не верхняя часть елки, чтобы не дюпать)
+                                    // Но так как мы ломаем тот блок, на который смотрим, спавним из него.
+                                    // Единственный нюанс: если сломали верх, выпадет елка. Если низ — тоже. 
                                     world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
 
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
@@ -622,11 +643,42 @@ namespace EarthBound
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                     Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
+
+                                    // Проверка дистанции до игрока (чтобы не застрять в блоке)
                                     if (Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPos) > 0.8f)
                                     {
-                                        world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-                                        audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                        inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                        // --- ЛОГИКА ЕЛКИ (ВЫСОТА 2 БЛОКА) ---
+                                        if (current.Type == BlockType.CHRISTMAS_TREE)
+                                        {
+                                            Vector3i topPos = placePos + new Vector3i(0, 1, 0);
+                                            BlockType above = world.GetBlock(new Vector3(topPos.X, topPos.Y, topPos.Z));
+
+                                            // Проверяем, свободен ли блок сверху
+                                            bool canPlaceTop = (above == BlockType.AIR || above == BlockType.WATER ||
+                                                                !BlocksManager.GetBlock(above).IsSolid);
+
+                                            // Также проверяем, не стоит ли игрок в верхнем блоке
+                                            Vector3 pPosTop = new Vector3(topPos.X + 0.5f, topPos.Y + 0.5f, topPos.Z + 0.5f);
+                                            bool playerClearOfTop = Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPosTop) > 0.8f;
+
+                                            if (canPlaceTop && playerClearOfTop)
+                                            {
+                                                // Ставим НИЗ (Data = 0)
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type, 0);
+                                                // Ставим ВЕРХ (Data = 1)
+                                                world.SetBlock(topPos.X, topPos.Y, topPos.Z, current.Type, 1);
+
+                                                audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            }
+                                        }
+                                        else
+                                        {
+                                            // ОБЫЧНАЯ УСТАНОВКА (1 БЛОК)
+                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                                            audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                            inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                        }
                                     }
                                 }
                             }
@@ -874,6 +926,7 @@ namespace EarthBound
             }
 
             shader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), (float)TimeSinceStart());
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
 

@@ -33,51 +33,45 @@ namespace EarthBound.World.Blocks
             CheckFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world);
         }
 
-        // --- НОВЫЙ МЕТОД: Генерация для ПРЕДМЕТА (Рука / Дроп / GUI) ---
+        // --- ГЕНЕРАЦИЯ ДЛЯ ПРЕДМЕТА (Рука / Дроп / GUI) ---
         public virtual void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
             // Получаем слой текстуры (обычно передняя грань)
             int layer = GetTextureLayer(Faces.FRONT, 0);
 
-            // Если это плоский предмет (инструменты) или растение
-            if (IsItem || !IsSolid)
+            // --- ИСПРАВЛЕННАЯ ЛОГИКА ---
+            if (IsItem)
             {
-                // Рисуем как крестик (растения) или плоскость (предметы)
-                bool isPlant = !IsItem; // Если не IsItem, но и не IsSolid - считаем растением (цветком)
-
+                // 1. ЭТО ПРЕДМЕТ (Меч, кирка, уголь и т.д.)
+                // Рисуем как плоскую картинку (plane), которая смотрит на игрока
                 float size = 0.5f;
-
-                if (isPlant)
-                {
-                    // Крест (Diagonal 1)
-                    AddItemQuad(verts, uvs, colors,
-                        new Vector3(-size, -size, -size), new Vector3(size, -size, size),
-                        new Vector3(size, size, size), new Vector3(-size, size, -size), layer);
-                    // Крест (Diagonal 2)
-                    AddItemQuad(verts, uvs, colors,
-                        new Vector3(-size, -size, size), new Vector3(size, -size, -size),
-                        new Vector3(size, size, -size), new Vector3(-size, size, size), layer);
-                }
-                else
-                {
-                    // Плоский предмет (Лицом к камере)
-                    AddItemQuad(verts, uvs, colors,
-                        new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
-                        new Vector3(size, size, 0), new Vector3(-size, size, 0), layer);
-                    // Обратная сторона
-                    AddItemQuad(verts, uvs, colors,
-                        new Vector3(size, -size, 0), new Vector3(-size, -size, 0),
-                        new Vector3(-size, size, 0), new Vector3(size, size, 0), layer);
-                }
+                AddItemQuad(verts, uvs, colors,
+                    new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
+                    new Vector3(size, size, 0), new Vector3(-size, size, 0), layer);
+                // Обратная сторона
+                AddItemQuad(verts, uvs, colors,
+                    new Vector3(size, -size, 0), new Vector3(-size, -size, 0),
+                    new Vector3(-size, size, 0), new Vector3(size, size, 0), layer);
+            }
+            else if (!IsSolid)
+            {
+                // 2. ЭТО РАСТЕНИЕ (Цветок, гриб, саженец)
+                // Рисуем крестом (Cross)
+                float size = 0.5f;
+                // Крест (Diagonal 1)
+                AddItemQuad(verts, uvs, colors,
+                    new Vector3(-size, -size, -size), new Vector3(size, -size, size),
+                    new Vector3(size, size, size), new Vector3(-size, size, -size), layer);
+                // Крест (Diagonal 2)
+                AddItemQuad(verts, uvs, colors,
+                    new Vector3(-size, -size, size), new Vector3(size, -size, -size),
+                    new Vector3(size, size, -size), new Vector3(-size, size, size), layer);
             }
             else
             {
-                // Обычный КУБ (Рисуем все 6 граней)
-                // Top
+                // 3. ОБЫЧНЫЙ БЛОК (Куб)
                 AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
-                // Bottom
                 AddItemFace(Faces.BOTTOM, verts, uvs, colors, new Vector3(0, -1, 0));
-                // Sides
                 AddItemFace(Faces.FRONT, verts, uvs, colors, new Vector3(0, 0, 1));
                 AddItemFace(Faces.BACK, verts, uvs, colors, new Vector3(0, 0, -1));
                 AddItemFace(Faces.LEFT, verts, uvs, colors, new Vector3(-1, 0, 0));
@@ -96,7 +90,7 @@ namespace EarthBound.World.Blocks
             if (face == Faces.BOTTOM) color *= 0.5f;
             else if (face != Faces.TOP) color *= 0.8f;
 
-            // Если трава/листва - можно добавить тинт (зеленый), но для простоты пока белый
+            // Тинт для травы/листвы (чтобы в инвентаре были зелеными)
             if (this.BlockID == 2 || this.BlockID == 6) color *= new Vector3(0.4f, 0.8f, 0.3f);
 
             foreach (var v in rawVertices) verts.Add(v);
