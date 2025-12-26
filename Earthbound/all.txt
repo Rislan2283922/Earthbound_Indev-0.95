@@ -1,26 +1,6 @@
-START OF FILE 'a.py'
-import os
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ASSETS_DIR = os.path.join(BASE_DIR, "assets")
-
-if not os.path.isdir(ASSETS_DIR):
-    print("Папка 'assets' не найдена рядом со скриптом")
-    exit(1)
-
-for root, dirs, files in os.walk(ASSETS_DIR):
-    for file in files:
-        full_path = os.path.join(root, file)
-
-        # путь относительно assets
-        rel_path = os.path.relpath(full_path, ASSETS_DIR)
-
-        # всегда с /
-        print(rel_path.replace("\\", "/"))
-
-END OF FILE 'a.py'
-
-START OF FILE 'Camera.cs'
+START OF FILE "Camera.cs"
+Camera.cs
+"
 ﻿using EarthBound.World;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
@@ -414,9 +394,11 @@ namespace EarthBound
     }
 }
 
-END OF FILE 'Camera.cs'
+"
 
-START OF FILE 'Earthbound.csproj'
+START OF FILE "Earthbound.csproj"
+Earthbound.csproj
+"
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup>
 	<OutputType>Exe</OutputType>
@@ -460,16 +442,11 @@ START OF FILE 'Earthbound.csproj'
 </ItemGroup>
 </Project>
 
-END OF FILE 'Earthbound.csproj'
+"
 
-START OF FILE 'earthbound.ico'
-                (       @                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 (2F (2F (2F*(2F4(2F (2F                                                                                                         (2F (2F(2F(2F(2F(2F                                                                                                     (2F (2F(2F(2F(2F(2F(2F
-(2F                                                                                             (2F (2F (2FV(2F(2F(2F(2F(2Fm(2F (2F                                                                                     (2F (2F (2F.(2F(2F(2F(2F(2F(2F(2FA(2F (2F                                                                                 (0F '/G(1F(0F(0F(0F(0F(0F(0F(1F(0F(0F                                                                             *=D +<C*;D+BC-NA/X?0]>0]>/Y?-OA+CC*<D*;D
-*<D                                                                 <2 <2<22;386:4<2<2<2<2<2<2:486:4<2;<2<2                                                     <2 <2<2{<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                             <2 <2 <2p<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2<2                                         <2 <2 <2a<2<2<2<2<2<2<2<1<1<2<2<2<2<2<2<2<2y<2 <2                                             <2 <2<2c<2<2<2<2<2;58<8<:6<2<2<2<2<2<2u<2<2                                                     <2 <2<2 <2g<2<2<16@)N`)La4~E<1<2<2<2q<2(<2<2                                                                     <2 <2<2>-'/fRr(Gd(Fd-^W>-*<2<2<2 <2                                                                                         (Fd (FdI(Fd(Fd(Fdc(Fd                                                                                                         (Ed (EdI(Ee(Ee(Edc(Ed       EL/
-                                                              2(   +cTV*ZY*ZY*`Vo   ۙ V                                                     2( 2( 2('2(2*1,1,2+2(-#2C                                                 2( 2( 2(42(2(2(2(2(2(2(2(<3Jd                                                 2( 2(2(2(3)9/=3>4:04*2(2(e].[bC                                                  2( 2(2(4*@6F<F<F<F<A75+2(2(.2(                                                                         2( 2(2(<2F<F<F<F<F<F<>42(2(2(                                                                         2( 6, 3)cA7F<F<F<F<F<F<B84*{"2(                                                                             5+ .$E;F<F<F<F<F<F<E;8.:0                                                                                     F< F<#F<F<F<F<F<F<F<3F< F<                                                                                     F< F< F<F<uF<F<F<F<&F< F<                                                                                                 F< F< F<F<F< F<                                                     ?      ?  ?      ?80   
-END OF FILE 'earthbound.ico'
-
-START OF FILE 'Game.cs'
+START OF FILE "Game.cs"
+Game.cs
+"
 ﻿using EarthBound.Graphics;
 using EarthBound.UI;
 using EarthBound.World;
@@ -2168,41 +2145,11 @@ namespace EarthBound
         }
     }
 }
-END OF FILE 'Game.cs'
+"
 
-START OF FILE 'gen.py'
-from PIL import Image
-import os
-
-TOLERANCE = 0  # 0 = строго один цвет, можно поставить 2–5 если фон слегка шумный
-
-def same_color(c1, c2, tol):
-    return all(abs(c1[i] - c2[i]) <= tol for i in range(3))
-
-for file in os.listdir("."):
-    if not file.lower().endswith(".png"):
-        continue
-
-    img = Image.open(file).convert("RGBA")
-    pixels = img.load()
-    w, h = img.size
-
-    bg_color = pixels[0, 0][:3]  # цвет фона (верхний левый)
-
-    for y in range(h):
-        for x in range(w):
-            r, g, b, a = pixels[x, y]
-            if same_color((r, g, b), bg_color, TOLERANCE):
-                pixels[x, y] = (r, g, b, 0)  # делаем прозрачным
-
-    img.save(file)
-    print(f"✔ обработан: {file}")
-
-print("Готово.")
-
-END OF FILE 'gen.py'
-
-START OF FILE 'Program.cs'
+START OF FILE "Program.cs"
+Program.cs
+"
 ﻿namespace EarthBound
 {
     public class Program
@@ -2219,9 +2166,11 @@ START OF FILE 'Program.cs'
         }
     }
 }
-END OF FILE 'Program.cs'
+"
 
-START OF FILE 'Settings.cs'
+START OF FILE "Settings.cs"
+Settings.cs
+"
 ﻿namespace EarthBound
 {
     public static class Settings
@@ -2234,9 +2183,107 @@ START OF FILE 'Settings.cs'
         public const int MaxRenderDistance = 32;
     }
 }
-END OF FILE 'Settings.cs'
+"
 
-START OF FILE 'Audio\AudioSystem.cs'
+START OF FILE "license.txt"
+assets\audio\footsteps\bones\license.txt
+"
+Derived from bone shell by blukotek
+https://freesound.org/people/blukotek/sounds/249319/
+
+http://creativecommons.org/publicdomain/zero/1.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\boots\license.txt
+"
+Derived from footstep-concrete.wav by swuing
+http://www.freesound.org/people/swuing/sounds/38873/
+
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\dog\license.txt
+"
+Derived from Wolf run.wav by sabotovat
+https://freesound.org/people/sabotovat/sounds/414350/
+
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\grass\license.txt
+"
+Derived from footstep-grass.wav by swuing
+https://freesound.org/people/swuing/sounds/38874/
+
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\gravel\license.txt
+"
+Derived from Pack: Gravel Footsteps by Ali_6868
+https://freesound.org/people/Ali_6868/packs/21608/
+
+https://creativecommons.org/publicdomain/zero/1.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\mech\license.txt
+"
+Derived from Robotic mechanic step sounds by Lee Barkovich
+http://www.archive.org/details/Berklee44Barkovich
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\metal\license.txt
+"
+Derived from fboots on aluminum ladder 01 by Eelke
+https://freesound.org/people/Eelke/sounds/462598/
+
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\tile\license.txt
+"
+Derived from footstep-concrete.wav by swuing
+http://www.freesound.org/people/swuing/sounds/38873/
+
+And Squeaky footstep.wav from ceberation
+https://freesound.org/people/ceberation/sounds/235524/
+
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\water\license.txt
+"
+Derived from Water Footsteps by EminYILDIRIM
+https://freesound.org/people/EminYILDIRIM/sounds/608663/
+
+And footstep-concrete.wav by swuing
+http://www.freesound.org/people/swuing/sounds/38873/
+
+http://creativecommons.org/licenses/by/3.0/
+
+"
+
+START OF FILE "license.txt"
+assets\audio\footsteps\wood\license.txt
+"
+Derived from footstep-wood.wav by swuing
+https://freesound.org/people/swuing/sounds/38876/
+
+http://creativecommons.org/licenses/by/3.0/
+"
+
+START OF FILE "AudioSystem.cs"
+Audio\AudioSystem.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -2552,9 +2599,11 @@ namespace EarthBound.Audio
         }
     }
 }
-END OF FILE 'Audio\AudioSystem.cs'
+"
 
-START OF FILE 'Graphics\IBO.cs'
+START OF FILE "IBO.cs"
+Graphics\IBO.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -2579,9 +2628,11 @@ namespace EarthBound.Graphics
     }
 }
 
-END OF FILE 'Graphics\IBO.cs'
+"
 
-START OF FILE 'Graphics\ItemMeshGenerator.cs'
+START OF FILE "ItemMeshGenerator.cs"
+Graphics\ItemMeshGenerator.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -2795,9 +2846,11 @@ namespace EarthBound.Graphics
         }
     }
 }
-END OF FILE 'Graphics\ItemMeshGenerator.cs'
+"
 
-START OF FILE 'Graphics\ShaderProgram.cs'
+START OF FILE "ShaderProgram.cs"
+Graphics\ShaderProgram.cs
+"
 ﻿using System;
 using System.IO;
 using OpenTK.Graphics.OpenGL4;
@@ -2932,9 +2985,11 @@ namespace EarthBound.Graphics
     }
 }
 
-END OF FILE 'Graphics\ShaderProgram.cs'
+"
 
-START OF FILE 'Graphics\SkyRenderer.cs'
+START OF FILE "SkyRenderer.cs"
+Graphics\SkyRenderer.cs
+"
 ﻿using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
@@ -3141,9 +3196,11 @@ namespace EarthBound.Graphics
         }
     }
 }
-END OF FILE 'Graphics\SkyRenderer.cs'
+"
 
-START OF FILE 'Graphics\Texture.cs'
+START OF FILE "Texture.cs"
+Graphics\Texture.cs
+"
 ﻿using System;
 using OpenTK.Graphics.OpenGL4;
 using StbImageSharp;
@@ -3212,9 +3269,11 @@ namespace EarthBound.Graphics
         public void Delete() { GL.DeleteTexture(ID); }
     }
 }
-END OF FILE 'Graphics\Texture.cs'
+"
 
-START OF FILE 'Graphics\TextureArray.cs'
+START OF FILE "TextureArray.cs"
+Graphics\TextureArray.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -3407,9 +3466,11 @@ namespace EarthBound.Graphics
         }
     }
 }
-END OF FILE 'Graphics\TextureArray.cs'
+"
 
-START OF FILE 'Graphics\VAO.cs'
+START OF FILE "VAO.cs"
+Graphics\VAO.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -3440,9 +3501,11 @@ namespace EarthBound.Graphics
     }
 }
 
-END OF FILE 'Graphics\VAO.cs'
+"
 
-START OF FILE 'Graphics\VBO.cs'
+START OF FILE "VBO.cs"
+Graphics\VBO.cs
+"
 ﻿using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using System.Collections.Generic;
@@ -3470,9 +3533,11 @@ namespace EarthBound.Graphics
         public void Delete() { GL.DeleteBuffer(ID); }
     }
 }
-END OF FILE 'Graphics\VBO.cs'
+"
 
-START OF FILE 'Graphics\ViewFrustum.cs'
+START OF FILE "ViewFrustum.cs"
+Graphics\ViewFrustum.cs
+"
 ﻿using OpenTK.Mathematics;
 using System;
 
@@ -3572,167 +3637,1096 @@ namespace EarthBound.Graphics
         }
     }
 }
-END OF FILE 'Graphics\ViewFrustum.cs'
+"
 
-START OF FILE 'Shaders\Default.frag'
-﻿#version 330 core
-
-in vec3 texCoord;
-in vec3 vertColor;
-in vec2 lightLevels; // x = Sun (0-15), y = Block (0-15)
-
-out vec4 FragColor;
-
-uniform sampler2DArray textureArray;
-
-uniform vec3 fogColor;
-uniform float fogDensity;
-uniform vec4 overlayColor;
-uniform vec3 globalLight; // x = Sun intensity (0.05 night -> 1.0 day)
-uniform int isCrack;
-
-void main()
+START OF FILE "Earthbound.csproj.nuget.dgspec.json"
+obj\Earthbound.csproj.nuget.dgspec.json
+"
 {
-    vec4 texColor = texture(textureArray, texCoord);
-
-    // --- CRACK OVERLAY ---
-    if (isCrack == 1)
-    {
-        float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
-        if (brightness > 0.4) discard;
-        texColor = vec4(0.0, 0.0, 0.0, 1.0);
+  "format": 1,
+  "restore": {
+    "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj": {}
+  },
+  "projects": {
+    "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj": {
+      "version": "1.0.0",
+      "restore": {
+        "projectUniqueName": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
+        "projectName": "Earthbound",
+        "projectPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
+        "packagesPath": "C:\\Users\\Rb\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\obj\\",
+        "projectStyle": "PackageReference",
+        "fallbackFolders": [
+          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+        ],
+        "configFilePaths": [
+          "C:\\Users\\Rb\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+        ],
+        "originalTargetFrameworks": [
+          "net8.0"
+        ],
+        "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+          "https://api.nuget.org/v3/index.json": {}
+        },
+        "frameworks": {
+          "net8.0": {
+            "targetAlias": "net8.0",
+            "projectReferences": {}
+          }
+        },
+        "warningProperties": {
+          "warnAsError": [
+            "NU1605"
+          ]
+        },
+        "restoreAuditProperties": {
+          "enableAudit": "true",
+          "auditLevel": "low",
+          "auditMode": "direct"
+        },
+        "SdkAnalysisLevel": "9.0.300"
+      },
+      "frameworks": {
+        "net8.0": {
+          "targetAlias": "net8.0",
+          "dependencies": {
+            "NVorbis": {
+              "target": "Package",
+              "version": "[0.10.5, )"
+            },
+            "OpenAL.NETCore": {
+              "target": "Package",
+              "version": "[1.0.3, )"
+            },
+            "OpenTK": {
+              "target": "Package",
+              "version": "[4.9.4, )"
+            },
+            "StbImageSharp": {
+              "target": "Package",
+              "version": "[2.30.15, )"
+            },
+            "System.Drawing.Common": {
+              "target": "Package",
+              "version": "[8.0.0, )"
+            }
+          },
+          "imports": [
+            "net461",
+            "net462",
+            "net47",
+            "net471",
+            "net472",
+            "net48",
+            "net481"
+          ],
+          "assetTargetFallback": true,
+          "warn": true,
+          "frameworkReferences": {
+            "Microsoft.NETCore.App": {
+              "privateAssets": "all"
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.304/PortableRuntimeIdentifierGraph.json"
+        }
+      }
     }
-    else
-    {
-        if (texColor.a < 0.1) discard;
-    }
-
-    // --- REALISTIC LIGHTING ---
-    
-    float sunRaw = lightLevels.x / 15.0;
-    float blockRaw = lightLevels.y / 15.0;
-
-    // Sun depends on time of day
-    float sunFinal = sunRaw * globalLight.x;
-
-    // Mix lighting (take the brightest source)
-    float lightAmt = max(sunFinal, blockRaw);
-
-    // --- GAMMA / SOFTNESS ---
-    // 1.0 = Linear (flat)
-    // 2.2 = High contrast (black shadows)
-    // 1.4 = Golden middle ground (soft shadows, but dark caves)
-    float contrast = pow(lightAmt, 1.4);
-
-    // --- AMBIENT (Minimum light) ---
-    // During the day shadows are brighter (atmospheric scattering).
-    // At night shadows are black.
-    // If globalLight.x (day) = 1.0 -> ambient = 0.15 (soft shadows)
-    // If globalLight.x (night) = 0.05 -> ambient = 0.02 (darkness)
-    float dayAmbient = 0.15 * globalLight.x; 
-    float minAmbient = max(0.02, dayAmbient);
-
-    // Final brightness
-    float finalIntensity = max(contrast, minAmbient);
-
-    // Cracks are always visible
-    if (isCrack == 1) finalIntensity = 1.0;
-
-    // Apply lighting + biome color (AO)
-    vec3 lighting = vertColor * vec3(finalIntensity);
-    vec3 finalObjColor = texColor.rgb * lighting;
-
-    // Damage (red screen overlay)
-    finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);
-
-    // Fog
-    float dist = gl_FragCoord.z / gl_FragCoord.w;
-    float fogFactor = exp(-pow(dist * fogDensity, 2.0));
-    fogFactor = clamp(fogFactor, 0.0, 1.0);
-
-    vec3 result = mix(fogColor, finalObjColor, fogFactor);
-
-    FragColor = vec4(result, texColor.a);
+  }
 }
+"
 
-END OF FILE 'Shaders\Default.frag'
-
-START OF FILE 'Shaders\Default.vert'
-#version 330 core
-
-layout (location = 0) in vec3 aPosition;
-layout (location = 1) in vec3 aTexCoord; // 3D coordinates: U, V, Layer Index
-layout (location = 2) in vec3 aColor;    // Biome tint + AO
-layout (location = 3) in vec2 aLight;    // x = Sun Light (0-15), y = Block Light (0-15)
-
-out vec3 texCoord;
-out vec3 vertColor;
-out vec2 lightLevels;
-
-uniform mat4 model;
-uniform mat4 view;
-uniform mat4 projection;
-
-void main() 
+START OF FILE "project.assets.json"
+obj\project.assets.json
+"
 {
-    gl_Position = vec4(aPosition, 1.0) * model * view * projection;
-    texCoord = aTexCoord;
-    vertColor = aColor;
-    lightLevels = aLight;
-}
-END OF FILE 'Shaders\Default.vert'
-
-START OF FILE 'Shaders\UI.frag'
-﻿#version 330 core
-out vec4 FragColor;
-
-in vec3 TexCoord; // u, v, layer
-
-// We support both types. Uniform 'useArray' toggles between them.
-uniform sampler2D uiTexture;
-uniform sampler2DArray uiTextureArray;
-uniform int useArray; // 1 = use array, 0 = use 2D
-
-uniform vec3 colorTint;
-uniform float alpha;
-
-void main()
-{
-    vec4 texColor;
-    
-    if (useArray == 1)
-    {
-        texColor = texture(uiTextureArray, TexCoord);
+  "version": 3,
+  "targets": {
+    "net8.0": {
+      "Microsoft.Win32.SystemEvents/8.0.0": {
+        "type": "package",
+        "compile": {
+          "lib/net8.0/Microsoft.Win32.SystemEvents.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net8.0/Microsoft.Win32.SystemEvents.dll": {
+            "related": ".xml"
+          }
+        },
+        "build": {
+          "buildTransitive/net6.0/_._": {}
+        },
+        "runtimeTargets": {
+          "runtimes/win/lib/net8.0/Microsoft.Win32.SystemEvents.dll": {
+            "assetType": "runtime",
+            "rid": "win"
+          }
+        }
+      },
+      "NVorbis/0.10.5": {
+        "type": "package",
+        "dependencies": {
+          "System.Memory": "4.5.3",
+          "System.ValueTuple": "4.5.0"
+        },
+        "compile": {
+          "lib/netstandard2.0/NVorbis.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/netstandard2.0/NVorbis.dll": {
+            "related": ".xml"
+          }
+        }
+      },
+      "OpenAL.NETCore/1.0.3": {
+        "type": "package",
+        "compile": {
+          "lib/netcoreapp3.1/OpenAL.NETCore.dll": {}
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenAL.NETCore.dll": {}
+        }
+      },
+      "OpenTK/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "OpenTK.Audio.OpenAL": "4.9.4",
+          "OpenTK.Compute": "4.9.4",
+          "OpenTK.Core": "4.9.4",
+          "OpenTK.Graphics": "4.9.4",
+          "OpenTK.Input": "4.9.4",
+          "OpenTK.Mathematics": "4.9.4",
+          "OpenTK.Windowing.Common": "4.9.4",
+          "OpenTK.Windowing.Desktop": "4.9.4",
+          "OpenTK.Windowing.GraphicsLibraryFramework": "4.9.4"
+        }
+      },
+      "OpenTK.Audio.OpenAL/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "OpenTK.Core": "[4.9.4, 4.10.0)",
+          "OpenTK.Mathematics": "[4.9.4, 4.10.0)"
+        },
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Compute/4.9.4": {
+        "type": "package",
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Compute.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Compute.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Core/4.9.4": {
+        "type": "package",
+        "compile": {
+          "lib/netstandard2.1/OpenTK.Core.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netstandard2.1/OpenTK.Core.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Graphics/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "OpenTK.Core": "[4.9.4, 4.10.0)",
+          "OpenTK.Mathematics": "[4.9.4, 4.10.0)"
+        },
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Graphics.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Graphics.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Input/4.9.4": {
+        "type": "package",
+        "compile": {
+          "lib/netstandard2.0/OpenTK.Input.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netstandard2.0/OpenTK.Input.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Mathematics/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "System.Runtime.CompilerServices.Unsafe": "6.0.0"
+        },
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Mathematics.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Mathematics.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.redist.glfw/3.4.0.44": {
+        "type": "package",
+        "compile": {
+          "lib/netstandard2.0/_._": {}
+        },
+        "runtime": {
+          "lib/netstandard2.0/_._": {}
+        },
+        "runtimeTargets": {
+          "runtimes/linux-x64/native/libglfw.so.3": {
+            "assetType": "native",
+            "rid": "linux-x64"
+          },
+          "runtimes/osx-arm64/native/libglfw.3.dylib": {
+            "assetType": "native",
+            "rid": "osx-arm64"
+          },
+          "runtimes/osx-x64/native/libglfw.3.dylib": {
+            "assetType": "native",
+            "rid": "osx-x64"
+          },
+          "runtimes/win-x64/native/glfw3.dll": {
+            "assetType": "native",
+            "rid": "win-x64"
+          },
+          "runtimes/win-x86/native/glfw3.dll": {
+            "assetType": "native",
+            "rid": "win-x86"
+          }
+        }
+      },
+      "OpenTK.Windowing.Common/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "OpenTK.Core": "[4.9.4, 4.10.0)",
+          "OpenTK.Mathematics": "[4.9.4, 4.10.0)"
+        },
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Windowing.Common.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Windowing.Common.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Windowing.Desktop/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "OpenTK.Core": "[4.9.4, 4.10.0)",
+          "OpenTK.Mathematics": "[4.9.4, 4.10.0)",
+          "OpenTK.Windowing.Common": "[4.9.4, 4.10.0)",
+          "OpenTK.Windowing.GraphicsLibraryFramework": "[4.9.4, 4.10.0)"
+        },
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "OpenTK.Windowing.GraphicsLibraryFramework/4.9.4": {
+        "type": "package",
+        "dependencies": {
+          "OpenTK.Core": "[4.9.4, 4.10.0)",
+          "OpenTK.redist.glfw": "3.4.0.44"
+        },
+        "compile": {
+          "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.dll": {
+            "related": ".pdb;.xml"
+          }
+        }
+      },
+      "StbImageSharp/2.30.15": {
+        "type": "package",
+        "compile": {
+          "lib/netstandard2.0/StbImageSharp.dll": {}
+        },
+        "runtime": {
+          "lib/netstandard2.0/StbImageSharp.dll": {}
+        }
+      },
+      "System.Drawing.Common/8.0.0": {
+        "type": "package",
+        "dependencies": {
+          "Microsoft.Win32.SystemEvents": "8.0.0"
+        },
+        "compile": {
+          "lib/net8.0/System.Drawing.Common.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "runtime": {
+          "lib/net8.0/System.Drawing.Common.dll": {
+            "related": ".pdb;.xml"
+          }
+        },
+        "build": {
+          "buildTransitive/net6.0/_._": {}
+        }
+      },
+      "System.Memory/4.5.3": {
+        "type": "package",
+        "compile": {
+          "ref/netcoreapp2.1/_._": {}
+        },
+        "runtime": {
+          "lib/netcoreapp2.1/_._": {}
+        }
+      },
+      "System.Runtime.CompilerServices.Unsafe/6.0.0": {
+        "type": "package",
+        "compile": {
+          "lib/net6.0/System.Runtime.CompilerServices.Unsafe.dll": {
+            "related": ".xml"
+          }
+        },
+        "runtime": {
+          "lib/net6.0/System.Runtime.CompilerServices.Unsafe.dll": {
+            "related": ".xml"
+          }
+        },
+        "build": {
+          "buildTransitive/netcoreapp3.1/_._": {}
+        }
+      },
+      "System.ValueTuple/4.5.0": {
+        "type": "package",
+        "compile": {
+          "ref/netcoreapp2.0/_._": {}
+        },
+        "runtime": {
+          "lib/netcoreapp2.0/_._": {}
+        }
+      }
     }
-    else
-    {
-        // For 2D texture, we ignore the 3rd component (layer)
-        texColor = texture(uiTexture, TexCoord.xy);
+  },
+  "libraries": {
+    "Microsoft.Win32.SystemEvents/8.0.0": {
+      "sha512": "9opKRyOKMCi2xJ7Bj7kxtZ1r9vbzosMvRrdEhVhDz8j8MoBGgB+WmC94yH839NPH+BclAjtQ/pyagvi/8gDLkw==",
+      "type": "package",
+      "path": "microsoft.win32.systemevents/8.0.0",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "Icon.png",
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT",
+        "buildTransitive/net461/Microsoft.Win32.SystemEvents.targets",
+        "buildTransitive/net462/_._",
+        "buildTransitive/net6.0/_._",
+        "buildTransitive/netcoreapp2.0/Microsoft.Win32.SystemEvents.targets",
+        "lib/net462/Microsoft.Win32.SystemEvents.dll",
+        "lib/net462/Microsoft.Win32.SystemEvents.xml",
+        "lib/net6.0/Microsoft.Win32.SystemEvents.dll",
+        "lib/net6.0/Microsoft.Win32.SystemEvents.xml",
+        "lib/net7.0/Microsoft.Win32.SystemEvents.dll",
+        "lib/net7.0/Microsoft.Win32.SystemEvents.xml",
+        "lib/net8.0/Microsoft.Win32.SystemEvents.dll",
+        "lib/net8.0/Microsoft.Win32.SystemEvents.xml",
+        "lib/netstandard2.0/Microsoft.Win32.SystemEvents.dll",
+        "lib/netstandard2.0/Microsoft.Win32.SystemEvents.xml",
+        "microsoft.win32.systemevents.8.0.0.nupkg.sha512",
+        "microsoft.win32.systemevents.nuspec",
+        "runtimes/win/lib/net6.0/Microsoft.Win32.SystemEvents.dll",
+        "runtimes/win/lib/net6.0/Microsoft.Win32.SystemEvents.xml",
+        "runtimes/win/lib/net7.0/Microsoft.Win32.SystemEvents.dll",
+        "runtimes/win/lib/net7.0/Microsoft.Win32.SystemEvents.xml",
+        "runtimes/win/lib/net8.0/Microsoft.Win32.SystemEvents.dll",
+        "runtimes/win/lib/net8.0/Microsoft.Win32.SystemEvents.xml",
+        "useSharedDesignerContext.txt"
+      ]
+    },
+    "NVorbis/0.10.5": {
+      "sha512": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw==",
+      "type": "package",
+      "path": "nvorbis/0.10.5",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "LICENSE",
+        "lib/net45/NVorbis.dll",
+        "lib/net45/NVorbis.xml",
+        "lib/netstandard2.0/NVorbis.dll",
+        "lib/netstandard2.0/NVorbis.xml",
+        "nvorbis.0.10.5.nupkg.sha512",
+        "nvorbis.nuspec"
+      ]
+    },
+    "OpenAL.NETCore/1.0.3": {
+      "sha512": "XDNvSddXmszWLhcxRZC2MXbVDxBKMcNYrcvN8aQ7qUzoW1dMTQUWtkCvp8BcRmWaKtkIDXysjFoYMcbuTdR5ZQ==",
+      "type": "package",
+      "path": "openal.netcore/1.0.3",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "lib/netcoreapp3.1/OpenAL.NETCore.dll",
+        "openal.netcore.1.0.3.nupkg.sha512",
+        "openal.netcore.nuspec"
+      ]
+    },
+    "OpenTK/4.9.4": {
+      "sha512": "fp9ZI6akO4ZuIGzuUE0QRU5zRJhXbSXa5racehFoTdvodhRDecXCOcH68mRsZaMwnxLO9ECnf2LGM9BmiJKvhw==",
+      "type": "package",
+      "path": "opentk/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "opentk.4.9.4.nupkg.sha512",
+        "opentk.nuspec"
+      ]
+    },
+    "OpenTK.Audio.OpenAL/4.9.4": {
+      "sha512": "N/SCeFrLJ3ckUbshyfsonbtjmDxh55urGiR+Fe1iPkTWyEW5OKfQRoIOZyjEva/4eRqOXdt3bV2ka4IJ2+JvZw==",
+      "type": "package",
+      "path": "opentk.audio.openal/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.dll",
+        "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.pdb",
+        "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.xml",
+        "opentk.audio.openal.4.9.4.nupkg.sha512",
+        "opentk.audio.openal.nuspec"
+      ]
+    },
+    "OpenTK.Compute/4.9.4": {
+      "sha512": "30G+/9mtrUJwX5xcRyz2qcujQ2s+wDm+C7qg6jDsLyGWUdND3j/vD+nlQ6tuKuAow51zWduFVujPkaS8VrBinQ==",
+      "type": "package",
+      "path": "opentk.compute/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Compute.dll",
+        "lib/netcoreapp3.1/OpenTK.Compute.pdb",
+        "lib/netcoreapp3.1/OpenTK.Compute.xml",
+        "opentk.compute.4.9.4.nupkg.sha512",
+        "opentk.compute.nuspec"
+      ]
+    },
+    "OpenTK.Core/4.9.4": {
+      "sha512": "/4Mn3ABf1xNfHMzDFUapVY2K4PG3oP/oWTQJlK0JacT20HwsNe/HPIAhnAJWz27EM3ukOJDtqyQRukvQKqkcLw==",
+      "type": "package",
+      "path": "opentk.core/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netstandard2.1/OpenTK.Core.dll",
+        "lib/netstandard2.1/OpenTK.Core.pdb",
+        "lib/netstandard2.1/OpenTK.Core.xml",
+        "opentk.core.4.9.4.nupkg.sha512",
+        "opentk.core.nuspec"
+      ]
+    },
+    "OpenTK.Graphics/4.9.4": {
+      "sha512": "yZeq5swIsRnNzifVA9fLtl+qMAQvmYiF1b7U/XQLARmmU4PYQ23lPNahqAdD22XzA21ew7eG3yDyPLkYw+hDBA==",
+      "type": "package",
+      "path": "opentk.graphics/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Graphics.dll",
+        "lib/netcoreapp3.1/OpenTK.Graphics.pdb",
+        "lib/netcoreapp3.1/OpenTK.Graphics.xml",
+        "lib/netstandard2.1/OpenTK.Graphics.dll",
+        "lib/netstandard2.1/OpenTK.Graphics.pdb",
+        "lib/netstandard2.1/OpenTK.Graphics.xml",
+        "opentk.graphics.4.9.4.nupkg.sha512",
+        "opentk.graphics.nuspec"
+      ]
+    },
+    "OpenTK.Input/4.9.4": {
+      "sha512": "njbC7fySQEK30rjOQ1uRjlycEkLw+UVoPT3nRQ8uBPNLotDgr47NEcPEjmJyX1ll+pm/wmtcvJIYHBRi1HbOqg==",
+      "type": "package",
+      "path": "opentk.input/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netstandard2.0/OpenTK.Input.dll",
+        "lib/netstandard2.0/OpenTK.Input.pdb",
+        "lib/netstandard2.0/OpenTK.Input.xml",
+        "opentk.input.4.9.4.nupkg.sha512",
+        "opentk.input.nuspec"
+      ]
+    },
+    "OpenTK.Mathematics/4.9.4": {
+      "sha512": "2ucF25RVJzdSLXUHgjAgB058gVfSgerrR5pLCn9J+Bnyqi45NrBfPu9wyTT35ZCjYwLJCu/HJMnzKFLjq+uFIA==",
+      "type": "package",
+      "path": "opentk.mathematics/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Mathematics.dll",
+        "lib/netcoreapp3.1/OpenTK.Mathematics.pdb",
+        "lib/netcoreapp3.1/OpenTK.Mathematics.xml",
+        "lib/netstandard2.1/OpenTK.Mathematics.dll",
+        "lib/netstandard2.1/OpenTK.Mathematics.pdb",
+        "lib/netstandard2.1/OpenTK.Mathematics.xml",
+        "opentk.mathematics.4.9.4.nupkg.sha512",
+        "opentk.mathematics.nuspec"
+      ]
+    },
+    "OpenTK.redist.glfw/3.4.0.44": {
+      "sha512": "HEjbdk0wWxSRrXHl3DSmrA8trecndgJpAHHloJJ1vPseNfeu/ynmrH/LturU1KguRn4r3IzZ81UIp5xRjnyahg==",
+      "type": "package",
+      "path": "opentk.redist.glfw/3.4.0.44",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "COPYING.md",
+        "lib/netstandard2.0/_._",
+        "opentk.png",
+        "opentk.redist.glfw.3.4.0.44.nupkg.sha512",
+        "opentk.redist.glfw.nuspec",
+        "runtimes/linux-x64/native/libglfw.so.3",
+        "runtimes/osx-arm64/native/libglfw.3.dylib",
+        "runtimes/osx-x64/native/libglfw.3.dylib",
+        "runtimes/win-x64/native/glfw3.dll",
+        "runtimes/win-x86/native/glfw3.dll"
+      ]
+    },
+    "OpenTK.Windowing.Common/4.9.4": {
+      "sha512": "xNjvKjoptAh6w5/YYIx/9sNv3/A2VVlTahlekTlLP+qfNyig+0jBuLHO4bWELWZ7Ta3Y1m/2Pvk0Z1KCG8VZOA==",
+      "type": "package",
+      "path": "opentk.windowing.common/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Windowing.Common.dll",
+        "lib/netcoreapp3.1/OpenTK.Windowing.Common.pdb",
+        "lib/netcoreapp3.1/OpenTK.Windowing.Common.xml",
+        "lib/netstandard2.1/OpenTK.Windowing.Common.dll",
+        "lib/netstandard2.1/OpenTK.Windowing.Common.pdb",
+        "lib/netstandard2.1/OpenTK.Windowing.Common.xml",
+        "opentk.windowing.common.4.9.4.nupkg.sha512",
+        "opentk.windowing.common.nuspec"
+      ]
+    },
+    "OpenTK.Windowing.Desktop/4.9.4": {
+      "sha512": "LBX4jwCneISIBST2vWYLI8cdR8tLwHNcswK1decElbTAXMB+H6uFIoF41ld+af4q3TsHpjR5fyP2ilbTK3T0rA==",
+      "type": "package",
+      "path": "opentk.windowing.desktop/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.dll",
+        "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.pdb",
+        "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.xml",
+        "opentk.windowing.desktop.4.9.4.nupkg.sha512",
+        "opentk.windowing.desktop.nuspec"
+      ]
+    },
+    "OpenTK.Windowing.GraphicsLibraryFramework/4.9.4": {
+      "sha512": "wNlxnPrD7veMV8EGTTi/sCDeg5V8w/18vC0aw0Ao69eNneD7YSq9Ad+C389rVA957eHNR6Xieu/5qzHQeEOyxQ==",
+      "type": "package",
+      "path": "opentk.windowing.graphicslibraryframework/4.9.4",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "docs/README.md",
+        "images/opentk-blue-hexagon.png",
+        "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.dll",
+        "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.pdb",
+        "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.xml",
+        "opentk.windowing.graphicslibraryframework.4.9.4.nupkg.sha512",
+        "opentk.windowing.graphicslibraryframework.nuspec"
+      ]
+    },
+    "StbImageSharp/2.30.15": {
+      "sha512": "7QqbupVhz2kcFUPTgMw4iHR9rYDHGundzzee19Mwmd1typ2Lnv8EVJcLJxlkeBM2+4ex0NwsMtdbGSJctp1XCQ==",
+      "type": "package",
+      "path": "stbimagesharp/2.30.15",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "lib/net471/StbImageSharp.dll",
+        "lib/netstandard2.0/StbImageSharp.dll",
+        "stbimagesharp.2.30.15.nupkg.sha512",
+        "stbimagesharp.nuspec"
+      ]
+    },
+    "System.Drawing.Common/8.0.0": {
+      "sha512": "JkbHJjtI/dWc5dfmEdJlbe3VwgZqCkZRtfuWFh5GOv0f+gGCfBtzMpIVkmdkj2AObO9y+oiOi81UGwH3aBYuqA==",
+      "type": "package",
+      "path": "system.drawing.common/8.0.0",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "Icon.png",
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT",
+        "buildTransitive/net461/System.Drawing.Common.targets",
+        "buildTransitive/net462/_._",
+        "buildTransitive/net6.0/_._",
+        "buildTransitive/netcoreapp2.0/System.Drawing.Common.targets",
+        "lib/MonoAndroid10/_._",
+        "lib/MonoTouch10/_._",
+        "lib/net462/System.Drawing.Common.dll",
+        "lib/net462/System.Drawing.Common.pdb",
+        "lib/net462/System.Drawing.Common.xml",
+        "lib/net6.0/System.Drawing.Common.dll",
+        "lib/net6.0/System.Drawing.Common.pdb",
+        "lib/net6.0/System.Drawing.Common.xml",
+        "lib/net7.0/System.Drawing.Common.dll",
+        "lib/net7.0/System.Drawing.Common.pdb",
+        "lib/net7.0/System.Drawing.Common.xml",
+        "lib/net8.0/System.Drawing.Common.dll",
+        "lib/net8.0/System.Drawing.Common.pdb",
+        "lib/net8.0/System.Drawing.Common.xml",
+        "lib/netstandard2.0/System.Drawing.Common.dll",
+        "lib/netstandard2.0/System.Drawing.Common.pdb",
+        "lib/netstandard2.0/System.Drawing.Common.xml",
+        "lib/xamarinios10/_._",
+        "lib/xamarinmac20/_._",
+        "lib/xamarintvos10/_._",
+        "lib/xamarinwatchos10/_._",
+        "system.drawing.common.8.0.0.nupkg.sha512",
+        "system.drawing.common.nuspec",
+        "useSharedDesignerContext.txt"
+      ]
+    },
+    "System.Memory/4.5.3": {
+      "sha512": "3oDzvc/zzetpTKWMShs1AADwZjQ/36HnsufHRPcOjyRAAMLDlu2iD33MBI2opxnezcVUtXyqDXXjoFMOU9c7SA==",
+      "type": "package",
+      "path": "system.memory/4.5.3",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT",
+        "lib/netcoreapp2.1/_._",
+        "lib/netstandard1.1/System.Memory.dll",
+        "lib/netstandard1.1/System.Memory.xml",
+        "lib/netstandard2.0/System.Memory.dll",
+        "lib/netstandard2.0/System.Memory.xml",
+        "ref/netcoreapp2.1/_._",
+        "system.memory.4.5.3.nupkg.sha512",
+        "system.memory.nuspec",
+        "useSharedDesignerContext.txt",
+        "version.txt"
+      ]
+    },
+    "System.Runtime.CompilerServices.Unsafe/6.0.0": {
+      "sha512": "/iUeP3tq1S0XdNNoMz5C9twLSrM/TH+qElHkXWaPvuNOt+99G75NrV0OS2EqHx5wMN7popYjpc8oTjC1y16DLg==",
+      "type": "package",
+      "path": "system.runtime.compilerservices.unsafe/6.0.0",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "Icon.png",
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT",
+        "buildTransitive/netcoreapp2.0/System.Runtime.CompilerServices.Unsafe.targets",
+        "buildTransitive/netcoreapp3.1/_._",
+        "lib/net461/System.Runtime.CompilerServices.Unsafe.dll",
+        "lib/net461/System.Runtime.CompilerServices.Unsafe.xml",
+        "lib/net6.0/System.Runtime.CompilerServices.Unsafe.dll",
+        "lib/net6.0/System.Runtime.CompilerServices.Unsafe.xml",
+        "lib/netcoreapp3.1/System.Runtime.CompilerServices.Unsafe.dll",
+        "lib/netcoreapp3.1/System.Runtime.CompilerServices.Unsafe.xml",
+        "lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll",
+        "lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.xml",
+        "system.runtime.compilerservices.unsafe.6.0.0.nupkg.sha512",
+        "system.runtime.compilerservices.unsafe.nuspec",
+        "useSharedDesignerContext.txt"
+      ]
+    },
+    "System.ValueTuple/4.5.0": {
+      "sha512": "okurQJO6NRE/apDIP23ajJ0hpiNmJ+f0BwOlB/cSqTLQlw5upkf+5+96+iG2Jw40G1fCVCyPz/FhIABUjMR+RQ==",
+      "type": "package",
+      "path": "system.valuetuple/4.5.0",
+      "files": [
+        ".nupkg.metadata",
+        ".signature.p7s",
+        "LICENSE.TXT",
+        "THIRD-PARTY-NOTICES.TXT",
+        "lib/MonoAndroid10/_._",
+        "lib/MonoTouch10/_._",
+        "lib/net461/System.ValueTuple.dll",
+        "lib/net461/System.ValueTuple.xml",
+        "lib/net47/System.ValueTuple.dll",
+        "lib/net47/System.ValueTuple.xml",
+        "lib/netcoreapp2.0/_._",
+        "lib/netstandard1.0/System.ValueTuple.dll",
+        "lib/netstandard1.0/System.ValueTuple.xml",
+        "lib/netstandard2.0/_._",
+        "lib/portable-net40+sl4+win8+wp8/System.ValueTuple.dll",
+        "lib/portable-net40+sl4+win8+wp8/System.ValueTuple.xml",
+        "lib/uap10.0.16299/_._",
+        "lib/xamarinios10/_._",
+        "lib/xamarinmac20/_._",
+        "lib/xamarintvos10/_._",
+        "lib/xamarinwatchos10/_._",
+        "ref/MonoAndroid10/_._",
+        "ref/MonoTouch10/_._",
+        "ref/net461/System.ValueTuple.dll",
+        "ref/net47/System.ValueTuple.dll",
+        "ref/netcoreapp2.0/_._",
+        "ref/netstandard2.0/_._",
+        "ref/portable-net40+sl4+win8+wp8/System.ValueTuple.dll",
+        "ref/uap10.0.16299/_._",
+        "ref/xamarinios10/_._",
+        "ref/xamarinmac20/_._",
+        "ref/xamarintvos10/_._",
+        "ref/xamarinwatchos10/_._",
+        "system.valuetuple.4.5.0.nupkg.sha512",
+        "system.valuetuple.nuspec",
+        "useSharedDesignerContext.txt",
+        "version.txt"
+      ]
     }
-
-    if(texColor.a < 0.05) discard;
-    FragColor = texColor * vec4(colorTint, alpha);
+  },
+  "projectFileDependencyGroups": {
+    "net8.0": [
+      "NVorbis >= 0.10.5",
+      "OpenAL.NETCore >= 1.0.3",
+      "OpenTK >= 4.9.4",
+      "StbImageSharp >= 2.30.15",
+      "System.Drawing.Common >= 8.0.0"
+    ]
+  },
+  "packageFolders": {
+    "C:\\Users\\Rb\\.nuget\\packages\\": {},
+    "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
+  },
+  "project": {
+    "version": "1.0.0",
+    "restore": {
+      "projectUniqueName": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
+      "projectName": "Earthbound",
+      "projectPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
+      "packagesPath": "C:\\Users\\Rb\\.nuget\\packages\\",
+      "outputPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\obj\\",
+      "projectStyle": "PackageReference",
+      "fallbackFolders": [
+        "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
+      ],
+      "configFilePaths": [
+        "C:\\Users\\Rb\\AppData\\Roaming\\NuGet\\NuGet.Config",
+        "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
+        "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+      ],
+      "originalTargetFrameworks": [
+        "net8.0"
+      ],
+      "sources": {
+        "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
+        "https://api.nuget.org/v3/index.json": {}
+      },
+      "frameworks": {
+        "net8.0": {
+          "targetAlias": "net8.0",
+          "projectReferences": {}
+        }
+      },
+      "warningProperties": {
+        "warnAsError": [
+          "NU1605"
+        ]
+      },
+      "restoreAuditProperties": {
+        "enableAudit": "true",
+        "auditLevel": "low",
+        "auditMode": "direct"
+      },
+      "SdkAnalysisLevel": "9.0.300"
+    },
+    "frameworks": {
+      "net8.0": {
+        "targetAlias": "net8.0",
+        "dependencies": {
+          "NVorbis": {
+            "target": "Package",
+            "version": "[0.10.5, )"
+          },
+          "OpenAL.NETCore": {
+            "target": "Package",
+            "version": "[1.0.3, )"
+          },
+          "OpenTK": {
+            "target": "Package",
+            "version": "[4.9.4, )"
+          },
+          "StbImageSharp": {
+            "target": "Package",
+            "version": "[2.30.15, )"
+          },
+          "System.Drawing.Common": {
+            "target": "Package",
+            "version": "[8.0.0, )"
+          }
+        },
+        "imports": [
+          "net461",
+          "net462",
+          "net47",
+          "net471",
+          "net472",
+          "net48",
+          "net481"
+        ],
+        "assetTargetFallback": true,
+        "warn": true,
+        "frameworkReferences": {
+          "Microsoft.NETCore.App": {
+            "privateAssets": "all"
+          }
+        },
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.304/PortableRuntimeIdentifierGraph.json"
+      }
+    }
+  }
 }
-END OF FILE 'Shaders\UI.frag'
+"
 
-START OF FILE 'Shaders\UI.vert'
-﻿#version 330 core
+START OF FILE ".NETCoreApp,Version=v8.0.AssemblyAttributes.cs"
+obj\Release\net8.0\.NETCoreApp,Version=v8.0.AssemblyAttributes.cs
+"
+// <autogenerated />
+using System;
+using System.Reflection;
+[assembly: global::System.Runtime.Versioning.TargetFrameworkAttribute(".NETCoreApp,Version=v8.0", FrameworkDisplayName = ".NET 8.0")]
 
-layout (location = 0) in vec2 aPos;
-layout (location = 1) in vec3 aTexCoord; // Changed to vec3
+"
 
-out vec3 TexCoord;
+START OF FILE "Earthbound.csproj.FileListAbsolute.txt"
+obj\Release\net8.0\Earthbound.csproj.FileListAbsolute.txt
+"
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.exe
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\HUD\inventory\hotbar.png
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\HUD\inventory\inventory_grid_8x6.png
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.deps.json
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.runtimeconfig.json
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.pdb
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Microsoft.Win32.SystemEvents.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Audio.OpenAL.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Compute.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Core.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Graphics.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Input.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Mathematics.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Windowing.Common.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Windowing.Desktop.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Windowing.GraphicsLibraryFramework.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\StbImageSharp.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\System.Drawing.Common.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\win\lib\net8.0\Microsoft.Win32.SystemEvents.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\linux-x64\native\libglfw.so.3
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\osx-arm64\native\libglfw.3.dylib
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\osx-x64\native\libglfw.3.dylib
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\win-x64\native\glfw3.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\win-x86\native\glfw3.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.csproj.AssemblyReference.cache
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.AssemblyInfoInputs.cache
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.AssemblyInfo.cs
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.csproj.CoreCompileInputs.cache
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.sourcelink.json
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.csproj.Up2Date
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\refint\Earthbound.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.pdb
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.genruntimeconfig.cache
+C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\ref\Earthbound.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\earthbound.ico
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\blocks\block_place.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\8.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\9.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\8.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\8.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\8.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\9.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\mech\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\mech\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\8.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\0.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\6.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\7.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\8.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\license.txt
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\Buttons\document.png
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\HUD\inventory\slot.png
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\NVorbis.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenAL.NETCore.dll
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\1.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\2.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\3.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\4.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\5.ogg
+C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\6.ogg
 
-uniform mat4 projection;
+"
 
-void main()
-{
-    gl_Position = projection * vec4(aPos, 0.0, 1.0);
-    TexCoord = aTexCoord;
-}
-END OF FILE 'Shaders\UI.vert'
+START OF FILE "Earthbound.GlobalUsings.g.cs"
+obj\Release\net8.0\Earthbound.GlobalUsings.g.cs
+"
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.IO;
+global using global::System.Linq;
+global using global::System.Net.Http;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
 
-START OF FILE 'UI\TextRenderer.cs'
+"
+
+START OF FILE "Earthbound.sourcelink.json"
+obj\Release\net8.0\Earthbound.sourcelink.json
+"
+{"documents":{"C:\\Users\\Rb\\source\\repos\\Earthbound\\*":"https://raw.githubusercontent.com/Rislan2283922/Earthbound/99a2db7a08a6ccfb0f9e7d5fe3dee546d678a409/*"}}
+"
+
+START OF FILE "TextRenderer.cs"
+UI\TextRenderer.cs
+"
 ﻿using System.Drawing;
 using System.Drawing.Imaging;
 using OpenTK.Graphics.OpenGL4;
@@ -3839,9 +4833,11 @@ namespace EarthBound.UI
         }
     }
 }
-END OF FILE 'UI\TextRenderer.cs'
+"
 
-START OF FILE 'UI\UIRenderer.cs'
+START OF FILE "UIRenderer.cs"
+UI\UIRenderer.cs
+"
 ﻿using EarthBound.Graphics;
 using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
@@ -4250,9 +5246,11 @@ namespace EarthBound.UI
         public Matrix4 GetProjection() { return projectionMatrix; }
     }
 }
-END OF FILE 'UI\UIRenderer.cs'
+"
 
-START OF FILE 'World\Block.cs'
+START OF FILE "Block.cs"
+World\Block.cs
+"
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 namespace EarthBound.World
@@ -4337,9 +5335,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\Block.cs'
+"
 
-START OF FILE 'World\BlockData.cs'
+START OF FILE "BlockData.cs"
+World\BlockData.cs
+"
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 namespace EarthBound.World
@@ -4617,9 +5617,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\BlockData.cs'
+"
 
-START OF FILE 'World\Chunk.cs'
+START OF FILE "Chunk.cs"
+World\Chunk.cs
+"
 ﻿using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -5138,9 +6140,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\Chunk.cs'
+"
 
-START OF FILE 'World\InventorySystem.cs'
+START OF FILE "InventorySystem.cs"
+World\InventorySystem.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 
@@ -5227,9 +6231,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\InventorySystem.cs'
+"
 
-START OF FILE 'World\ItemEntity.cs'
+START OF FILE "ItemEntity.cs"
+World\ItemEntity.cs
+"
 ﻿using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
@@ -5457,9 +6463,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\ItemEntity.cs'
+"
 
-START OF FILE 'World\LightingEngine.cs'
+START OF FILE "LightingEngine.cs"
+World\LightingEngine.cs
+"
 ﻿using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
@@ -5702,9 +6710,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\LightingEngine.cs'
+"
 
-START OF FILE 'World\Physics.cs'
+START OF FILE "Physics.cs"
+World\Physics.cs
+"
 ﻿using OpenTK.Mathematics;
 using System;
 
@@ -5768,9 +6778,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\Physics.cs'
+"
 
-START OF FILE 'World\PlayerData.cs'
+START OF FILE "PlayerData.cs"
+World\PlayerData.cs
+"
 ﻿using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
@@ -5854,9 +6866,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\PlayerData.cs'
+"
 
-START OF FILE 'World\RegionManager.cs'
+START OF FILE "RegionManager.cs"
+World\RegionManager.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -5996,9 +7010,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\RegionManager.cs'
+"
 
-START OF FILE 'World\SaveManager.cs'
+START OF FILE "SaveManager.cs"
+World\SaveManager.cs
+"
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6207,9 +7223,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\SaveManager.cs'
+"
 
-START OF FILE 'World\TextureData.cs'
+START OF FILE "TextureData.cs"
+World\TextureData.cs
+"
 ﻿using System.Collections.Generic;
 using EarthBound.Graphics;
 namespace EarthBound.World
@@ -6354,9 +7372,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\TextureData.cs'
+"
 
-START OF FILE 'World\WorldClass.cs'
+START OF FILE "WorldClass.cs"
+World\WorldClass.cs
+"
 ﻿using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using System.Collections.Generic;
@@ -7086,9 +8106,11 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\WorldClass.cs'
+"
 
-START OF FILE 'World\WorldTime.cs'
+START OF FILE "WorldTime.cs"
+World\WorldTime.cs
+"
 ﻿using OpenTK.Mathematics;
 using System;
 
@@ -7183,11 +8205,12 @@ namespace EarthBound.World
         }
     }
 }
-END OF FILE 'World\WorldTime.cs'
+"
 
-START OF FILE 'World\Noise\FastNoiseLite.cs'
-Тут было содержимое FastNoiseLite.cs, но он слишком большой,
-поэтому в all.txt он обрезан, но по факту там есть код.
+START OF FILE "FastNoiseLite.cs"
+World\Noise\FastNoiseLite.cs
+"
+Сорян тут был код но он был удален но так то он тут есть не обращай внимания
 
-END OF FILE 'World\Noise\FastNoiseLite.cs'
+"
 

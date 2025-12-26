@@ -1,64 +1,55 @@
 import os
-from PIL import Image, ImageDraw
 
-# --- НАСТРОЙКИ ---
-OUTPUT_DIR = r'C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature'
-FILENAME = 'ice.png'
-SIZE = 16  # Размер блока 16x16
+ROOT_DIR = os.getcwd()
+OUTPUT_FILE = "all.txt"
 
-def create_procedural_ice():
-    # 1. Создаем пустое изображение (RGBA)
-    img = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
+ALLOWED_EXTENSIONS = {".cs", ".json", ".txt"}
+SPECIAL_CSPROJ = "Earthbound.csproj"
+REPLACE_FILE = "FastNoiseLite.cs"
 
-    # --- РИСУЕМ ТЕКСТУРУ ---
-    
-    # Цвета (R, G, B, Alpha)
-    # Alpha: 0 - прозрачный, 255 - сплошной
-    
-    # Основной фон (Ледяной голубой, полупрозрачный)
-    base_color = (180, 220, 255, 128) 
-    
-    # Цвет рамки (Чуть темнее и плотнее)
-    border_color = (120, 180, 230, 180)
-    
-    # Цвет бликов (Почти белый, более заметный)
-    highlight_color = (240, 250, 255, 200)
+IGNORE_DIRS = {"bin", "debug"}
+IGNORE_FILES = {"Earthbound.AssemblyInfo.cs"}
 
-    # 1. Заливаем фон
-    draw.rectangle([0, 0, SIZE-1, SIZE-1], fill=base_color)
+REPLACEMENT_TEXT = (
+    "Сорян тут был код но он был удален "
+    "но так то он тут есть не обращай внимания"
+)
 
-    # 2. Рисуем рамку (по желанию, чтобы блок читался)
-    draw.rectangle([0, 0, SIZE-1, SIZE-1], outline=border_color)
+def is_allowed_file(filename):
+    if filename in IGNORE_FILES:
+        return False
+    if filename == SPECIAL_CSPROJ:
+        return True
+    return os.path.splitext(filename)[1].lower() in ALLOWED_EXTENSIONS
 
-    # 3. Рисуем диагональные полоски (стиль льда)
-    # Полоска 1 (короткая в углу)
-    draw.point((3, 11), fill=highlight_color)
-    draw.point((4, 12), fill=highlight_color)
-    
-    # Полоска 2 (длинная по центру)
-    draw.line([(4, 4), (11, 11)], fill=highlight_color, width=1)
-    # Добавим "жирности" блику местами
-    draw.point((5, 4), fill=highlight_color)
-    draw.point((10, 10), fill=highlight_color)
+with open(OUTPUT_FILE, "w", encoding="utf-8") as out:
+    for root, dirs, files in os.walk(ROOT_DIR):
+        # --- игнор папок bin / debug ---
+        dirs[:] = [d for d in dirs if d.lower() not in IGNORE_DIRS]
 
-    # Полоска 3 (верхний угол)
-    draw.line([(10, 3), (12, 5)], fill=highlight_color, width=1)
+        for file in files:
+            if file == OUTPUT_FILE:
+                continue
 
-    # --- СОХРАНЕНИЕ ---
-    if not os.path.exists(OUTPUT_DIR):
-        try:
-            os.makedirs(OUTPUT_DIR)
-            print(f"Папка создана: {OUTPUT_DIR}")
-        except OSError as e:
-            print(f"Ошибка создания папки: {e}")
-            return
+            if not is_allowed_file(file):
+                continue
 
-    full_path = os.path.join(OUTPUT_DIR, FILENAME)
-    img.save(full_path, "PNG")
-    
-    print(f"Готово. Текстура льда создана: {full_path}")
-    print("Стиль: 16x16, полупрозрачный, с диагональными бликами.")
+            full_path = os.path.join(root, file)
+            rel_path = os.path.relpath(full_path, ROOT_DIR)
 
-if __name__ == "__main__":
-    create_procedural_ice()
+            out.write(f'START OF FILE "{file}"\n')
+            out.write(f"{rel_path}\n")
+            out.write('"\n')
+
+            if file == REPLACE_FILE:
+                out.write(REPLACEMENT_TEXT + "\n")
+            else:
+                try:
+                    with open(full_path, "r", encoding="utf-8") as f:
+                        out.write(f.read())
+                except:
+                    out.write("[ERROR: не удалось прочитать файл]\n")
+
+            out.write('\n"\n\n')
+
+print(f"[OK] {OUTPUT_FILE} создан — только нужные файлы")
