@@ -155,13 +155,57 @@ namespace EarthBound.World
         {
             switch (type)
             {
+                // Tools
+                case BlockType.WOOD_PICKAXE: return "A humble start.\nSmash rocks efficiently.";
+                case BlockType.WOOD_AXE: return "Timber!\nChops wood with ease.";
+                case BlockType.WOOD_SHOVEL: return "For digging holes\nand burying secrets.";
+                case BlockType.WOOD_SWORD: return "Pointy end goes\ninto the bad guys.";
+                case BlockType.STICK: return "Just a stick.\nNot a steak.";
+                case BlockType.LIGHTER: return "Portable fire source.\nLMB to Open.";
+                case BlockType.LIGHTER_ON: return "Ready to burn!\nRMB on Wood/TNT.";
+
+                // Blocks
+                case BlockType.WORKBENCH: return "Where the magic happens.\nCraft new items here.";
+                case BlockType.FURNACE: return "Smelt ores and\ncook food. Hot!";
+                case BlockType.TNT: return "Boom box.\nHandle with caution.";
+                case BlockType.BOOKSHELF: return "Knowledge is power.\nOr decoration.";
+                case BlockType.SPONGE: return "Thirsty block.\nSoaks up water.";
+
+                // Natural
+                case BlockType.LOG: return "Sturdy oak wood.\nFlammable.";
+                case BlockType.LEAVES: return "Crunchy green foliage.\nDisappears without wood.";
+                case BlockType.GRASS: return "The green carpet\nof the world.";
+                case BlockType.DIRT: return "Just dirt.\nDon't expect much.";
+                case BlockType.STONE: return "Solid as a rock.\nBecause it is one.";
+                case BlockType.COBBLESTONE: return "Messy rocks stuck together.\nGood for castles.";
+                case BlockType.MOSSY_COBBLE: return "Cobblestone that needs\na shave.";
+                case BlockType.BEDROCK: return "The unbreakable foundation.\nDon't even try.";
+                case BlockType.OBSIDIAN: return "Dark, hard, and magical.\nNeeds diamond to break.";
+                case BlockType.GRAVEL: return "Annoying gritty stones.\nFalls on your head.";
+                case BlockType.SAND: return "Coarse, rough, and\ngets everywhere.";
+                case BlockType.SANDSTONE: return "Compressed sands of time.";
+
+                // Ores
+                case BlockType.GOLD_ORE: return "Shiny but soft.\nOooh, sparkly!";
+                case BlockType.IRON_ORE: return "Industrial strength metal.\nSmelt to use.";
+                case BlockType.COAL_ORE: return "Fossilized fuel.\nKeeps the lights on.";
+                case BlockType.DIAMOND_ORE: return "A girl's best friend.\nAnd a miner's too.";
+
+                // Liquids / Misc
+                case BlockType.WATER: return "Stay hydrated.\nOr drown.";
+                case BlockType.LAVA: return "Forbidden orange juice.\nHot hot hot!";
+                case BlockType.FIRE: return "Ouch! It burns!";
+                case BlockType.GLASS: return "Invisible wall.\nDon't throw stones.";
+                case BlockType.DEAD_BUSH: return "It's dead, Jim.";
+
+                // New
                 case BlockType.SNOW: return "Cold and fluffy.\nDon't eat yellow one.";
                 case BlockType.SNOW_LAYER: return "A thin carpet of cold.\nStackable.";
                 case BlockType.ICE: return "Slippery!\nMelts into water.";
                 case BlockType.FLOWER_RED: return "A pretty red flower.";
                 case BlockType.FLOWER_YELLOW: return "A sunny yellow flower.";
-                case BlockType.SANDSTONE: return "Compressed sand.";
-                default: return "A block.";
+
+                default: return "A mysterious block.\nWhat does it do?";
             }
         }
 
