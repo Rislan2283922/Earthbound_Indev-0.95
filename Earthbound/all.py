@@ -1,55 +1,64 @@
 import os
+from PIL import Image, ImageDraw
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_FILE = os.path.join(BASE_DIR, "all.txt")
+# --- НАСТРОЙКИ ---
+OUTPUT_DIR = r'C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature'
+FILENAME = 'ice.png'
+SIZE = 16  # Размер блока 16x16
 
-# игнор расширений
-IGNORE_EXT = {".png", ".jpg", ".jpeg"}
+def create_procedural_ice():
+    # 1. Создаем пустое изображение (RGBA)
+    img = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
 
-# игнор файлов полностью
-IGNORE_FILES = {"all.txt", "all.py"}
+    # --- РИСУЕМ ТЕКСТУРУ ---
+    
+    # Цвета (R, G, B, Alpha)
+    # Alpha: 0 - прозрачный, 255 - сплошной
+    
+    # Основной фон (Ледяной голубой, полупрозрачный)
+    base_color = (180, 220, 255, 128) 
+    
+    # Цвет рамки (Чуть темнее и плотнее)
+    border_color = (120, 180, 230, 180)
+    
+    # Цвет бликов (Почти белый, более заметный)
+    highlight_color = (240, 250, 255, 200)
 
-# игнор папок
-IGNORE_DIRS = {"obj", "bin", "assets"}
+    # 1. Заливаем фон
+    draw.rectangle([0, 0, SIZE-1, SIZE-1], fill=base_color)
 
-# файл, который нужно "обрезать"
-TRUNCATED_FILE = "FastNoiseLite.cs"
-TRUNCATED_TEXT = (
-    "Тут было содержимое FastNoiseLite.cs, но он слишком большой,\n"
-    "поэтому в all.txt он обрезан, но по факту там есть код.\n"
-)
+    # 2. Рисуем рамку (по желанию, чтобы блок читался)
+    draw.rectangle([0, 0, SIZE-1, SIZE-1], outline=border_color)
 
-def allowed(path: str) -> bool:
-    return os.path.splitext(path)[1].lower() not in IGNORE_EXT
+    # 3. Рисуем диагональные полоски (стиль льда)
+    # Полоска 1 (короткая в углу)
+    draw.point((3, 11), fill=highlight_color)
+    draw.point((4, 12), fill=highlight_color)
+    
+    # Полоска 2 (длинная по центру)
+    draw.line([(4, 4), (11, 11)], fill=highlight_color, width=1)
+    # Добавим "жирности" блику местами
+    draw.point((5, 4), fill=highlight_color)
+    draw.point((10, 10), fill=highlight_color)
 
+    # Полоска 3 (верхний угол)
+    draw.line([(10, 3), (12, 5)], fill=highlight_color, width=1)
 
-with open(OUTPUT_FILE, "w", encoding="utf-8", errors="ignore") as out:
-    for root, dirs, files in os.walk(BASE_DIR):
-        # чистим dirs на месте, чтобы os.walk не заходил в них
-        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
+    # --- СОХРАНЕНИЕ ---
+    if not os.path.exists(OUTPUT_DIR):
+        try:
+            os.makedirs(OUTPUT_DIR)
+            print(f"Папка создана: {OUTPUT_DIR}")
+        except OSError as e:
+            print(f"Ошибка создания папки: {e}")
+            return
 
-        for file in files:
-            if file in IGNORE_FILES:
-                continue
+    full_path = os.path.join(OUTPUT_DIR, FILENAME)
+    img.save(full_path, "PNG")
+    
+    print(f"Готово. Текстура льда создана: {full_path}")
+    print("Стиль: 16x16, полупрозрачный, с диагональными бликами.")
 
-            full_path = os.path.join(root, file)
-            rel_path = os.path.relpath(full_path, BASE_DIR)
-
-            if not allowed(full_path):
-                continue
-
-            out.write(f"START OF FILE '{rel_path}'\n")
-
-            # спец-обработка FastNoiseLite.cs
-            if file == TRUNCATED_FILE:
-                out.write(TRUNCATED_TEXT)
-            else:
-                try:
-                    with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
-                        out.write(f.read())
-                except Exception as e:
-                    out.write(f"[ОШИБКА ЧТЕНИЯ: {e}]")
-
-            out.write(f"\nEND OF FILE '{rel_path}'\n\n")
-
-print("Готово: all.txt создан")
+if __name__ == "__main__":
+    create_procedural_ice()

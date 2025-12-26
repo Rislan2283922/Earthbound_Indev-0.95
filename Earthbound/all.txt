@@ -20,12 +20,6 @@ for root, dirs, files in os.walk(ASSETS_DIR):
 
 END OF FILE 'a.py'
 
-START OF FILE 'atlas_labels.txt'
-# format: x y label
-1 3 снег
-
-END OF FILE 'atlas_labels.txt'
-
 START OF FILE 'Camera.cs'
 ﻿using EarthBound.World;
 using OpenTK.Mathematics;
@@ -74,12 +68,16 @@ namespace EarthBound
 
         // -- COLLISION --
         private const float PLAYER_WIDTH = 0.6f;
-        private const float PLAYER_HEIGHT = 1.8f;
-        private const float EYE_LEVEL = 1.62f;
+        // Increased height to accommodate higher camera
+        private const float PLAYER_HEIGHT = 1.9f;
+        // User requested ~1.8 blocks height for camera view
+        private const float EYE_LEVEL = 1.8f;
 
-        private float currentFov = 75.0f;
+        // Changed FOV to 70 as requested
+        private float currentFov = 70.0f;
         private float bobTimer = 0.0f;
         private float currentBobOffset = 0.0f;
+
 
         private bool firstMove = true;
         private Vector2 lastPos;
@@ -391,13 +389,15 @@ namespace EarthBound
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
-            int minX = (int)MathF.Floor(pos.X - r);
-            int maxX = (int)MathF.Floor(pos.X + r);
-            int minZ = (int)MathF.Floor(pos.Z - r);
-            int maxZ = (int)MathF.Floor(pos.Z + r);
+            // FIX: Add 0.5f because blocks are rendered centered at integer coordinates (-0.5 to +0.5)
+            // Without this offset, collision mesh is misaligned with visual mesh by half a block.
+            int minX = (int)MathF.Floor(pos.X - r + 0.5f);
+            int maxX = (int)MathF.Floor(pos.X + r + 0.5f);
+            int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
+            int maxZ = (int)MathF.Floor(pos.Z + r + 0.5f);
 
-            int minY = (int)MathF.Floor(pos.Y);
-            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f);
+            int minY = (int)MathF.Floor(pos.Y + 0.5f);
+            int maxY = (int)MathF.Floor(pos.Y + h - 0.1f + 0.5f);
 
             for (int x = minX; x <= maxX; x++)
             {
@@ -4849,7 +4849,8 @@ namespace EarthBound.World
 
         private void GenerateTree(int x, int y, int z, Random rnd)
         {
-            int height = rnd.Next(5, 8);
+            // Lowered tree height (was 5, 8). Now 4 to 6 blocks tall.
+            int height = rnd.Next(4, 7);
             for (int i = 0; i < height; i++) SetBlock(x, y + i, z, BlockType.LOG);
             int leafStart = y + height - 3;
             int leafTop = y + height + 1;
@@ -5719,36 +5720,32 @@ namespace EarthBound.World
 
     internal static class Physics
     {
-        public static RaycastResult Raycast(
-    Vector3 origin,
-    Vector3 direction,
-    float maxDistance,
-    WorldClass world)
+        public static RaycastResult Raycast(Vector3 origin, Vector3 direction, float maxDistance, WorldClass world)
         {
             RaycastResult result = new RaycastResult();
             result.Hit = false;
 
-            Vector3 dir = direction.Normalized();   // <<< ВАЖНО
+            Vector3 dir = direction.Normalized();
             Vector3 pos = origin;
 
-            float step = 0.05f;
+            float step = 0.05f; // Precision step
 
             for (float d = 0; d < maxDistance; d += step)
             {
                 pos += dir * step;
 
-                int bx = (int)MathF.Floor(pos.X);
-                int by = (int)MathF.Floor(pos.Y);
-                int bz = (int)MathF.Floor(pos.Z);
+                // FIX: Add 0.5f offset to align logic with centered block rendering
+                int bx = (int)MathF.Floor(pos.X + 0.5f);
+                int by = (int)MathF.Floor(pos.Y + 0.5f);
+                int bz = (int)MathF.Floor(pos.Z + 0.5f);
 
                 if (world.IsBlockSolid(bx, by, bz))
                 {
                     result.Hit = true;
                     result.BlockPos = new Vector3i(bx, by, bz);
 
-                    // определяем нормаль стороны (упрощённо, но стабильно)
-                    Vector3 hitPos = pos - dir * step;
-                    Vector3 local = pos - new Vector3(bx + 0.5f, by + 0.5f, bz + 0.5f);
+                    // Determine face normal relative to the block CENTER (bx, by, bz)
+                    Vector3 local = pos - new Vector3(bx, by, bz);
 
                     Vector3 abs = new Vector3(
                         MathF.Abs(local.X),
