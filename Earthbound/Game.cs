@@ -33,6 +33,7 @@ namespace EarthBound
 
     internal class Game : GameWindow
     {
+        private const string GAME_VERSION = "Earthbound Indev 0.90";
         ShaderProgram shader;
         Camera camera;
         WorldClass world;
@@ -44,7 +45,15 @@ namespace EarthBound
         AudioSystem audio;
         float nextStepDistance = 0.0f;
         float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
+        // --- TICK SYSTEM & DEBUG ---
+        private const double TIME_PER_TICK = 1.0 / 20.0; // 20 тиков в секунду (как в Minecraft)
+        private double accumulatedTime = 0.0;
+        private long totalTicks = 0;
+        private int tps = 20;
+        private int tickCounter = 0;
+        private double oneSecondTimer = 0.0;
 
+        private bool showDebugInfo = false; // Переключатель F3
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
         List<LicenseFile> licenseFiles = new List<LicenseFile>();
@@ -301,14 +310,49 @@ namespace EarthBound
         {
             base.OnUpdateFrame(args);
 
-            frameTime += args.Time;
+            // --- TICK SYSTEM LOGIC ---
+            accumulatedTime += args.Time;
+
+            // Выполняем фиксированные тики (физика, логика мира)
+            while (accumulatedTime >= TIME_PER_TICK)
+            {
+                GameTick();
+                accumulatedTime -= TIME_PER_TICK;
+            }
+
+            // Подсчет FPS и TPS (обновляем раз в секунду)
+            oneSecondTimer += args.Time;
             frames++;
-            if (frameTime >= 1.0)
+            if (oneSecondTimer >= 1.0)
             {
                 fps = frames;
+                tps = tickCounter;
                 frames = 0;
-                frameTime = 0;
+                tickCounter = 0;
+                oneSecondTimer = 0;
             }
+
+            // Переключение F3
+            if (KeyboardState.IsKeyPressed(Keys.F3))
+            {
+                showDebugInfo = !showDebugInfo;
+            }
+            // --- КНОПКА СПАСЕНИЯ (F4) ---
+            if (KeyboardState.IsKeyPressed(Keys.F4))
+            {
+                // 1. Тепаем высоко
+                camera.position = new Vector3(camera.position.X, 120, camera.position.Z);
+                // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
+                camera.velocity = Vector3.Zero;
+                // 3. Сбрасываем логику падения
+                camera.ResetFallState();
+                // 4. ВАЖНО: Говорим камере, что "пиковая высота" сейчас здесь, в небе.
+                // Иначе при падении с 120 до земли она насчитает урон.
+                // А ResetFallState дает 1 сек неуязвимости (safetyTimer), так что успеем упасть.
+                isBurning = false;
+                burnTimer = 0;
+            }
+
 
             float dt = (float)args.Time;
 
@@ -349,7 +393,7 @@ namespace EarthBound
                             }
                         }
 
-                        // 2. Логика Огня и Лавы (С ИСПОЛЬЗОВАНИЕМ НОВОЙ СИСТЕМЫ)
+                        // 2. Логика Огня и Лавы
                         Vector3 pPos = camera.position;
                         BlockType feetBlock = world.GetBlock(pPos);
                         BlockType legBlock = world.GetBlock(new Vector3(pPos.X, pPos.Y - 1, pPos.Z));
@@ -376,7 +420,8 @@ namespace EarthBound
                             burnTimer -= dt;
                             if (burnTimer <= 0) isBurning = false;
 
-                            if (frames % 60 == 0)
+                            // Урон от горения раз в ~20 кадров (или привяжем к тикам позже)
+                            if (totalTicks % 20 == 0 && tickCounter == 0) // Раз в секунду примерно
                             {
                                 playerHealth -= 1.0f;
                                 camera.TriggerDamageEffect();
@@ -390,15 +435,15 @@ namespace EarthBound
                             }
                         }
 
-                        // 3. Обновление камеры и аудио
+                        // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
                         audio.UpdateAmbient((float)args.Time, world, camera.position);
 
-                        world.TickFire(dt);
-                        world.TickLiquids(dt);
+                        // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
+                        // Они теперь вызываются внутри GameTick() !!!
 
-                        // 4. ЗВУК ПРИЗЕМЛЕНИЯ (ВОССТАНОВЛЕНО)
+                        // 4. ЗВУК ПРИЗЕМЛЕНИЯ
                         if (camera.JustLanded)
                         {
                             camera.JustLanded = false;
@@ -411,11 +456,10 @@ namespace EarthBound
                             }
                         }
 
-                        // 5. ЗВУКИ ШАГОВ (ВОССТАНОВЛЕНО)
+                        // 5. ЗВУКИ ШАГОВ
                         if (camera.WalkDistance > nextStepDistance)
                         {
                             nextStepDistance = camera.WalkDistance + 2.5f;
-
                             bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
 
                             if (feetInWater)
@@ -441,11 +485,14 @@ namespace EarthBound
                             }
                         }
 
+                        // Чанки обновляем каждый кадр для плавности загрузки
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
+
+                    // Время обновляем плавно для неба
                     worldTime.Update(dt);
 
-                    world.UpdateEntities(dt, camera.position, inventory);
+                    // Тут строка была которую я удаллииил
 
                     if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
                     if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
@@ -868,7 +915,46 @@ namespace EarthBound
                 }
             }
         }
+       
+        private void GameTick()
+        {
+            tickCounter++;
+            totalTicks++;
 
+            if (CurrentState == GameState.Playing && world != null)
+            {
+                // Обновляем жидкости и огонь с фиксированным шагом времени
+                // Передаем TIME_PER_TICK (0.05f), чтобы физика была стабильной
+                world.TickFire((float)TIME_PER_TICK);
+                world.TickLiquids((float)TIME_PER_TICK);
+
+                // Обновляем сущности (дроп)
+                world.UpdateEntities((float)TIME_PER_TICK, camera.position, inventory);
+            }
+        }
+
+        private void RenderVersionWatermark()
+        {
+            // 1. ВАЖНО: Включаем режим 2D (отключаем тест глубины), 
+            // иначе текст может перекрыться фоном или не отрисоваться
+            uiRenderer.Prepare();
+
+            textRenderer.UpdateText(GAME_VERSION);
+
+            float scale = 0.35f;
+
+            // 2. ИСПРАВЛЕННЫЙ РАСЧЕТ ШИРИНЫ
+            // Шрифт жирный, берем 22 пикселя на символ (с запасом), умножаем на масштаб
+            float charWidth = 22.0f * scale;
+            float totalWidth = GAME_VERSION.Length * charWidth;
+
+            // X: Ширина экрана - Ширина текста - Отступ
+            float x = Size.X - totalWidth - 10;
+            // Y: Самый низ экрана - Высота строки (примерно 30 при таком масштабе)
+            float y = Size.Y - 25;
+
+            textRenderer.Render(x, y, scale, uiRenderer.GetProjection());
+        }
         protected override void OnRenderFrame(FrameEventArgs args)
         {
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
@@ -878,7 +964,7 @@ namespace EarthBound
                 case GameState.MainMenu:
                     RenderMainMenu();
                     break;
-                case GameState.LicenseMenu: // <-- NEW
+                case GameState.LicenseMenu:
                     RenderLicenseMenu();
                     break;
                 case GameState.WorldSelect:
@@ -896,16 +982,43 @@ namespace EarthBound
                 case GameState.Playing:
                 case GameState.InventoryOpen:
                 case GameState.Paused:
-                case GameState.Dead: // <--- ADDED
+                case GameState.Dead:
                     RenderGame();
                     if (CurrentState == GameState.Paused) RenderPauseMenu();
-                    if (CurrentState == GameState.Dead) RenderDeathScreen(); // <--- ADDED
+                    if (CurrentState == GameState.Dead) RenderDeathScreen();
+
+                    // --- F3 DEBUG INFO ---
+                    if (showDebugInfo)
+                    {
+                        // Формируем текст
+                        string debugText = $"FPS: {fps} | TPS: {tps} | Ticks: {totalTicks}\n" +
+                                           $"XYZ: {camera.position.X:0.0} / {camera.position.Y:0.0} / {camera.position.Z:0.0}";
+
+                        textRenderer.UpdateText(debugText);
+
+                        float textScale = 0.5f;
+
+                        // Ищем самую длинную строку, чтобы сдвинуть текст влево
+                        string[] lines = debugText.Split('\n');
+                        int maxLen = 0;
+                        foreach (var line in lines) if (line.Length > maxLen) maxLen = line.Length;
+
+                        // ИСПРАВЛЕНИЕ: Берем 20 пикселей на символ (было 14), 
+                        // чтобы текст гарантированно влез и не обрезался справа
+                        float textWidth = maxLen * (20f * textScale);
+
+                        // Рисуем в правом верхнем углу
+                        textRenderer.Render(Size.X - textWidth - 10, 10, textScale, uiRenderer.GetProjection());
+                    }
                     break;
             }
 
+            // --- ВЕРСИЯ ИГРЫ (Рисуется в самом конце поверх всего) ---
+            RenderVersionWatermark();
+            // --------------------------------------------------------
+
             Context.SwapBuffers();
         }
-
         private void RenderGame()
         {
             GL.Enable(EnableCap.DepthTest);
@@ -1158,6 +1271,8 @@ namespace EarthBound
         {
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+
+            // Заголовок
             textRenderer.UpdateText("EARTHBOUND");
             textRenderer.Render((Size.X / 2) - 200, 100, 1.5f, uiRenderer.GetProjection());
 

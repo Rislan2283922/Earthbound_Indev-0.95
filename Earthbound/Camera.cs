@@ -227,8 +227,6 @@ namespace EarthBound
             // ТЕПЕРЬ БЕГ НА CTRL
             bool isSprinting = input.IsKeyDown(Keys.LeftControl);
 
-            // --- ФИКС ФИЗИКИ ВОДЫ ---
-            // Проверяем и глаза (чтобы видеть подводный туман), и ноги (чтобы плавать, когда воды по пояс)
             bool eyesInWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
             bool feetInWater = world != null && world.IsWater(position.X, position.Y + 0.2f, position.Z);
 
@@ -237,35 +235,44 @@ namespace EarthBound
 
             bool onGround = IsGrounded(world);
 
-            // --- FALL DAMAGE LOGIC ---
-            // Сбрасываем урон, если упали в воду (Liquid)
-            if (!onGround && !isInLiquid)
+            // === ФИКС НАКОПЛЕНИЯ УРОНА ===
+            if (isInLiquid)
             {
-                // In air: track highest point
+                // Если мы в воде - мы в безопасности.
+                // Сбрасываем точку "начала падения" на текущую позицию.
+                airPeakY = position.Y;
+                PendingDamage = 0;
+                wasGrounded = true; // Считаем, что мы "на земле", чтобы логика прыжков работала
+            }
+            else if (!onGround)
+            {
+                // Мы в воздухе и НЕ в воде. Запоминаем максимальную высоту.
                 if (position.Y > airPeakY) airPeakY = position.Y;
             }
 
             if (onGround && !wasGrounded && !isInLiquid)
             {
-                // Just landed on hard ground
+                // Приземлились на твердое (не вода)
                 float fallDistance = airPeakY - position.Y;
 
-                // Если упали хоть немного (больше 0.5 блока), считаем это приземлением для звука
+                // Звук приземления
                 if (fallDistance > 0.2f)
                 {
-                    JustLanded = true; // <--- ФЛАГ ДЛЯ ЗВУКА
+                    JustLanded = true;
                 }
 
+                // Урон (только если упали сильно)
                 if (fallDistance > 4.0f)
                 {
                     int dmg = (int)(fallDistance - 3.0f);
                     if (dmg > 0) PendingDamage += dmg;
                 }
+
+                // Сброс высоты после приземления
                 airPeakY = position.Y;
             }
 
-
-            wasGrounded = onGround;
+            wasGrounded = onGround || isInLiquid; // В воде мы как бы "на земле" для логики состояний
             // -------------------------
 
             float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
