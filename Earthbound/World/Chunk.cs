@@ -358,29 +358,37 @@ namespace EarthBound.World
             {
                 int layer = TextureData.BlockLayerIndices[type][Faces.FRONT];
                 Vector3 tint = Vector3.One;
-
-                // Цветы берут свет блока, в котором стоят
                 Vector2 light = new Vector2(GetSunLight(x, y, z), GetBlockLight(x, y, z));
 
-                // Смещаем крест чуть рандомно или по центру
-                // Чтобы не выглядело как решетка
+                // Рандомное смещение
                 long seed = (x * 3129871) ^ (z * 116129781L) ^ (y);
-                float ox = ((seed & 15) / 15.0f - 0.5f) * 0.2f; // +/- 0.1 смещение
-                float oz = (((seed >> 4) & 15) / 15.0f - 0.5f) * 0.2f;
+                float ox = ((seed & 15) / 15.0f - 0.5f) * 0.3f;
+                float oz = (((seed >> 4) & 15) / 15.0f - 0.5f) * 0.3f;
 
-                Vector3 shift = new Vector3(ox, 0, oz);
+                // Важно: координаты внутри чанка относительные. Центр блока x + 0.5
+                // Модель креста: диагонали от (0,0) до (1,1) внутри блока
+                // Но мы рисуем относительно (x,y,z)
 
-                // Quad 1 (Diagonal A)
+                // Центр блока
+                Vector3 center = wPos; // wPos уже x,y,z + Position
+                // Сдвигаем модель в 0..1
+                Vector3 basePos = new Vector3(x, y, z) + Position;
+
+                // Диагональ 1 (0.15 -> 0.85)
                 AddQuadCustom(
-                    new Vector3(0.15f, 0, 0.15f), new Vector3(0.85f, 0, 0.85f),
-                    new Vector3(0.85f, 1, 0.85f), new Vector3(0.15f, 1, 0.15f),
-                    wPos + shift, layer, tint, light
+                    basePos + new Vector3(0.15f + ox, 0, 0.15f + oz),
+                    basePos + new Vector3(0.85f + ox, 0, 0.85f + oz),
+                    basePos + new Vector3(0.85f + ox, 1, 0.85f + oz),
+                    basePos + new Vector3(0.15f + ox, 1, 0.15f + oz),
+                    Vector3.Zero, layer, tint, light
                 );
-                // Quad 2 (Diagonal B)
+                // Диагональ 2 (0.15 -> 0.85 инвертированная)
                 AddQuadCustom(
-                    new Vector3(0.15f, 0, 0.85f), new Vector3(0.85f, 0, 0.15f),
-                    new Vector3(0.85f, 1, 0.15f), new Vector3(0.15f, 1, 0.85f),
-                    wPos + shift, layer, tint, light
+                    basePos + new Vector3(0.15f + ox, 0, 0.85f + oz),
+                    basePos + new Vector3(0.85f + ox, 0, 0.15f + oz),
+                    basePos + new Vector3(0.85f + ox, 1, 0.15f + oz),
+                    basePos + new Vector3(0.15f + ox, 1, 0.85f + oz),
+                    Vector3.Zero, layer, tint, light
                 );
                 return;
             }
@@ -501,21 +509,15 @@ namespace EarthBound.World
 
             bool draw = false;
 
-            // FIX: If neighbor is SNOW_LAYER (transparent), we MUST draw the face of the solid block behind it.
-            // Original check "neighbor != current" is bad if neighbor is transparent.
-
+            // Логика видимости граней
             if (!BlockStats.IsSolid(neighbor)) draw = true;
-            else if (neighbor == BlockType.SNOW_LAYER) draw = true; // NEW: Always draw if neighbor is snow layer
-
-            // Special cases
-            if (current == BlockType.LEAVES || current == BlockType.ICE || current == BlockType.GLASS)
+            else if (neighbor == BlockType.SNOW_LAYER) draw = true; // Рисуем, если сосед - слой снега
+            else if (current == BlockType.LEAVES || current == BlockType.ICE || current == BlockType.GLASS)
             {
-                // Draw internal faces for leaves? No, usually cull.
-                // Draw against air/snow layer
                 if (!BlockStats.IsSolid(neighbor)) draw = true;
             }
 
-            // Water culling logic
+            // Вода не рисует грани к воде, но рисует к воздуху/снегу/другим блокам
             if (current == BlockType.WATER)
             {
                 draw = false;
@@ -523,13 +525,12 @@ namespace EarthBound.World
                     draw = true;
             }
 
-
-
             if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
                 int layer = TextureData.BlockLayerIndices[current][face];
 
+                // ВОТ ЭТА СТРОКА БЫЛА ПОТЕРЯНА, ВЕРНУЛ ЕЁ:
                 List<Vector3> uvs3D = new List<Vector3> {
                     new Vector3(0, 0, layer), new Vector3(1, 0, layer),
                     new Vector3(1, 1, layer), new Vector3(0, 1, layer)
@@ -537,20 +538,42 @@ namespace EarthBound.World
 
                 Vector3 color = Vector3.One;
 
-                // --- BIOME TINTING ---
+                // --- BIOME LOGIC ---
                 if (current == BlockType.GRASS)
                 {
-                    // Tint TOP, and now also SIDES (blended)
-                    if (face == Faces.TOP || face == Faces.LEFT || face == Faces.RIGHT || face == Faces.FRONT || face == Faces.BACK)
+                    BiomeType biome = world.GetBiome(world.TemperatureNoise.GetNoise(wPos.X, wPos.Z), 0, 0);
+                    bool isSnowy = (biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST || biome == BiomeType.MOUNTAINS);
+
+                    if (face == Faces.TOP)
                     {
                         color = world.GetBiomeColor(wPos.X, wPos.Z);
-                        // Make sides slightly darker naturally
-                        if (face != Faces.TOP) color *= 0.85f;
+                    }
+                    else if (face == Faces.BOTTOM)
+                    {
+                        color = new Vector3(0.5f, 0.5f, 0.5f);
+                    }
+                    else
+                    {
+                        // SIDE FACES
+                        if (isSnowy)
+                        {
+                            // Снежная трава сбоку
+                            layer = TextureData.BlockLayerIndices[BlockType.SNOW][Faces.FRONT];
+                            // Обновляем UV, так как сменили текстуру на снег
+                            uvs3D = new List<Vector3> {
+                                new Vector3(0, 0, layer), new Vector3(1, 0, layer),
+                                new Vector3(1, 1, layer), new Vector3(0, 1, layer)
+                            };
+                            color = Vector3.One;
+                        }
+                        else
+                        {
+                            color = world.GetBiomeColor(wPos.X, wPos.Z) * 0.85f;
+                        }
                     }
                 }
                 else if (current == BlockType.LEAVES)
                 {
-                    // Листва тоже красится в цвет биома
                     color = world.GetBiomeColor(wPos.X, wPos.Z);
                 }
                 else if (current == BlockType.WATER) color = new Vector3(0.8f, 0.9f, 1.0f);
@@ -575,7 +598,8 @@ namespace EarthBound.World
 
                 Vector2 lightVec = new Vector2(sunL, blockL);
 
-                if (current == BlockType.WATER)
+                // ЛЕД И ВОДА В ОДНУ ОЧЕРЕДЬ (Прозрачные)
+                if (current == BlockType.WATER || current == BlockType.ICE)
                 {
                     foreach (var v in faceData.vertices) waterVerts.Add(v + Position);
                     waterUVs.AddRange(uvs3D);

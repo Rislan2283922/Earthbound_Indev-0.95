@@ -151,7 +151,6 @@ namespace EarthBound.World
         {
             float temp = TemperatureNoise.GetNoise(x, z);
             float hum = HumidityNoise.GetNoise(x, z);
-            // Re-calculate biome locally for color accuracy
             BiomeType b = GetBiome(temp, hum, ContinentalNoise.GetNoise(x, z));
 
             switch (b)
@@ -161,8 +160,9 @@ namespace EarthBound.World
                 case BiomeType.SNOWY_FOREST:
                 case BiomeType.FROZEN_OCEAN:
                 case BiomeType.MOUNTAINS:
-                    // Pure white for snow biomes
-                    return new Vector3(1.0f, 1.0f, 1.0f);
+                    // Чисто белый, чтобы текстура травы стала серой (как снег)
+                    // Текстура grass_side черно-белая маска, поэтому белый цвет сделает ее белой/светло-серой.
+                    return new Vector3(1.5f, 1.5f, 1.5f); // Чуть ярче 1.0, чтобы компенсировать серость текстуры
 
                 case BiomeType.FOREST: return new Vector3(0.3f, 0.7f, 0.2f);
                 case BiomeType.PLAINS: return new Vector3(0.45f, 0.75f, 0.25f);

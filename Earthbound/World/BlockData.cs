@@ -95,15 +95,11 @@ namespace EarthBound.World
         {
             if (type == BlockType.AIR || type == BlockType.WATER || type == BlockType.LAVA ||
                 type == BlockType.FIRE || type == BlockType.LIGHTER || type == BlockType.LIGHTER_ON ||
-                // Растения (без коллизии)
+                // Растения и снежный слой теперь проходимы (нет коллизии тела)
                 type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
                 type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
-                type == BlockType.DEAD_BUSH || type == BlockType.SNOW_LAYER) // Снежный слой - можно проходить (или сделать half-block)
+                type == BlockType.DEAD_BUSH || type == BlockType.SNOW_LAYER)
             {
-                // Примечание: SNOW_LAYER в майне имеет коллизию, но если ты хочешь проходить сквозь него как в сугробе - верни false.
-                // Если хочешь запрыгивать на него - убери SNOW_LAYER отсюда и настрой GetBoundingBox.
-                // Для "тонкого ковра" лучше false или очень низкий box.
-                // Если тут false - сквозь него можно ходить.
                 return false;
             }
             return true;

@@ -27,33 +27,39 @@ namespace EarthBound.World
             {
                 pos += dir * step;
 
-                // FIX: Add 0.5f offset to align logic with centered block rendering
                 int bx = (int)MathF.Floor(pos.X + 0.5f);
                 int by = (int)MathF.Floor(pos.Y + 0.5f);
                 int bz = (int)MathF.Floor(pos.Z + 0.5f);
 
-                if (world.IsBlockSolid(bx, by, bz))
+                BlockType type = world.GetBlock(new Vector3(bx, by, bz));
+
+                if (type != BlockType.AIR && type != BlockType.WATER && type != BlockType.LAVA)
                 {
-                    result.Hit = true;
-                    result.BlockPos = new Vector3i(bx, by, bz);
+                    byte data = world.GetBlockData(new Vector3(bx, by, bz));
+                    AABB box = BlockStats.GetBoundingBox(type, data);
 
-                    // Determine face normal relative to the block CENTER (bx, by, bz)
-                    Vector3 local = pos - new Vector3(bx, by, bz);
+                    // Если бокс пустой, пропускаем
+                    if (box.Max == box.Min) continue;
 
-                    Vector3 abs = new Vector3(
-                        MathF.Abs(local.X),
-                        MathF.Abs(local.Y),
-                        MathF.Abs(local.Z)
-                    );
+                    Vector3 blockCenter = new Vector3(bx, by, bz);
+                    Vector3 localPos = pos - blockCenter;
 
-                    if (abs.X > abs.Y && abs.X > abs.Z)
-                        result.FaceNormal = new Vector3i(local.X > 0 ? 1 : -1, 0, 0);
-                    else if (abs.Y > abs.X && abs.Y > abs.Z)
-                        result.FaceNormal = new Vector3i(0, local.Y > 0 ? 1 : -1, 0);
-                    else
-                        result.FaceNormal = new Vector3i(0, 0, local.Z > 0 ? 1 : -1);
+                    // Проверяем попадание в AABB
+                    if (localPos.X >= box.Min.X && localPos.X <= box.Max.X &&
+                        localPos.Y >= box.Min.Y && localPos.Y <= box.Max.Y &&
+                        localPos.Z >= box.Min.Z && localPos.Z <= box.Max.Z)
+                    {
+                        result.Hit = true;
+                        result.BlockPos = new Vector3i(bx, by, bz);
 
-                    return result;
+                        Vector3 abs = new Vector3(MathF.Abs(localPos.X), MathF.Abs(localPos.Y), MathF.Abs(localPos.Z));
+
+                        if (abs.X > abs.Y && abs.X > abs.Z) result.FaceNormal = new Vector3i(localPos.X > 0 ? 1 : -1, 0, 0);
+                        else if (abs.Y > abs.X && abs.Y > abs.Z) result.FaceNormal = new Vector3i(0, localPos.Y > 0 ? 1 : -1, 0);
+                        else result.FaceNormal = new Vector3i(0, 0, localPos.Z > 0 ? 1 : -1);
+
+                        return result;
+                    }
                 }
             }
 

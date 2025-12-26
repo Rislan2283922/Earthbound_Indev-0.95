@@ -323,13 +323,54 @@ namespace EarthBound
             }
 
 
-            // Collisions
+            // Collisions X
             position.X += velocity.X * dt;
-            if (CheckCollision(position, world)) position.X -= velocity.X * dt;
+            if (CheckCollision(position, world))
+            {
+                // Попытка ступеньки (Step Up)
+                if (onGround && !CheckCollision(position + new Vector3(0, 0.6f, 0), world))
+                {
+                    position.Y += 0.6f; // Поднимаем временно
+                    if (CheckCollision(position, world)) // Если все еще стена
+                    {
+                        position.Y -= 0.6f; // Отменяем
+                        position.X -= velocity.X * dt;
+                    }
+                    else
+                    {
+                        // Успешный степ! Но мы поднялись резко на 0.6.
+                        // В идеале плавно, но для простоты оставляем резкий подъем (как в майне 1.0)
+                        // НО! Нужно опустить игрока на землю, если ступенька ниже 0.6
+                        // Просто оставляем поднятым, гравитация в след кадре прижмет
+                    }
+                }
+                else
+                {
+                    position.X -= velocity.X * dt;
+                }
+            }
 
+            // Collisions Z
             position.Z += velocity.Z * dt;
-            if (CheckCollision(position, world)) position.Z -= velocity.Z * dt;
+            if (CheckCollision(position, world))
+            {
+                // Попытка ступеньки (Step Up)
+                if (onGround && !CheckCollision(position + new Vector3(0, 0.6f, 0), world))
+                {
+                    position.Y += 0.6f;
+                    if (CheckCollision(position, world))
+                    {
+                        position.Y -= 0.6f;
+                        position.Z -= velocity.Z * dt;
+                    }
+                }
+                else
+                {
+                    position.Z -= velocity.Z * dt;
+                }
+            }
 
+            // Collisions Y
             position.Y += velocity.Y * dt;
             if (CheckCollision(position, world))
             {
