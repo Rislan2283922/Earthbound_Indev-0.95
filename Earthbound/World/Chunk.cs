@@ -20,7 +20,7 @@ namespace EarthBound.World
         private List<Vector3> solidVerts = new List<Vector3>();
         private List<Vector3> solidUVs = new List<Vector3>();
         private List<Vector3> solidColors = new List<Vector3>();
-        private List<Vector2> solidLightLevels = new List<Vector2>(); // x=Sun, y=Block
+        private List<Vector2> solidLightLevels = new List<Vector2>();
         private List<uint> solidIndices = new List<uint>();
         private uint solidIndexCount = 0;
 
@@ -53,9 +53,7 @@ namespace EarthBound.World
                 byte[] rawData = new byte[SIZE * HEIGHT * SIZE * 3];
                 int i = 0;
                 for (int x = 0; x < SIZE; x++)
-                {
                     for (int z = 0; z < SIZE; z++)
-                    {
                         for (int y = 0; y < HEIGHT; y++)
                         {
                             rawData[i] = (byte)chunkBlocks[x, y, z].type;
@@ -63,8 +61,6 @@ namespace EarthBound.World
                             rawData[i + 2] = chunkBlocks[x, y, z].Light;
                             i += 3;
                         }
-                    }
-                }
                 using (GZipStream dstream = new GZipStream(output, CompressionLevel.Optimal))
                 {
                     dstream.Write(rawData, 0, rawData.Length);
@@ -82,14 +78,10 @@ namespace EarthBound.World
                 using (MemoryStream output = new MemoryStream())
                 {
                     dstream.CopyTo(output);
-                    byte[] rawData = output.ToArray();
-                    ApplyRawData(rawData);
+                    ApplyRawData(output.ToArray());
                 }
             }
-            catch
-            {
-                ApplyRawData(data);
-            }
+            catch { ApplyRawData(data); }
         }
 
         private void ApplyRawData(byte[] data)
@@ -97,32 +89,24 @@ namespace EarthBound.World
             int i = 0;
             bool hasLight = data.Length >= (SIZE * HEIGHT * SIZE * 3);
             int step = hasLight ? 3 : 2;
-
             for (int x = 0; x < SIZE; x++)
-            {
                 for (int z = 0; z < SIZE; z++)
-                {
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         if (i + 1 >= data.Length) break;
                         BlockType type = (BlockType)data[i];
                         byte meta = data[i + 1];
                         byte light = hasLight ? data[i + 2] : (byte)0;
-
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, meta);
                         chunkBlocks[x, y, z].Light = light;
                         i += step;
                     }
-                }
-            }
         }
 
         public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
         {
             if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
-            {
                 chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, data);
-            }
         }
 
         public BlockType GetBlockType(int x, int y, int z)
@@ -139,8 +123,7 @@ namespace EarthBound.World
 
         public void SetSunLight(int x, int y, int z, int val)
         {
-            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
-                chunkBlocks[x, y, z].SetSunLight(val);
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT) chunkBlocks[x, y, z].SetSunLight(val);
         }
         public int GetSunLight(int x, int y, int z)
         {
@@ -149,8 +132,7 @@ namespace EarthBound.World
         }
         public void SetBlockLight(int x, int y, int z, int val)
         {
-            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
-                chunkBlocks[x, y, z].SetBlockLight(val);
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT) chunkBlocks[x, y, z].SetBlockLight(val);
         }
         public int GetBlockLight(int x, int y, int z)
         {
@@ -169,69 +151,137 @@ namespace EarthBound.World
                     float gx = Position.X + x;
                     float gz = Position.Z + z;
 
-                    float baseHeight = world.TerrainNoise.GetNoise(gx, gz);
-                    float hills = world.BiomeNoise.GetNoise(gx * 2f, gz * 2f);
-                    int h = (int)(45 + (baseHeight * 20) + (hills > 0.5f ? hills * 30 : 0));
-
-                    float lakeNoise = world.RiverNoise.GetNoise(gx * 1.5f, gz * 1.5f);
-                    bool isLake = (h > 55 && lakeNoise > 0.75f);
+                    BiomeType biome;
+                    float height = world.GetTerrainHeight(gx, gz, out biome);
+                    int h = (int)height;
 
                     for (int y = 0; y < HEIGHT; y++)
                     {
                         BlockType type = BlockType.AIR;
                         byte data = 0;
 
-                        if (isLake && y <= h && y > h - 4)
+                        if (y <= h)
                         {
-                            if (y == h) type = BlockType.AIR;
-                            else { type = BlockType.WATER; data = 8; }
-                        }
-                        else if (y <= h)
-                        {
-                            if (y == 0) type = BlockType.STONE;
+                            if (y == 0) type = BlockType.BEDROCK;
+                            else if (y < h - 4) type = BlockType.STONE;
                             else
                             {
-                                type = BlockType.DIRT;
-                                if (y == h)
+                                // Верхний слой (грязь/песок/снег)
+                                if (biome == BiomeType.DESERT) type = BlockType.SAND;
+                                else if (biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST)
                                 {
-                                    if (y < SEA_LEVEL - 1) type = BlockType.SAND;
-                                    else if (y < SEA_LEVEL + 2) type = BlockType.SAND;
-                                    else type = BlockType.GRASS;
+                                    // Снежные биомы: Верх СНЕГ, под ним грязь
+                                    if (y == h) type = BlockType.SNOW;
+                                    else type = BlockType.DIRT;
                                 }
-                                else if (y < h - 4) type = BlockType.STONE;
+                                else if (biome == BiomeType.MOUNTAINS)
+                                {
+                                    if (y == h && y > 95) type = BlockType.SNOW; // Пики
+                                    else type = BlockType.STONE;
+                                }
+                                else // Лес, Равнина
+                                {
+                                    if (y == h) type = BlockType.GRASS;
+                                    else type = BlockType.DIRT;
+                                }
                             }
                         }
                         else if (y <= SEA_LEVEL)
                         {
-                            type = BlockType.WATER; data = 8;
+                            // Вода или Лед
+                            if (biome == BiomeType.FROZEN_OCEAN || biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST)
+                            {
+                                // Верхний слой воды - лед
+                                if (y == SEA_LEVEL) type = BlockType.ICE;
+                                else { type = BlockType.WATER; data = 8; }
+                            }
+                            else
+                            {
+                                type = BlockType.WATER; data = 8;
+                            }
                         }
+                        else
+                        {
+                            // Surface Decoration
+                            if (y == h + 1)
+                            {
+                                // Snow Layers
+                                if ((biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST || biome == BiomeType.MOUNTAINS) && h >= SEA_LEVEL)
+                                {
+                                    // Smooth snow coverage (noise based + random)
+                                    // Make it almost everywhere but with holes
+                                    if (rnd.NextDouble() < 0.95)
+                                    {
+                                        type = BlockType.SNOW_LAYER;
+                                        data = (byte)rnd.Next(0, 2); // Thin layers usually (0-1)
+                                    }
+                                }
+                                // Flowers and Grass (Much Rarer now)
+                                else if ((biome == BiomeType.FOREST || biome == BiomeType.PLAINS) && h >= SEA_LEVEL)
+                                {
+                                    double roll = rnd.NextDouble();
+                                    if (roll < 0.008) // 0.008 chance (was 5%)
+                                    {
+                                        type = (rnd.Next(2) == 0) ? BlockType.FLOWER_RED : BlockType.FLOWER_YELLOW;
+                                    }
+                                    else if (biome == BiomeType.FOREST && roll < 0.018) // Mushrooms rare in forest
+                                    {
+                                        type = (rnd.Next(2) == 0) ? BlockType.MUSHROOM_RED : BlockType.MUSHROOM_BROWN;
+                                    }
+                                }
+                            }
+                        }
+
                         chunkBlocks[x, y, z] = new Block(new Vector3(x, y, z), type, data);
                     }
                 }
             }
-            int treeCount = rnd.Next(1, 4);
+
+            // Деревья
+            int treeCount = 0;
+            // Кол-во деревьев от биома
+            BiomeType centerBiome = world.GetBiome(world.TemperatureNoise.GetNoise(Position.X + 8, Position.Z + 8), 0, 0);
+
+            if (centerBiome == BiomeType.FOREST) treeCount = rnd.Next(4, 9);
+            else if (centerBiome == BiomeType.SNOWY_FOREST) treeCount = rnd.Next(4, 9);
+            else if (centerBiome == BiomeType.PLAINS || centerBiome == BiomeType.SNOWY_PLAINS) treeCount = rnd.Next(0, 2);
+
             for (int t = 0; t < treeCount; t++)
             {
                 int tx = rnd.Next(3, SIZE - 3);
                 int tz = rnd.Next(3, SIZE - 3);
                 int groundY = -1;
-                for (int y = HEIGHT - 1; y > 0; y--)
+                for (int y = HEIGHT - 2; y > 0; y--)
                 {
                     BlockType bt = chunkBlocks[tx, y, tz].type;
-                    if (bt == BlockType.GRASS) { groundY = y; break; }
+                    if (bt == BlockType.GRASS || bt == BlockType.DIRT || bt == BlockType.SNOW) { groundY = y; break; }
                     if (bt == BlockType.WATER || bt == BlockType.SAND) break;
                 }
-                if (groundY != -1) GenerateTree(tx, groundY + 1, tz, rnd);
+
+                // Проверяем биом в точке дерева
+                if (groundY != -1)
+                {
+                    float gx = Position.X + tx;
+                    float gz = Position.Z + tz;
+                    BiomeType b = world.GetBiome(world.TemperatureNoise.GetNoise(gx, gz), 0, 0); // Упрощенно
+                    bool snowy = (b == BiomeType.SNOWY_FOREST || b == BiomeType.SNOWY_PLAINS);
+
+                    if (b != BiomeType.DESERT) // В пустыне нет деревьев
+                    {
+                        GenerateTree(tx, groundY + 1, tz, rnd, snowy);
+                    }
+                }
             }
         }
 
-        private void GenerateTree(int x, int y, int z, Random rnd)
+        private void GenerateTree(int x, int y, int z, Random rnd, bool snowy)
         {
-            // Lowered tree height (was 5, 8). Now 4 to 6 blocks tall.
             int height = rnd.Next(4, 7);
             for (int i = 0; i < height; i++) SetBlock(x, y + i, z, BlockType.LOG);
+
             int leafStart = y + height - 3;
             int leafTop = y + height + 1;
+
             for (int ly = leafStart; ly <= leafTop; ly++)
             {
                 int radius = (ly == leafTop) ? 2 : 3;
@@ -242,10 +292,20 @@ namespace EarthBound.World
                     {
                         if (Vector2.Distance(new Vector2(lx, lz), new Vector2(x, z)) > radius - 0.3f) continue;
                         if (lx == x && lz == z && ly < y + height) continue;
+
                         if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
                         {
-                            if (chunkBlocks[lx, ly, lz].type == BlockType.AIR)
+                            if (chunkBlocks[lx, ly, lz].type == BlockType.AIR || chunkBlocks[lx, ly, lz].type == BlockType.SNOW_LAYER)
+                            {
                                 chunkBlocks[lx, ly, lz] = new Block(new Vector3(lx, ly, lz), BlockType.LEAVES);
+                                // Если снежный биом, на листву можно положить снег (если есть место сверху)
+                                if (snowy && ly + 1 < HEIGHT && chunkBlocks[lx, ly + 1, lz].type == BlockType.AIR)
+                                {
+                                    // 30% шанс снега на дереве
+                                    if (rnd.NextDouble() < 0.3)
+                                        chunkBlocks[lx, ly + 1, lz] = new Block(new Vector3(lx, ly + 1, lz), BlockType.SNOW_LAYER, 0);
+                                }
+                            }
                         }
                     }
                 }
@@ -258,7 +318,6 @@ namespace EarthBound.World
             solidIndexCount = 0;
             waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear(); waterLightLevels.Clear();
             waterIndexCount = 0;
-
             HasFire = false;
 
             for (int x = 0; x < SIZE; x++)
@@ -266,62 +325,20 @@ namespace EarthBound.World
                     for (int z = 0; z < SIZE; z++)
                     {
                         if (chunkBlocks[x, y, z].type == BlockType.AIR) continue;
-                        Vector3 wPos = Position + new Vector3(x, y, z);
+
                         BlockType current = chunkBlocks[x, y, z].type;
-                        byte data = chunkBlocks[x, y, z].Data;
+                        if (current == BlockType.FIRE) HasFire = true;
 
-                        if (current == BlockType.FIRE)
+                        // Для неполных блоков (слой снега) или спец. блоков
+                        if (current == BlockType.SNOW_LAYER || current == BlockType.FLOWER_RED ||
+                            current == BlockType.FLOWER_YELLOW || current == BlockType.MUSHROOM_RED ||
+                            current == BlockType.MUSHROOM_BROWN || current == BlockType.DEAD_BUSH)
                         {
-                            HasFire = true;
-                            int layer = TextureData.BlockLayerIndices[BlockType.FIRE][Faces.FRONT];
-                            List<Vector3> uv = new List<Vector3> {
-                                new Vector3(0, 0, layer), new Vector3(1, 0, layer),
-                                new Vector3(1, 1, layer), new Vector3(0, 1, layer)
-                            };
-                            Vector3 tint = new Vector3(1.2f, 1.1f, 1.0f);
-
-                            // Fire is always bright
-                            Vector2 fireLight = new Vector2(15, 15);
-
-                            if (data == 0)
-                            {
-                                Random rnd = new Random(x * 342 + y * 532 + z * 12321);
-                                for (int p = 0; p < 2; p++)
-                                {
-                                    float ox = (float)(rnd.NextDouble() * 0.4 - 0.2);
-                                    float oz = (float)(rnd.NextDouble() * 0.4 - 0.2);
-                                    float yOff = 0.005f;
-
-                                    AddFirePlate(
-                                        new Vector3(-0.4f + ox, -0.5f + yOff, -0.4f + oz),
-                                        new Vector3(0.4f + ox, -0.5f + yOff, 0.4f + oz),
-                                        new Vector3(0.4f + ox, 0.5f + yOff, 0.4f + oz),
-                                        new Vector3(-0.4f + ox, 0.5f + yOff, -0.4f + oz),
-                                        uv, tint, x, y, z, fireLight
-                                    );
-                                    AddFirePlate(
-                                        new Vector3(-0.4f + ox, -0.5f + yOff, 0.4f + oz),
-                                        new Vector3(0.4f + ox, -0.5f + yOff, -0.4f + oz),
-                                        new Vector3(0.4f + ox, 0.5f + yOff, -0.4f + oz),
-                                        new Vector3(-0.4f + ox, 0.5f + yOff, 0.4f + oz),
-                                        uv, tint, x, y, z, fireLight
-                                    );
-                                }
-                            }
-                            else
-                            {
-                                float offset = 0.52f;
-                                Vector3 p1, p2, p3, p4;
-
-                                if (data == 1) { p1 = new Vector3(0.5f, -0.5f, -offset); p2 = new Vector3(-0.5f, -0.5f, -offset); p3 = new Vector3(-0.5f, 0.5f, -offset); p4 = new Vector3(0.5f, 0.5f, -offset); }
-                                else if (data == 2) { p1 = new Vector3(-0.5f, -0.5f, offset); p2 = new Vector3(0.5f, -0.5f, offset); p3 = new Vector3(0.5f, 0.5f, offset); p4 = new Vector3(-0.5f, 0.5f, offset); }
-                                else if (data == 3) { p1 = new Vector3(-offset, -0.5f, -0.5f); p2 = new Vector3(-offset, -0.5f, 0.5f); p3 = new Vector3(-offset, 0.5f, 0.5f); p4 = new Vector3(-offset, 0.5f, -0.5f); }
-                                else { p1 = new Vector3(offset, -0.5f, 0.5f); p2 = new Vector3(offset, -0.5f, -0.5f); p3 = new Vector3(offset, 0.5f, -0.5f); p4 = new Vector3(offset, 0.5f, 0.5f); }
-                                AddFirePlate(p1, p2, p3, p4, uv, tint, x, y, z, fireLight);
-                            }
+                            BuildSpecialBlock(x, y, z, current, chunkBlocks[x, y, z].Data, world);
                             continue;
                         }
 
+                        Vector3 wPos = Position + new Vector3(x, y, z);
                         CheckFace(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world);
                         CheckFace(x, y, z, wPos, Faces.BACK, 0, 0, -1, world);
                         CheckFace(x, y, z, wPos, Faces.LEFT, -1, 0, 0, world);
@@ -331,68 +348,187 @@ namespace EarthBound.World
                     }
         }
 
-        private void AddFirePlate(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, List<Vector3> uv, Vector3 color, int x, int y, int z, Vector2 light)
+        private void BuildSpecialBlock(int x, int y, int z, BlockType type, byte data, WorldClass world)
         {
-            Vector3 blockLocal = new Vector3(x, y, z);
-            waterVerts.Add(p1 + blockLocal + Position); waterVerts.Add(p2 + blockLocal + Position);
-            waterVerts.Add(p3 + blockLocal + Position); waterVerts.Add(p4 + blockLocal + Position);
+            Vector3 wPos = Position + new Vector3(x, y, z);
 
-            waterUVs.AddRange(uv);
-            for (int i = 0; i < 4; i++) { waterColors.Add(color); waterLightLevels.Add(light); }
+            // --- CROSS MODEL (Flowers & Mushrooms) ---
+            if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW || type == BlockType.DEAD_BUSH ||
+                type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN)
+            {
+                int layer = TextureData.BlockLayerIndices[type][Faces.FRONT];
+                Vector3 tint = Vector3.One;
 
-            AddIndices(waterIndices, ref waterIndexCount);
-            // Double sided for fire
-            waterIndices.Add(waterIndexCount - 4); waterIndices.Add(waterIndexCount - 1); waterIndices.Add(waterIndexCount - 2);
-            waterIndices.Add(waterIndexCount - 2); waterIndices.Add(waterIndexCount - 3); waterIndices.Add(waterIndexCount - 4);
+                // Цветы берут свет блока, в котором стоят
+                Vector2 light = new Vector2(GetSunLight(x, y, z), GetBlockLight(x, y, z));
+
+                // Смещаем крест чуть рандомно или по центру
+                // Чтобы не выглядело как решетка
+                long seed = (x * 3129871) ^ (z * 116129781L) ^ (y);
+                float ox = ((seed & 15) / 15.0f - 0.5f) * 0.2f; // +/- 0.1 смещение
+                float oz = (((seed >> 4) & 15) / 15.0f - 0.5f) * 0.2f;
+
+                Vector3 shift = new Vector3(ox, 0, oz);
+
+                // Quad 1 (Diagonal A)
+                AddQuadCustom(
+                    new Vector3(0.15f, 0, 0.15f), new Vector3(0.85f, 0, 0.85f),
+                    new Vector3(0.85f, 1, 0.85f), new Vector3(0.15f, 1, 0.15f),
+                    wPos + shift, layer, tint, light
+                );
+                // Quad 2 (Diagonal B)
+                AddQuadCustom(
+                    new Vector3(0.15f, 0, 0.85f), new Vector3(0.85f, 0, 0.15f),
+                    new Vector3(0.85f, 1, 0.15f), new Vector3(0.15f, 1, 0.85f),
+                    wPos + shift, layer, tint, light
+                );
+                return;
+            }
+
+            // --- SNOW LAYER ---
+            if (type == BlockType.SNOW_LAYER)
+            {
+                float h = ((data & 7) + 1) * 0.125f; // Layer height
+                AddFace(x, y, z, wPos, Faces.TOP, h, world, type);
+                CheckFaceSpecial(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world, h);
+                CheckFaceSpecial(x, y, z, wPos, Faces.BACK, 0, 0, -1, world, h);
+                CheckFaceSpecial(x, y, z, wPos, Faces.LEFT, -1, 0, 0, world, h);
+                CheckFaceSpecial(x, y, z, wPos, Faces.RIGHT, 1, 0, 0, world, h);
+                CheckFaceSpecial(x, y, z, wPos, Faces.BOTTOM, 0, -1, 0, world, h);
+            }
         }
 
+        // Helper for Cross Model
+        private void AddQuadCustom(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Vector3 offset, int layer, Vector3 color, Vector2 light)
+        {
+            solidVerts.Add(p1 + offset); solidVerts.Add(p2 + offset);
+            solidVerts.Add(p3 + offset); solidVerts.Add(p4 + offset);
+
+            solidUVs.Add(new Vector3(0, 0, layer)); solidUVs.Add(new Vector3(1, 0, layer));
+            solidUVs.Add(new Vector3(1, 1, layer)); solidUVs.Add(new Vector3(0, 1, layer));
+
+            for (int i = 0; i < 4; i++) { solidColors.Add(color); solidLightLevels.Add(light); }
+            AddIndices(solidIndices, ref solidIndexCount);
+
+            // Back face for cross (double sided)
+            solidVerts.Add(p4 + offset); solidVerts.Add(p3 + offset);
+            solidVerts.Add(p2 + offset); solidVerts.Add(p1 + offset);
+            solidUVs.Add(new Vector3(0, 1, layer)); solidUVs.Add(new Vector3(1, 1, layer));
+            solidUVs.Add(new Vector3(1, 0, layer)); solidUVs.Add(new Vector3(0, 0, layer));
+            for (int i = 0; i < 4; i++) { solidColors.Add(color); solidLightLevels.Add(light); }
+            AddIndices(solidIndices, ref solidIndexCount);
+        }
+
+        private void CheckFaceSpecial(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world, float height)
+        {
+            // Similar to CheckFace but handles partial block height for UVs and vertices
+            BlockType neighbor;
+            int nx = x + ox, ny = y + oy, nz = z + oz;
+            if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
+                neighbor = chunkBlocks[nx, ny, nz].type;
+            else
+                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
+
+            // Draw if neighbor is not solid or is another snow layer (maybe)
+            // If neighbor is snow layer, we only draw if we are taller? 
+            // For simplicity, always draw sides of snow layer unless neighbor is full solid
+            if (!BlockStats.IsSolid(neighbor) || neighbor == BlockType.SNOW_LAYER)
+            {
+                // Draw the face up to 'height'
+                // Logic to modify Y coord of vertices based on height
+                var raw = FaceDataRaw.rawVertexData[face];
+                int layer = TextureData.BlockLayerIndices[BlockType.SNOW_LAYER][face];
+
+                foreach (var v in raw)
+                {
+                    float vy = v.Y;
+                    // Bottom (-0.5) stays, Top (0.5) becomes (-0.5 + height)
+                    if (vy > 0) vy = -0.5f + height;
+
+                    solidVerts.Add(new Vector3(v.X, vy, v.Z) + new Vector3(x, y, z) + Position);
+                }
+
+                // UVs (Partial texture if we want, or stretch. Stretching is easier)
+                List<Vector3> uvs = new List<Vector3> {
+                    new Vector3(0, 0, layer), new Vector3(1, 0, layer),
+                    new Vector3(1, 1, layer), new Vector3(0, 1, layer)
+                 };
+                solidUVs.AddRange(uvs);
+
+                Vector2 light = new Vector2(GetSunLight(x, y, z), GetBlockLight(x, y, z));
+                for (int i = 0; i < 4; i++) { solidColors.Add(Vector3.One); solidLightLevels.Add(light); }
+                AddIndices(solidIndices, ref solidIndexCount);
+            }
+        }
+        private void AddFace(int x, int y, int z, Vector3 wPos, Faces face, float heightLimit, WorldClass world, BlockType type)
+        {
+            var raw = FaceDataRaw.rawVertexData[face];
+            int layer = TextureData.BlockLayerIndices[type][face];
+
+            List<Vector3> finalVerts = new List<Vector3>();
+            foreach (var v in raw)
+            {
+                float vy = v.Y;
+                if (vy > 0) vy = -0.5f + heightLimit;
+                finalVerts.Add(new Vector3(v.X, vy, v.Z) + new Vector3(x, y, z) + Position);
+            }
+
+            List<Vector3> uvs = new List<Vector3> {
+                new Vector3(0, 0, layer), new Vector3(1, 0, layer),
+                new Vector3(1, 1, layer), new Vector3(0, 1, layer)
+            };
+
+            int sunL = GetSunLight(x, y, z);
+            int blockL = GetBlockLight(x, y, z);
+            Vector2 light = new Vector2(sunL, blockL);
+            Vector3 color = Vector3.One;
+
+            foreach (var v in finalVerts) solidVerts.Add(v);
+            solidUVs.AddRange(uvs);
+            for (int i = 0; i < 4; i++) { solidColors.Add(color); solidLightLevels.Add(light); }
+            AddIndices(solidIndices, ref solidIndexCount);
+        }
         private void CheckFace(int x, int y, int z, Vector3 wPos, Faces face, int ox, int oy, int oz, WorldClass world)
         {
             BlockType current = chunkBlocks[x, y, z].type;
-            byte currentData = chunkBlocks[x, y, z].Data;
             BlockType neighbor;
-            byte neighborData = 0;
-
             int nx = x + ox, ny = y + oy, nz = z + oz;
+
             if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
-            {
                 neighbor = chunkBlocks[nx, ny, nz].type;
-                neighborData = chunkBlocks[nx, ny, nz].Data;
-            }
             else
-            {
-                Vector3 nPos = wPos + new Vector3(ox, oy, oz);
-                neighbor = world.GetBlock(nPos);
-                neighborData = world.GetBlockData(nPos);
-            }
+                neighbor = world.GetBlock(wPos + new Vector3(ox, oy, oz));
 
             bool draw = false;
-            if (current == BlockType.WATER || current == BlockType.LAVA)
+
+            // FIX: If neighbor is SNOW_LAYER (transparent), we MUST draw the face of the solid block behind it.
+            // Original check "neighbor != current" is bad if neighbor is transparent.
+
+            if (!BlockStats.IsSolid(neighbor)) draw = true;
+            else if (neighbor == BlockType.SNOW_LAYER) draw = true; // NEW: Always draw if neighbor is snow layer
+
+            // Special cases
+            if (current == BlockType.LEAVES || current == BlockType.ICE || current == BlockType.GLASS)
             {
-                if (neighbor == BlockType.AIR || neighbor == BlockType.LEAVES || neighbor == BlockType.GLASS || neighbor == BlockType.DEAD_BUSH || neighbor == BlockType.FIRE)
+                // Draw internal faces for leaves? No, usually cull.
+                // Draw against air/snow layer
+                if (!BlockStats.IsSolid(neighbor)) draw = true;
+            }
+
+            // Water culling logic
+            if (current == BlockType.WATER)
+            {
+                draw = false;
+                if (neighbor != BlockType.WATER && (!BlockStats.IsSolid(neighbor) || neighbor == BlockType.SNOW_LAYER))
                     draw = true;
-                else if (neighbor == current)
-                {
-                    if (face == Faces.TOP) draw = false;
-                    else if (neighborData < currentData) draw = true;
-                }
-                else if (neighbor == BlockType.WATER || neighbor == BlockType.LAVA) draw = true;
             }
-            else if (!IsOpaque(current))
-            {
-                if (!IsOpaque(neighbor)) draw = true;
-            }
-            else
-            {
-                if (!IsOpaque(neighbor)) draw = true;
-            }
+
+
 
             if (draw)
             {
                 FaceData faceData = chunkBlocks[x, y, z].GetFace(face);
-                int layer = 0;
-                if (TextureData.BlockLayerIndices.ContainsKey(current) && TextureData.BlockLayerIndices[current].ContainsKey(face))
-                    layer = TextureData.BlockLayerIndices[current][face];
+                int layer = TextureData.BlockLayerIndices[current][face];
 
                 List<Vector3> uvs3D = new List<Vector3> {
                     new Vector3(0, 0, layer), new Vector3(1, 0, layer),
@@ -400,28 +536,31 @@ namespace EarthBound.World
                 };
 
                 Vector3 color = Vector3.One;
+
+                // --- BIOME TINTING ---
                 if (current == BlockType.GRASS)
                 {
-                    if (face == Faces.TOP) color = new Vector3(0.35f, 0.85f, 0.25f);
-                    else if (face == Faces.BOTTOM) color = new Vector3(0.5f, 0.5f, 0.5f);
-                    else color = new Vector3(0.45f, 0.85f, 0.35f);
+                    // Tint TOP, and now also SIDES (blended)
+                    if (face == Faces.TOP || face == Faces.LEFT || face == Faces.RIGHT || face == Faces.FRONT || face == Faces.BACK)
+                    {
+                        color = world.GetBiomeColor(wPos.X, wPos.Z);
+                        // Make sides slightly darker naturally
+                        if (face != Faces.TOP) color *= 0.85f;
+                    }
                 }
-                else if (current == BlockType.LEAVES) color = new Vector3(0.2f, 0.6f, 0.1f);
+                else if (current == BlockType.LEAVES)
+                {
+                    // Листва тоже красится в цвет биома
+                    color = world.GetBiomeColor(wPos.X, wPos.Z);
+                }
                 else if (current == BlockType.WATER) color = new Vector3(0.8f, 0.9f, 1.0f);
 
                 // --- LIGHTING ---
-                int lx = x + ox;
-                int ly = y + oy;
-                int lz = z + oz;
-
-                int sunL = 15;
-                int blockL = 0;
-
-                // Grab light from the neighbor block (the one facing us)
-                if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly >= 0 && ly < HEIGHT)
+                int sunL, blockL;
+                if (nx >= 0 && nx < SIZE && nz >= 0 && nz < SIZE && ny >= 0 && ny < HEIGHT)
                 {
-                    sunL = chunkBlocks[lx, ly, lz].GetSunLight();
-                    blockL = chunkBlocks[lx, ly, lz].GetBlockLight();
+                    sunL = chunkBlocks[nx, ny, nz].GetSunLight();
+                    blockL = chunkBlocks[nx, ny, nz].GetBlockLight();
                 }
                 else
                 {
@@ -431,13 +570,8 @@ namespace EarthBound.World
                 }
 
                 if (BlockStats.GetLightEmission(current) > 0) blockL = 15;
-
-                // Simple AO for corners (optional, keeping minimal for now)
-                if (current != BlockType.LAVA && current != BlockType.FIRE && current != BlockType.WATER)
-                {
-                    if (face == Faces.BOTTOM) color *= 0.5f;
-                    else if (face != Faces.TOP) color *= 0.8f;
-                }
+                if (face == Faces.BOTTOM) color *= 0.5f;
+                else if (face != Faces.TOP) color *= 0.8f;
 
                 Vector2 lightVec = new Vector2(sunL, blockL);
 
@@ -458,19 +592,14 @@ namespace EarthBound.World
             }
         }
 
-        private bool IsOpaque(BlockType t)
-        {
-            return t != BlockType.AIR && t != BlockType.WATER && t != BlockType.LAVA &&
-                   t != BlockType.LEAVES && t != BlockType.GLASS &&
-                   t != BlockType.DEAD_BUSH && t != BlockType.FIRE;
-        }
-
         private void AddIndices(List<uint> indices, ref uint count)
         {
             indices.Add(count + 0); indices.Add(count + 1); indices.Add(count + 2);
             indices.Add(count + 2); indices.Add(count + 3); indices.Add(count + 0);
             count += 4;
         }
+
+        public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
         public void UploadBuffers()
         {
@@ -485,7 +614,6 @@ namespace EarthBound.World
                 if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
                 vaoSolid.Unbind();
             }
-
             if (waterVerts.Count > 0)
             {
                 if (vaoWater == null) vaoWater = new VAO();
@@ -498,8 +626,6 @@ namespace EarthBound.World
                 vaoWater.Unbind();
             }
         }
-
-        public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
         public void RenderSolid(ShaderProgram program)
         {

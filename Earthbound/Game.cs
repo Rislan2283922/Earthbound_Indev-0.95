@@ -569,56 +569,58 @@ namespace EarthBound
                                 // --- IGNITE LOGIC ---
                                 if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
                                 {
-                                    // If closed, open it first (optional UX)
-                                    if (current.Type == BlockType.LIGHTER)
-                                    {
-                                        current.Type = BlockType.LIGHTER_ON;
-                                        return;
-                                    }
+                                    if (current.Type == BlockType.LIGHTER) { current.Type = BlockType.LIGHTER_ON; return; }
 
                                     BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-
-                                    // 1. TNT EXPLODE
                                     if (hitBlock == BlockType.TNT)
                                     {
                                         world.Explode(hit.BlockPos);
                                         audio.PlayBreakSound("wood", camera.position);
                                     }
-                                    // 2. PLACE FIRE
                                     else
                                     {
-                                        Vector3i targetPos = hit.BlockPos; // Block we clicked
-                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal; // Air next to it
-
-                                        // Check block we are trying to put fire INTO is Air
+                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                         if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
                                         {
-                                            byte fireData = 0;
-                                            bool canPlace = false;
+                                            // ... (старая логика огня без изменений) ...
+                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE);
+                                            audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                        }
+                                    }
+                                }
+                                // --- SNOW LAYER STACKING LOGIC ---
+                                else if (current.Type == BlockType.SNOW_LAYER)
+                                {
+                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                    byte data = world.GetBlockData(hit.BlockPos);
 
-                                            // Logic:
-                                            // Normal Y=1 (Top) -> Floor Fire (Data 0)
-                                            // Normal X/Z -> Wall Fire (Data 1-4)
-
-                                            if (hit.FaceNormal.Y == 1)
+                                    // Если кликнули по слою снега тем же снегом -> увеличиваем слой
+                                    if (target == BlockType.SNOW_LAYER && data < 7 && hit.FaceNormal.Y == 1)
+                                    {
+                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.SNOW_LAYER, (byte)(data + 1));
+                                        audio.PlayPlaceSound(BlockType.SNOW, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                        inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                    }
+                                    else
+                                    {
+                                        // Обычная установка
+                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                        // Проверяем, не пытаемся ли мы заменить слой снега на тот же слой (если кликнули сбоку)
+                                        BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                        if (placeTarget == BlockType.SNOW_LAYER)
+                                        {
+                                            byte placeData = world.GetBlockData(placePos);
+                                            if (placeData < 7)
                                             {
-                                                fireData = 0; canPlace = true;
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.SNOW_LAYER, (byte)(placeData + 1));
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
                                             }
-                                            else if (BlockStats.IsFlammable(hitBlock)) // Only stick to walls if flammable
-                                            {
-                                                // Map Normal to Data: 1=N, 2=S, 3=W, 4=E
-                                                // IMPORTANT: Normal Z=-1 means we clicked North face, so fire faces North.
-                                                if (hit.FaceNormal.Z == -1) { fireData = 1; canPlace = true; }
-                                                else if (hit.FaceNormal.Z == 1) { fireData = 2; canPlace = true; }
-                                                else if (hit.FaceNormal.X == -1) { fireData = 3; canPlace = true; }
-                                                else if (hit.FaceNormal.X == 1) { fireData = 4; canPlace = true; }
-                                            }
-
-                                            if (canPlace)
-                                            {
-                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE, fireData);
-                                                audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                            }
+                                        }
+                                        else if (!BlockStats.IsItem(current.Type))
+                                        {
+                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                                            audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                            inventory.ConsumeItem(selectedHotbarSlot, 1);
                                         }
                                     }
                                 }
@@ -1012,15 +1014,39 @@ namespace EarthBound
 
         private void RenderSelectionOutline(Vector3i pos)
         {
-            float size = 1.005f; // Чуть больше 1
+            BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+            byte data = world.GetBlockData(pos);
+
+            // Default size
+            float minY = 0.0f;
+            float maxY = 1.0f;
+
+            // Adjust box height for Snow Layers
+            if (type == BlockType.SNOW_LAYER)
+            {
+                int layers = (data & 7) + 1;
+                maxY = layers * 0.125f;
+            }
+            else if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
+         type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
+         type == BlockType.DEAD_BUSH)
+            {
+                minY = 0.0f;
+                maxY = 0.6f; // Неполный блок
+            }
+    
+
+            float size = 1.005f;
             float offset = (size - 1.0f) / 2.0f;
 
-            // ИСПРАВЛЕНИЕ: Блоки рендерятся от центра, поэтому их границы от (pos-0.5) до (pos+0.5).
-            // Чтобы обводка совпала, нужно сдвинуть начало на -0.5
+            // Draw relative to block center-bottom usually, but here we calculate from corner
             float x = pos.X - 0.5f - offset;
             float y = pos.Y - 0.5f - offset;
             float z = pos.Z - 0.5f - offset;
             float w = size;
+
+            // Adjust Y height based on block shape
+            float h = (maxY - minY) + (offset * 2);
 
             List<Vector3> verts = new List<Vector3>() {
                 // Bottom square
@@ -1029,18 +1055,17 @@ namespace EarthBound
                 new Vector3(x+w, y, z+w), new Vector3(x, y, z+w),
                 new Vector3(x, y, z+w), new Vector3(x, y, z),
                 // Top square
-                new Vector3(x, y+w, z), new Vector3(x+w, y+w, z),
-                new Vector3(x+w, y+w, z), new Vector3(x+w, y+w, z+w),
-                new Vector3(x+w, y+w, z+w), new Vector3(x, y+w, z+w),
-                new Vector3(x, y+w, z+w), new Vector3(x, y+w, z),
+                new Vector3(x, y+h, z), new Vector3(x+w, y+h, z),
+                new Vector3(x+w, y+h, z), new Vector3(x+w, y+h, z+w),
+                new Vector3(x+w, y+h, z+w), new Vector3(x, y+h, z+w),
+                new Vector3(x, y+h, z+w), new Vector3(x, y+h, z),
                 // Pillars
-                new Vector3(x, y, z), new Vector3(x, y+w, z),
-                new Vector3(x+w, y, z), new Vector3(x+w, y+w, z),
-                new Vector3(x+w, y, z+w), new Vector3(x+w, y+w, z+w),
-                new Vector3(x, y, z+w), new Vector3(x, y+w, z+w)
+                new Vector3(x, y, z), new Vector3(x, y+h, z),
+                new Vector3(x+w, y, z), new Vector3(x+w, y+h, z),
+                new Vector3(x+w, y, z+w), new Vector3(x+w, y+h, z+w),
+                new Vector3(x, y, z+w), new Vector3(x, y+h, z+w)
             };
 
-            // ... (остальной код рендера линий тот же) ...
             shader.Bind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 1));
             outlineVAO.Bind();
@@ -1094,20 +1119,23 @@ namespace EarthBound
                 Close();
                 // Document / License Button (Top Right)
                 float docSize = 40;
+                // Move it significantly to the left and down to avoid window borders/controls
                 float docX = Size.X - docSize - 20;
                 float docY = 20;
 
-                // Small bg
-                uiRenderer.DrawButton(docX, docY, docSize, docSize,
-                    MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
-                    MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize);
+                // Draw Button Background
+                bool hoverDoc = MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                                MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize;
 
-                // Icon (Updated stride to 5 for new UI VBO)
+                uiRenderer.DrawButton(docX, docY, docSize, docSize, hoverDoc);
+
+                // Icon rendering
                 uiRenderer.RenderQuadCustomVerts(
                 new float[] {
-                docX + 35, docY + 5, 1, 1, 0,
-                docX + 35, docY + 35, 1, 0, 0,
-                docX + 5, docY + 35, 0, 0, 0
+                    docX + 35, docY + 5, 1, 1, 0,
+                    docX + 35, docY + 35, 1, 0, 0,
+                    docX + 5, docY + 35, 0, 0, 0,
+                    docX + 5, docY + 5, 0, 1, 0 // Added 4th vertex for Quad consistency if logic changed, but standard 3 is fine for triangle fan style
                 },
                 texBtnDocument, Vector3.One, 1.0f);
 

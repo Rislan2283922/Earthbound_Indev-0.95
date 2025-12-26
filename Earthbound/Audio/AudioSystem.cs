@@ -71,20 +71,18 @@ namespace EarthBound.Audio
             string[] folders = Directory.GetDirectories(root);
             foreach (var folder in folders)
             {
-                string category = new DirectoryInfo(folder).Name; // e.g., "grass", "wood"
+                string category = new DirectoryInfo(folder).Name; // e.g., "grass", "wood", "snow", "ice"
                 string[] files = Directory.GetFiles(folder, "*.ogg");
 
                 if (files.Length > 0)
                 {
                     footstepLibrary[category] = new List<string>(files);
-                    // Pre-load buffers to avoid lag during gameplay
                     foreach (var f in files) GetBuffer(f);
                 }
             }
             // Preload place sound
             GetBuffer(blockPlaceSound);
         }
-
         // Get or Load Buffer from OGG
         private int GetBuffer(string filepath)
         {

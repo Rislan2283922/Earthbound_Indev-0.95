@@ -6,31 +6,42 @@ using System.IO;
 
 namespace EarthBound.World
 {
+    public enum BiomeType
+    {
+        OCEAN,
+        FROZEN_OCEAN,
+        PLAINS,
+        FOREST,
+        DESERT,
+        SNOWY_PLAINS,
+        SNOWY_FOREST,
+        MOUNTAINS
+    }
+
     internal class WorldClass
     {
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
-        // --- OPTIMIZATION: Frustum Helper ---
         private ViewFrustum viewFrustum = new ViewFrustum();
-
-        // Список загруженных регионов, чтобы не грузить файл 100 раз
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
-        public FastNoiseLite TerrainNoise;
-        public FastNoiseLite BiomeNoise;
-        public FastNoiseLite RiverNoise;
+        // ШУМЫ
+        public FastNoiseLite ContinentalNoise; // Высота (Океан/Суша)
+        public FastNoiseLite PeaksNoise;       // Горы
+        public FastNoiseLite TemperatureNoise; // Холод/Тепло
+        public FastNoiseLite HumidityNoise;    // Сухо/Влажно
+        public FastNoiseLite CaveNoise;        // Пещеры (пока не юзаем активно, но пусть будет)
+
         private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
         private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
         private float liquidTimer = 0.0f;
-        private const float LIQUID_TICK_RATE = 0.15f; // Speed of water flow
+        private const float LIQUID_TICK_RATE = 0.15f;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
 
         public List<ItemEntity> ItemEntities = new List<ItemEntity>();
-
-        // Нужно знать имя папки для загрузки
         private string worldName;
         private LightingEngine lighting;
 
@@ -38,24 +49,125 @@ namespace EarthBound.World
         {
             this.worldName = worldName;
             lighting = new LightingEngine(this);
-            TerrainNoise = new FastNoiseLite();
-            BiomeNoise = new FastNoiseLite();
-            RiverNoise = new FastNoiseLite();
 
-            TerrainNoise.SetSeed(seed);
-            TerrainNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            TerrainNoise.SetFrequency(0.005f);
-            TerrainNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            TerrainNoise.SetFractalOctaves(4);
+            // 1. Continental Noise (Land vs Ocean) - Smoother
+            ContinentalNoise = new FastNoiseLite(seed);
+            ContinentalNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            ContinentalNoise.SetFrequency(0.002f); // Lower freq for larger oceans/continents
+            ContinentalNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            ContinentalNoise.SetFractalOctaves(3); // Less detail for smoother transitions
 
-            BiomeNoise.SetSeed(seed + 100);
-            BiomeNoise.SetNoiseType(FastNoiseLite.NoiseType.Cellular);
-            BiomeNoise.SetFrequency(0.002f);
+            // 2. Peaks Noise (Mountains) - Much rarer and larger
+            PeaksNoise = new FastNoiseLite(seed + 1);
+            PeaksNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            PeaksNoise.SetFrequency(0.003f); // Lower freq = wider mountains
+            PeaksNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
+            PeaksNoise.SetFractalOctaves(4);
 
-            RiverNoise.SetSeed(seed + 200);
-            RiverNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            RiverNoise.SetFrequency(0.004f);
-            RiverNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
+            // 3. Temperature (Biome distribution)
+            TemperatureNoise = new FastNoiseLite(seed + 2);
+            TemperatureNoise.SetNoiseType(FastNoiseLite.NoiseType.Perlin);
+            TemperatureNoise.SetFrequency(0.0015f); // Very slow transition
+
+            // 4. Humidity
+            HumidityNoise = new FastNoiseLite(seed + 3);
+            HumidityNoise.SetNoiseType(FastNoiseLite.NoiseType.Perlin);
+            HumidityNoise.SetFrequency(0.0015f);
+        }
+
+        public BiomeType GetBiome(float temp, float humidity, float heightNoise)
+        {
+            // Этот метод теперь определяет только КЛИМАТИЧЕСКИЙ биом
+
+            if (temp > 0.5f) return BiomeType.DESERT;
+            if (temp < -0.3f) return humidity > 0.0f ? BiomeType.SNOWY_FOREST : BiomeType.SNOWY_PLAINS;
+
+            // Если влажно - лес, сухо - равнина
+            return humidity > 0.1f ? BiomeType.FOREST : BiomeType.PLAINS;
+        }
+
+        // Returns terrain height at x, z
+        // Возвращает высоту поверхности в данной точке (ПЛАВНАЯ ВЕРСИЯ)
+        public float GetTerrainHeight(float x, float z, out BiomeType biome)
+        {
+            float cont = ContinentalNoise.GetNoise(x, z); // Континенты (-1..1)
+            float peaks = PeaksNoise.GetNoise(x, z);      // Рельеф (-1..1)
+
+            // --- 1. РАСЧЕТ ВЫСОТЫ (Плавный) ---
+
+            // Базовая высота дна океана и суши
+            float baseHeight = 45;
+
+            // Фактор океана (sigmoid для плавного берега)
+            // Если cont < 0, мы уходим под воду. Если > 0, мы на суше.
+            float landFactor = cont;
+
+            // Делаем берег более плавным (S-curve)
+            float landSmooth = (float)Math.Tanh(landFactor * 3.0f);
+
+            // Высота ландшафта (без гор)
+            float terrainHeight = baseHeight + (landSmooth * 30.0f); // +/- 30 блоков от уровня моря
+
+            // Фактор гор (Peaks)
+            // Мы используем peaks не как переключатель, а как множитель высоты
+            // Ridged noise дает острые пики.
+            float mountainInfluence = (peaks + 0.5f);
+            if (mountainInfluence < 0) mountainInfluence = 0;
+
+            // Возводим в степень, чтобы горы были редкими, но высокими
+            mountainInfluence = mountainInfluence * mountainInfluence * mountainInfluence; // ^3
+
+            // Но горы растут только на суше (landSmooth > 0.1)
+            float landMask = Math.Max(0, landSmooth);
+
+            // Финальная высота = Ландшафт + (Горы * Суша)
+            float finalHeight = terrainHeight + (mountainInfluence * 60.0f * landMask);
+
+            // --- 2. ОПРЕДЕЛЕНИЕ БИОМА (На основе высоты и климата) ---
+            float temp = TemperatureNoise.GetNoise(x, z);
+            float hum = HumidityNoise.GetNoise(x, z);
+
+            // Если высоко - это горы (независимо от температуры внизу)
+            if (finalHeight > 85)
+            {
+                biome = BiomeType.MOUNTAINS;
+            }
+            // Если низко - океан
+            else if (finalHeight < 43)
+            {
+                biome = temp < -0.3f ? BiomeType.FROZEN_OCEAN : BiomeType.OCEAN;
+            }
+            // Иначе суша
+            else
+            {
+                biome = GetBiome(temp, hum, 0); // Высота 0, так как мы уже определили горы выше
+            }
+
+            return finalHeight;
+        }
+
+        // Возвращает цвет травы/листвы для точки
+        public Vector3 GetBiomeColor(float x, float z)
+        {
+            float temp = TemperatureNoise.GetNoise(x, z);
+            float hum = HumidityNoise.GetNoise(x, z);
+            // Re-calculate biome locally for color accuracy
+            BiomeType b = GetBiome(temp, hum, ContinentalNoise.GetNoise(x, z));
+
+            switch (b)
+            {
+                case BiomeType.DESERT: return new Vector3(0.76f, 0.65f, 0.35f);
+                case BiomeType.SNOWY_PLAINS:
+                case BiomeType.SNOWY_FOREST:
+                case BiomeType.FROZEN_OCEAN:
+                case BiomeType.MOUNTAINS:
+                    // Pure white for snow biomes
+                    return new Vector3(1.0f, 1.0f, 1.0f);
+
+                case BiomeType.FOREST: return new Vector3(0.3f, 0.7f, 0.2f);
+                case BiomeType.PLAINS: return new Vector3(0.45f, 0.75f, 0.25f);
+                default: return new Vector3(0.4f, 0.8f, 0.3f);
+            }
         }
 
         public bool GenerateSpawnArea(int radius)
@@ -67,8 +179,7 @@ namespace EarthBound.World
                         chunksToGenerate.Enqueue(new Vector2i(x, z));
                 startGenTotal = chunksToGenerate.Count;
             }
-
-            for (int i = 0; i < 4; i++) // Генерируем по 4 чанка за кадр
+            for (int i = 0; i < 4; i++)
             {
                 if (chunksToGenerate.Count > 0)
                 {
@@ -76,12 +187,11 @@ namespace EarthBound.World
                     LoadOrGenerateChunk(coord);
                     startGenCurrent++;
                 }
-                else return true; // Готово
+                else return true;
             }
-            return false; // Еще грузим
+            return false;
         }
 
-        // Измени LoadOrGenerateChunk вот так:
         private void LoadOrGenerateChunk(Vector2i coord)
         {
             if (Chunks.ContainsKey(coord)) return;
@@ -109,22 +219,12 @@ namespace EarthBound.World
             }
             else
             {
-                // Чанк загружен из файла. 
-                // ПРОВЕРКА: Если это старый мир, там может не быть света.
-                // Проверяем верхний блок (он должен быть освещен солнцем).
-                // Если там 0 - значит чанк "сломан" и надо пересчитать свет.
                 if (Chunks[coord].GetSunLight(0, Chunk.HEIGHT - 1, 0) == 0)
-                {
                     needsLightCalc = true;
-                }
             }
 
-            if (needsLightCalc)
-            {
-                lighting.InitializeSunlight(Chunks[coord]);
-            }
+            if (needsLightCalc) lighting.InitializeSunlight(Chunks[coord]);
 
-            // Обновляем соседей
             if (justCreated || needsLightCalc)
             {
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
@@ -133,7 +233,6 @@ namespace EarthBound.World
                 QueueUpdate(new Vector2i(coord.X, coord.Y - 1));
             }
         }
-
 
         public void BuildAllMeshes()
         {
@@ -147,7 +246,6 @@ namespace EarthBound.World
         public void SaveWorld(string folderName)
         {
             RegionManager.SaveChunks(folderName, Chunks);
-            Console.WriteLine($"[WORLD] Saved {Chunks.Count} chunks to {folderName}");
         }
 
         public void UpdateChunksAroundPlayer(Vector3 playerPos, int renderDistance)
@@ -155,7 +253,6 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // Обработка очереди на постройку меша
             if (chunksToBuildMesh.Count > 0)
             {
                 Chunk c = chunksToBuildMesh.Dequeue();
@@ -163,7 +260,6 @@ namespace EarthBound.World
                 c.UploadBuffers();
             }
 
-            // Проверка новых чанков
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
@@ -173,13 +269,11 @@ namespace EarthBound.World
                     {
                         LoadOrGenerateChunk(coord);
                         chunksToBuildMesh.Enqueue(Chunks[coord]);
-
-                        // Обновляем соседей
                         QueueUpdate(new Vector2i(x + 1, z));
                         QueueUpdate(new Vector2i(x - 1, z));
                         QueueUpdate(new Vector2i(x, z + 1));
                         QueueUpdate(new Vector2i(x, z - 1));
-                        return; // По одному за кадр, чтобы не лагало
+                        return;
                     }
                 }
             }
@@ -190,21 +284,13 @@ namespace EarthBound.World
 
         public void TickFire(float dt)
         {
-            // --- 1. Animation Updates (Frequent) ---
             fireAnimTimer += dt;
-            if (fireAnimTimer > 0.2f) // Update animation every 200ms
+            if (fireAnimTimer > 0.2f)
             {
                 fireAnimTimer = 0;
-                foreach (var c in Chunks.Values)
-                {
-                    if (c.HasFire) // Only rebuild chunks that actually have fire
-                    {
-                        QueueUpdate(c.Coord);
-                    }
-                }
+                foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
 
-            // --- 2. Spread Logic (Slow) ---
             fireTimer += dt;
             if (fireTimer < 1.0f) return;
             fireTimer = 0;
@@ -232,13 +318,12 @@ namespace EarthBound.World
                             QueueUpdate(key);
                             continue;
                         }
-
-                        Vector3i worldPos = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
-                        TrySpreadFire(worldPos + Vector3i.UnitX, rnd);
-                        TrySpreadFire(worldPos - Vector3i.UnitX, rnd);
-                        TrySpreadFire(worldPos + Vector3i.UnitZ, rnd);
-                        TrySpreadFire(worldPos - Vector3i.UnitZ, rnd);
-                        TrySpreadFire(worldPos + Vector3i.UnitY, rnd);
+                        Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
+                        TrySpreadFire(wp + Vector3i.UnitX, rnd);
+                        TrySpreadFire(wp - Vector3i.UnitX, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitZ, rnd);
+                        TrySpreadFire(wp - Vector3i.UnitZ, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitY, rnd);
                     }
                 }
             }
@@ -247,34 +332,9 @@ namespace EarthBound.World
         private void TrySpreadFire(Vector3i pos, Random rnd)
         {
             BlockType target = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-
-            // Flammable blocks: LOG, PLANKS, LEAVES, BOOKSHELF, WORKBENCH, TNT
-            bool flammable = target == BlockType.LOG || target == BlockType.PLANKS ||
-                             target == BlockType.LEAVES || target == BlockType.BOOKSHELF ||
-                             target == BlockType.WORKBENCH || target == BlockType.TNT;
-
-            if (flammable)
+            if (BlockStats.IsFlammable(target))
             {
-                // Chance to ignite
-                if (rnd.NextDouble() < 0.4) // 40% chance
-                {
-                    // If TNT, explode (simplified: just disappear or turn to air for now, complex TNT logic requires entities)
-                    if (target == BlockType.TNT)
-                    {
-                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
-                        // Boom sound?
-                    }
-                    else
-                    {
-                        // Destroy block and place fire
-                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
-                    }
-                }
-            }
-            else if (target == BlockType.AIR)
-            {
-                // Chance to spread into air if supported by flammable block?
-                // For simplicity, fire only consumes blocks in this version.
+                if (rnd.NextDouble() < 0.4) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
             }
         }
 
@@ -291,7 +351,6 @@ namespace EarthBound.World
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
-                // Auto-set data for fluid source if not specified
                 if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
@@ -299,7 +358,6 @@ namespace EarthBound.World
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
-                // Fluids update
                 Vector3i p = new Vector3i(x, y, z);
                 ScheduleFluidUpdate(p);
                 ScheduleFluidUpdate(p + Vector3i.UnitX);
@@ -331,12 +389,11 @@ namespace EarthBound.World
             if (liquidTimer < LIQUID_TICK_RATE) return;
             liquidTimer = 0;
 
-            int updatesToProcess = activeLiquidQueue.Count; // Process snapshot
+            int updatesToProcess = activeLiquidQueue.Count;
             if (updatesToProcess == 0) return;
 
-            // Use a temporary list to avoid infinite loops in one frame
             List<Vector3i> currentBatch = new List<Vector3i>();
-            for (int i = 0; i < Math.Min(updatesToProcess, 500); i++) // Limit updates per tick
+            for (int i = 0; i < Math.Min(updatesToProcess, 500); i++)
             {
                 if (activeLiquidQueue.Count > 0)
                 {
@@ -346,51 +403,33 @@ namespace EarthBound.World
                 }
             }
 
-            foreach (var pos in currentBatch)
-            {
-                ProcessSingleLiquidBlock(pos);
-            }
+            foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos);
         }
 
         private void ProcessSingleLiquidBlock(Vector3i pos)
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
-
             byte currentData = GetBlockData(pos);
             if (currentData == 0) return;
 
-            // --- ЛОГИКА ЛАВЫ (МЕДЛЕННОСТЬ) ---
-            if (type == BlockType.LAVA)
+            if (type == BlockType.LAVA && new Random().NextDouble() > 0.25)
             {
-                // 75% шанс пропустить тик (течет в 4 раза медленнее)
-                if (new Random().NextDouble() > 0.25)
-                {
-                    // Но всё равно держим в очереди, чтобы попробовать в след раз
-                    ScheduleFluidUpdate(pos);
-                    return;
-                }
+                ScheduleFluidUpdate(pos);
+                return;
             }
 
-            // 1. Течем ВНИЗ
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            if (downBlock == BlockType.AIR || (downBlock != BlockType.WATER && downBlock != BlockType.LAVA && !IsBlockSolid(down.X, down.Y, down.Z)))
+            if (!BlockStats.IsSolid(downBlock) && downBlock != type)
             {
-                // При падении восстанавливаем уровень до 8 (источник падения)
                 SetBlockSimple(down.X, down.Y, down.Z, type, 8);
                 return;
             }
-            else if (downBlock == type)
-            {
-                return; // Внизу уже то же самое
-            }
+            else if (downBlock == type) return;
 
-            // 2. Течем В БОКА
-            // Лава течет короче (теряет 2 уровня за блок), Вода - 1
             int decay = (type == BlockType.LAVA) ? 2 : 1;
-
             if (currentData > decay)
             {
                 byte nextData = (byte)(currentData - decay);
@@ -404,26 +443,17 @@ namespace EarthBound.World
         private void FlowTo(Vector3i pos, byte level, BlockType fluidType)
         {
             BlockType target = GetBlock(pos);
-
-            // Течем в воздух или замещаем траву/кусты (если добавишь логику замещения)
-            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH)
+            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
             {
                 SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
-            // Сливаемся с меньшим потоком той же жидкости
             else if (target == fluidType)
             {
                 byte targetLevel = GetBlockData(pos);
-                if (targetLevel < level)
-                {
-                    SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
-                }
+                if (targetLevel < level) SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
-            // Взаимодействие Вода + Лава = Камень/Обсидиан (Можно добавить позже)
         }
 
-        // Helper to set block without full mesh rebuilds immediately (for physics speed)
-        // But for simplicity, we call the main SetBlock logic or a lighter version
         private void SetBlockSimple(int x, int y, int z, BlockType type, byte data)
         {
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
@@ -438,53 +468,40 @@ namespace EarthBound.World
                 if (lz < 0) lz += Chunk.SIZE;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
-
-                // Rebuild mesh later or now? Now for visual correctness.
                 QueueUpdate(coord);
 
-                // Continue Physics
                 ScheduleFluidUpdate(new Vector3i(x, y, z));
-                // Notify neighbors
                 ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
                 ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
                 ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
                 ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
                 ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
                 ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
-                ScheduleFluidUpdate(new Vector3i(x, y - 1, z)); // Notify below
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
             }
         }
 
-        public byte GetBlockData(Vector3i pos)
-        {
-            return GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
-        }
-
+        public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
         public byte GetBlockData(Vector3 pos)
         {
             int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
             Vector2i chunkCoord = new Vector2i(cx, cz);
-
             if (Chunks.ContainsKey(chunkCoord))
             {
                 int lx = (int)pos.X - (cx * Chunk.SIZE);
                 int lz = (int)pos.Z - (cz * Chunk.SIZE);
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
-
-                // We need to expose Data via Chunk or make Chunk Blocks public
-                // Adding a helper in Chunk class:
                 return Chunks[chunkCoord].GetBlockData(lx, (int)pos.Y, lz);
             }
             return 0;
         }
+
         private void QueueUpdate(Vector2i coord)
         {
             if (Chunks.ContainsKey(coord) && !chunksToBuildMesh.Contains(Chunks[coord]))
-            {
                 chunksToBuildMesh.Enqueue(Chunks[coord]);
-            }
         }
 
         public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
@@ -492,13 +509,9 @@ namespace EarthBound.World
         public bool IsBlockSolid(float x, float y, float z)
         {
             BlockType t = GetBlock(new Vector3(x, y, z));
-            // Лава теперь НЕ твердая (как и вода, воздух, кусты)
-            return t != BlockType.AIR && t != BlockType.WATER && t != BlockType.LAVA && t != BlockType.DEAD_BUSH;
+            return BlockStats.IsSolid(t);
         }
-        public bool IsWater(float x, float y, float z)
-        {
-            return GetBlock(new Vector3(x, y, z)) == BlockType.WATER;
-        }
+        public bool IsWater(float x, float y, float z) => GetBlock(new Vector3(x, y, z)) == BlockType.WATER;
 
         public BlockType GetBlock(Vector3 pos)
         {
@@ -510,72 +523,50 @@ namespace EarthBound.World
             {
                 int lx = (int)pos.X - (cx * Chunk.SIZE);
                 int lz = (int)pos.Z - (cz * Chunk.SIZE);
-
-                // Коррекция для отрицательных координат
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
-
                 int ly = (int)Math.Floor(pos.Y);
                 return Chunks[chunkCoord].GetBlockType(lx, ly, lz);
             }
             return BlockType.AIR;
         }
 
-        // --- OPTIMIZED RENDER: Solid ---
         public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             viewFrustum.Update(viewProjection);
             shader.Bind();
-            // Bind the Array
             Chunk.BindChunkTexture(array);
-
-
             float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
-            float maxDistSq = maxDist * maxDist;
+            float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
-                if (distSq > maxDistSq) continue;
-
-                if (viewFrustum.IsBoxVisible(
-                    c.Position.X, 0, c.Position.Z,
-                    c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
-                {
+                if (Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8)) > maxSq) continue;
+                if (viewFrustum.IsBoxVisible(c.Position.X, 0, c.Position.Z, c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
                     c.RenderSolid(shader);
-                }
             }
         }
 
-        // Render Transparent (Water, Glass)
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
-
             float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
-            float maxDistSq = maxDist * maxDist;
+            float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                float distSq = Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8));
-                if (distSq > maxDistSq) continue;
-
-                if (viewFrustum.IsBoxVisible(
-                    c.Position.X, 0, c.Position.Z,
-                    c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
-                {
+                if (Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8)) > maxSq) continue;
+                if (viewFrustum.IsBoxVisible(c.Position.X, 0, c.Position.Z, c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
                     c.RenderWater(shader);
-                }
             }
         }
+
         public void Explode(Vector3i center)
         {
-            int r = 2; // Radius
+            int r = 2;
             for (int x = -r; x <= r; x++)
-            {
                 for (int y = -r; y <= r; y++)
-                {
                     for (int z = -r; z <= r; z++)
                     {
                         if (x * x + y * y + z * z <= r * r + 1)
@@ -583,15 +574,11 @@ namespace EarthBound.World
                             Vector3i pos = center + new Vector3i(x, y, z);
                             BlockType b = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
                             if (b != BlockType.BEDROCK && b != BlockType.AIR)
-                            {
                                 SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
-                                // Optional: Spawn drops, particles
-                            }
                         }
                     }
-                }
-            }
         }
+
         public void SpawnItem(Vector3 pos, BlockType type)
         {
             ItemEntities.Add(new ItemEntity(pos, type, 1));
@@ -599,36 +586,25 @@ namespace EarthBound.World
 
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
-            // Center of player body approx (camera is at 1.62, feet at 0)
             Vector3 playerCenter = playerPos - new Vector3(0, 0.8f, 0);
-
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
             {
                 var ent = ItemEntities[i];
                 ent.Update(dt, this);
-
-                // Increased radius to 2.0f and use playerCenter
                 if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {
-                    if (inventory.AddItem(ent.Type, ent.Count))
-                    {
-                        ent.IsDead = true;
-                    }
+                    if (inventory.AddItem(ent.Type, ent.Count)) ent.IsDead = true;
                 }
-
-
                 if (ent.IsDead)
                 {
                     ent.Delete();
                     ItemEntities.RemoveAt(i);
                 }
             }
-
             for (int i = 0; i < ItemEntities.Count; i++)
             {
                 var entA = ItemEntities[i];
                 if (entA.IsDead) continue;
-
                 for (int j = i + 1; j < ItemEntities.Count; j++)
                 {
                     var entB = ItemEntities[j];
@@ -637,90 +613,76 @@ namespace EarthBound.World
                 }
             }
         }
-        // --- LIGHTING ACCESSORS (Fix for compilation errors) ---
 
         public int GetSunLight(int x, int y, int z)
         {
-            // If above world height, it's full sun
             if (y >= Chunk.HEIGHT) return 15;
             if (y < 0) return 0;
-
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
             Vector2i coord = new Vector2i(cx, cz);
-
             if (Chunks.ContainsKey(coord))
             {
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
-                // Handle negative coords wrap
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
-
                 return Chunks[coord].GetSunLight(lx, y, lz);
             }
-            return 15; // Assume bright outside loaded chunks for sun
+            return 15;
         }
 
         public void SetSunLight(int x, int y, int z, int val)
         {
             if (y >= Chunk.HEIGHT || y < 0) return;
-
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
             Vector2i coord = new Vector2i(cx, cz);
-
             if (Chunks.ContainsKey(coord))
             {
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
-
                 Chunks[coord].SetSunLight(lx, y, lz, val);
-                QueueUpdate(coord); // Rebuild mesh
+                QueueUpdate(coord);
             }
         }
 
         public int GetBlockLight(int x, int y, int z)
         {
             if (y >= Chunk.HEIGHT || y < 0) return 0;
-
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
             Vector2i coord = new Vector2i(cx, cz);
-
             if (Chunks.ContainsKey(coord))
             {
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
-
                 return Chunks[coord].GetBlockLight(lx, y, lz);
             }
-            return 0; // Default dark
+            return 0;
         }
 
         public void SetBlockLight(int x, int y, int z, int val)
         {
             if (y >= Chunk.HEIGHT || y < 0) return;
-
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
             Vector2i coord = new Vector2i(cx, cz);
-
             if (Chunks.ContainsKey(coord))
             {
                 int lx = x - (cx * Chunk.SIZE);
                 int lz = z - (cz * Chunk.SIZE);
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
-
                 Chunks[coord].SetBlockLight(lx, y, lz, val);
                 QueueUpdate(coord);
             }
         }
+
         public void RenderEntities(ShaderProgram shader, TextureArray array)
         {
             foreach (var ent in ItemEntities) ent.Render(shader, array);

@@ -366,8 +366,6 @@ namespace EarthBound
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
-            // FIX: Add 0.5f because blocks are rendered centered at integer coordinates (-0.5 to +0.5)
-            // Without this offset, collision mesh is misaligned with visual mesh by half a block.
             int minX = (int)MathF.Floor(pos.X - r + 0.5f);
             int maxX = (int)MathF.Floor(pos.X + r + 0.5f);
             int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
@@ -382,7 +380,27 @@ namespace EarthBound
                 {
                     for (int z = minZ; z <= maxZ; z++)
                     {
-                        if (world.IsBlockSolid(x, y, z)) return true;
+                        BlockType type = world.GetBlock(new Vector3(x, y, z));
+                        if (type == BlockType.AIR) continue;
+
+                        byte data = world.GetBlockData(new Vector3(x, y, z));
+                        AABB box = BlockStats.GetBoundingBox(type, data);
+
+                        // Если бокс пустой, пропускаем
+                        if (box.Max == box.Min) continue;
+
+                        // Глобальные координаты бокса
+                        Vector3 blockPos = new Vector3(x, y, z);
+                        Vector3 boxMin = blockPos + box.Min;
+                        Vector3 boxMax = blockPos + box.Max;
+
+                        // AABB Player vs AABB Block check
+                        if (pos.X + r > boxMin.X && pos.X - r < boxMax.X &&
+                            pos.Y + h > boxMin.Y && pos.Y < boxMax.Y &&
+                            pos.Z + r > boxMin.Z && pos.Z - r < boxMax.Z)
+                        {
+                            return true;
+                        }
                     }
                 }
             }
