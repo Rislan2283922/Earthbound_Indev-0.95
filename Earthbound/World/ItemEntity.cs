@@ -126,7 +126,6 @@ namespace EarthBound.World
                     Vector3 faceColor = baseColor;
                     if (Type == BlockType.GRASS && face == Faces.TOP) faceColor = new Vector3(0.35f, 0.85f, 0.25f);
 
-                    // Add 4 vertices for the face
                     foreach (var v in raw) verts.Add(v * scale);
 
                     uvs.Add(new Vector3(0, 0, layer));
@@ -161,7 +160,6 @@ namespace EarthBound.World
         private void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
             Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, int layer)
         {
-            // Scale flat items down slightly so they match block size visual roughly
             float s = 0.5f;
             v.Add(bl * s); v.Add(br * s); v.Add(tr * s); v.Add(tl * s);
 
@@ -173,7 +171,7 @@ namespace EarthBound.World
             for (int k = 0; k < 4; k++)
             {
                 c.Add(Vector3.One);
-                l.Add(new Vector2(15, 15)); // Full brightness
+                l.Add(new Vector2(15, 15));
             }
 
             i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
@@ -231,20 +229,10 @@ namespace EarthBound.World
 
             Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
 
-            // Если это плоский предмет, мы уже уменьшили его в BuildMesh, но здесь можно добавить доп. скейл если нужно
-            // Для совместимости со старым кодом и размером:
-            if (!isFlatItem)
-            {
-                // Блоки уже уменьшены scale = 0.25 в BuildMesh
-            }
-
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
-            // Отключаем CullFace для плоских предметов, чтобы их было видно с двух сторон
             if (isFlatItem) GL.Disable(EnableCap.CullFace);
-
             vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
-
             if (isFlatItem) GL.Enable(EnableCap.CullFace);
         }
 
@@ -252,19 +240,11 @@ namespace EarthBound.World
         {
             if (vao == null) return;
 
-            // Если это плоский предмет в руке, увеличим его обратно, так как в BuildMesh мы его уменьшили для дропа
-            Matrix4 finalModel = modelMatrix;
-            if (isFlatItem)
-            {
-                finalModel = Matrix4.CreateScale(2.0f) * modelMatrix; // Компенсируем scale 0.5f из BuildMesh
-            }
-
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref finalModel);
+            // Здесь мы используем матрицу как есть (масштабирование настроим в Game.cs)
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
 
             if (isFlatItem) GL.Disable(EnableCap.CullFace);
-
             vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
-
             if (isFlatItem) GL.Enable(EnableCap.CullFace);
         }
 

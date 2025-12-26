@@ -948,13 +948,13 @@ namespace EarthBound
             if (held != null && CurrentState == GameState.Playing)
             {
                 GL.Clear(ClearBufferMask.DepthBufferBit);
+                // Угол обзора для руки (60 градусов)
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
                 Matrix4 handModel;
 
-                // ИСПРАВЛЕНИЕ: Добавили сюда цветы, грибы, кусты и огонь
                 bool isFlat = BlockStats.IsItem(held.Type) ||
                               held.Type == BlockType.FLOWER_RED || held.Type == BlockType.FLOWER_YELLOW ||
                               held.Type == BlockType.MUSHROOM_RED || held.Type == BlockType.MUSHROOM_BROWN ||
@@ -962,14 +962,17 @@ namespace EarthBound
 
                 if (isFlat)
                 {
-                    // Позиция как у предмета (меч/палка)
-                    handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) *
-                                Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -0.8f - (swingAngle * 0.4f));
+                    // --- ФИКС ПОЗИЦИИ ---
+                    // Scale(0.85f) -> Сделали покрупнее (было 0.6)
+                    // Translate(0.5f, -0.4f, -1.0f) -> Подняли выше (Y=-0.4) и подвинули ближе к центру (X=0.5)
+                    handModel = Matrix4.CreateScale(0.85f) *
+                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(50) + swingAngle) *
+                                Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
                 }
                 else
                 {
-                    // Позиция как у блока (куб)
+                    // Блоки
                     handModel = Matrix4.CreateRotationZ(swingAngle) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
                                 Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
@@ -982,6 +985,7 @@ namespace EarthBound
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
             }
+
 
 
             uiRenderer.Prepare();
