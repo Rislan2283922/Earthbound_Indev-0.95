@@ -74,22 +74,23 @@ namespace EarthBound.World
                 return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f + height, 0.5f));
             }
 
-            // Non-solid blocks (no collision)
+            // Если блок не твердый (IsSolid == false)
             if (!IsSolid(type))
             {
-                // Flowers/Mushrooms have selection box but no physics collision usually
-                // But for Raycast selection we need a box.
+                // Даем цветам и грибам маленький хитбокс, чтобы их можно было выделить и сломать
                 if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
                     type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
                     type == BlockType.DEAD_BUSH)
                 {
-                    return new AABB(new Vector3(-0.15f, -0.5f, -0.15f), new Vector3(0.15f, -0.1f, 0.15f));
+                    // Хитбокс от -0.5 (низ) до 0.1 (чуть выше земли)
+                    return new AABB(new Vector3(-0.25f, -0.5f, -0.25f), new Vector3(0.25f, 0.1f, 0.25f));
                 }
                 return new AABB(Vector3.Zero, Vector3.Zero);
             }
 
             return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f));
         }
+
 
         public static bool IsSolid(BlockType type)
         {
@@ -114,6 +115,8 @@ namespace EarthBound.World
                 case BlockType.DEAD_BUSH:
                 case BlockType.FLOWER_RED:
                 case BlockType.FLOWER_YELLOW:
+                case BlockType.MUSHROOM_RED:   // <--- ДОБАВИТЬ ЭТУ СТРОКУ
+                case BlockType.MUSHROOM_BROWN: // <--- ДОБАВИТЬ ЭТУ СТРОКУ
                 case BlockType.FIRE:
                 case BlockType.LIGHTER:
                 case BlockType.LIGHTER_ON:

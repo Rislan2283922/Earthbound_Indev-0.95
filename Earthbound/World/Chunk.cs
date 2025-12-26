@@ -360,38 +360,31 @@ namespace EarthBound.World
                 Vector3 tint = Vector3.One;
                 Vector2 light = new Vector2(GetSunLight(x, y, z), GetBlockLight(x, y, z));
 
-                // Рандомное смещение
                 long seed = (x * 3129871) ^ (z * 116129781L) ^ (y);
                 float ox = ((seed & 15) / 15.0f - 0.5f) * 0.3f;
                 float oz = (((seed >> 4) & 15) / 15.0f - 0.5f) * 0.3f;
 
-                // Важно: координаты внутри чанка относительные. Центр блока x + 0.5
-                // Модель креста: диагонали от (0,0) до (1,1) внутри блока
-                // Но мы рисуем относительно (x,y,z)
-
-                // Центр блока
-                Vector3 center = wPos; // wPos уже x,y,z + Position
-                // Сдвигаем модель в 0..1
                 Vector3 basePos = new Vector3(x, y, z) + Position;
 
-                // Диагональ 1 (0.15 -> 0.85)
+                // ИСПРАВЛЕНИЕ: Y координаты изменены на -0.5f (низ) и 0.5f (верх)
                 AddQuadCustom(
-                    basePos + new Vector3(0.15f + ox, 0, 0.15f + oz),
-                    basePos + new Vector3(0.85f + ox, 0, 0.85f + oz),
-                    basePos + new Vector3(0.85f + ox, 1, 0.85f + oz),
-                    basePos + new Vector3(0.15f + ox, 1, 0.15f + oz),
+                    basePos + new Vector3(0.15f + ox, -0.5f, 0.15f + oz),
+                    basePos + new Vector3(0.85f + ox, -0.5f, 0.85f + oz),
+                    basePos + new Vector3(0.85f + ox, 0.5f, 0.85f + oz),
+                    basePos + new Vector3(0.15f + ox, 0.5f, 0.15f + oz),
                     Vector3.Zero, layer, tint, light
                 );
-                // Диагональ 2 (0.15 -> 0.85 инвертированная)
+
                 AddQuadCustom(
-                    basePos + new Vector3(0.15f + ox, 0, 0.85f + oz),
-                    basePos + new Vector3(0.85f + ox, 0, 0.15f + oz),
-                    basePos + new Vector3(0.85f + ox, 1, 0.15f + oz),
-                    basePos + new Vector3(0.15f + ox, 1, 0.85f + oz),
+                    basePos + new Vector3(0.15f + ox, -0.5f, 0.85f + oz),
+                    basePos + new Vector3(0.85f + ox, -0.5f, 0.15f + oz),
+                    basePos + new Vector3(0.85f + ox, 0.5f, 0.15f + oz),
+                    basePos + new Vector3(0.15f + ox, 0.5f, 0.85f + oz),
                     Vector3.Zero, layer, tint, light
                 );
                 return;
             }
+
 
             // --- SNOW LAYER ---
             if (type == BlockType.SNOW_LAYER)
