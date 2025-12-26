@@ -1462,14 +1462,22 @@ namespace EarthBound
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
                 Matrix4 handModel;
 
-                if (BlockStats.IsItem(held.Type))
+                // ИСПРАВЛЕНИЕ: Добавили сюда цветы, грибы, кусты и огонь
+                bool isFlat = BlockStats.IsItem(held.Type) ||
+                              held.Type == BlockType.FLOWER_RED || held.Type == BlockType.FLOWER_YELLOW ||
+                              held.Type == BlockType.MUSHROOM_RED || held.Type == BlockType.MUSHROOM_BROWN ||
+                              held.Type == BlockType.DEAD_BUSH || held.Type == BlockType.FIRE;
+
+                if (isFlat)
                 {
+                    // Позиция как у предмета (меч/палка)
                     handModel = Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
                                 Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-45) + swingAngle) *
                                 Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -0.8f - (swingAngle * 0.4f));
                 }
                 else
                 {
+                    // Позиция как у блока (куб)
                     handModel = Matrix4.CreateRotationZ(swingAngle) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
                                 Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
@@ -1482,6 +1490,7 @@ namespace EarthBound
                 handItemEntity.SetType(held.Type);
                 handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
             }
+
 
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing)
@@ -4806,7 +4815,7 @@ global using global::System.Threading.Tasks;
 START OF FILE "Earthbound.sourcelink.json"
 obj\Release\net8.0\Earthbound.sourcelink.json
 "
-{"documents":{"C:\\Users\\Rb\\source\\repos\\Earthbound\\*":"https://raw.githubusercontent.com/Rislan2283922/Earthbound/5f487f3699fd0186dd7bc7c33739ad79bb873d47/*"}}
+{"documents":{"C:\\Users\\Rb\\source\\repos\\Earthbound\\*":"https://raw.githubusercontent.com/Rislan2283922/Earthbound/50866868a0e154d5d0b94d84715677735ae26a2b/*"}}
 "
 
 START OF FILE "TextRenderer.cs"
@@ -5146,13 +5155,16 @@ namespace EarthBound.UI
         {
             Prepare();
 
-            // --- Flat Item Logic ---
-            if (BlockStats.IsItem(type))
+            if (BlockStats.IsItem(type) ||
+    type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
+    type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
+    type == BlockType.DEAD_BUSH || type == BlockType.FIRE)
             {
                 // Retrieve Layer from TextureData
                 int layer = 0;
                 if (TextureData.BlockLayerIndices.ContainsKey(type))
                     layer = TextureData.BlockLayerIndices[type][Faces.FRONT];
+
 
                 float cx = x + size / 2.0f;
                 float cy = y + size / 2.0f;
@@ -5501,22 +5513,23 @@ namespace EarthBound.World
                 return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f + height, 0.5f));
             }
 
-            // Non-solid blocks (no collision)
+            // Если блок не твердый (IsSolid == false)
             if (!IsSolid(type))
             {
-                // Flowers/Mushrooms have selection box but no physics collision usually
-                // But for Raycast selection we need a box.
+                // Даем цветам и грибам маленький хитбокс, чтобы их можно было выделить и сломать
                 if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
                     type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
                     type == BlockType.DEAD_BUSH)
                 {
-                    return new AABB(new Vector3(-0.15f, -0.5f, -0.15f), new Vector3(0.15f, -0.1f, 0.15f));
+                    // Хитбокс от -0.5 (низ) до 0.1 (чуть выше земли)
+                    return new AABB(new Vector3(-0.25f, -0.5f, -0.25f), new Vector3(0.25f, 0.1f, 0.25f));
                 }
                 return new AABB(Vector3.Zero, Vector3.Zero);
             }
 
             return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f));
         }
+
 
         public static bool IsSolid(BlockType type)
         {
@@ -5541,6 +5554,8 @@ namespace EarthBound.World
                 case BlockType.DEAD_BUSH:
                 case BlockType.FLOWER_RED:
                 case BlockType.FLOWER_YELLOW:
+                case BlockType.MUSHROOM_RED:   // <--- ДОБАВИТЬ ЭТУ СТРОКУ
+                case BlockType.MUSHROOM_BROWN: // <--- ДОБАВИТЬ ЭТУ СТРОКУ
                 case BlockType.FIRE:
                 case BlockType.LIGHTER:
                 case BlockType.LIGHTER_ON:
@@ -6135,7 +6150,7 @@ namespace EarthBound.World
         {
             Vector3 wPos = Position + new Vector3(x, y, z);
 
-            // --- CROSS MODEL (Flowers & Mushrooms) ---
+            // --- МОДЕЛЬ КРЕСТА (Цветы, Грибы, Кусты) ---
             if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW || type == BlockType.DEAD_BUSH ||
                 type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN)
             {
@@ -6143,43 +6158,38 @@ namespace EarthBound.World
                 Vector3 tint = Vector3.One;
                 Vector2 light = new Vector2(GetSunLight(x, y, z), GetBlockLight(x, y, z));
 
-                // Рандомное смещение
-                long seed = (x * 3129871) ^ (z * 116129781L) ^ (y);
-                float ox = ((seed & 15) / 15.0f - 0.5f) * 0.3f;
-                float oz = (((seed >> 4) & 15) / 15.0f - 0.5f) * 0.3f;
-
-                // Важно: координаты внутри чанка относительные. Центр блока x + 0.5
-                // Модель креста: диагонали от (0,0) до (1,1) внутри блока
-                // Но мы рисуем относительно (x,y,z)
-
-                // Центр блока
-                Vector3 center = wPos; // wPos уже x,y,z + Position
-                // Сдвигаем модель в 0..1
+                // Базовая позиция - это ЦЕНТР блока (x, y, z)
                 Vector3 basePos = new Vector3(x, y, z) + Position;
 
-                // Диагональ 1 (0.15 -> 0.85)
+                // Смещение от центра. 
+                // 0.35f означает ширину цветка в 0.7 блока (как в майне).
+                // Y идет от -0.5 (низ блока) до 0.5 (верх блока).
+                float offset = 0.35f;
+
+                // Диагональ 1: (X-offset, Z-offset) -> (X+offset, Z+offset)
                 AddQuadCustom(
-                    basePos + new Vector3(0.15f + ox, 0, 0.15f + oz),
-                    basePos + new Vector3(0.85f + ox, 0, 0.85f + oz),
-                    basePos + new Vector3(0.85f + ox, 1, 0.85f + oz),
-                    basePos + new Vector3(0.15f + ox, 1, 0.15f + oz),
+                    basePos + new Vector3(-offset, -0.5f, -offset), // Низ-Лево
+                    basePos + new Vector3(offset, -0.5f, offset),   // Низ-Право
+                    basePos + new Vector3(offset, 0.5f, offset),    // Верх-Право
+                    basePos + new Vector3(-offset, 0.5f, -offset),  // Верх-Лево
                     Vector3.Zero, layer, tint, light
                 );
-                // Диагональ 2 (0.15 -> 0.85 инвертированная)
+
+                // Диагональ 2: (X-offset, Z+offset) -> (X+offset, Z-offset)
                 AddQuadCustom(
-                    basePos + new Vector3(0.15f + ox, 0, 0.85f + oz),
-                    basePos + new Vector3(0.85f + ox, 0, 0.15f + oz),
-                    basePos + new Vector3(0.85f + ox, 1, 0.15f + oz),
-                    basePos + new Vector3(0.15f + ox, 1, 0.85f + oz),
+                    basePos + new Vector3(-offset, -0.5f, offset),  // Низ-Лево
+                    basePos + new Vector3(offset, -0.5f, -offset),  // Низ-Право
+                    basePos + new Vector3(offset, 0.5f, -offset),   // Верх-Право
+                    basePos + new Vector3(-offset, 0.5f, offset),   // Верх-Лево
                     Vector3.Zero, layer, tint, light
                 );
                 return;
             }
 
-            // --- SNOW LAYER ---
+            // --- СЛОЙ СНЕГА (SNOW LAYER) ---
             if (type == BlockType.SNOW_LAYER)
             {
-                float h = ((data & 7) + 1) * 0.125f; // Layer height
+                float h = ((data & 7) + 1) * 0.125f;
                 AddFace(x, y, z, wPos, Faces.TOP, h, world, type);
                 CheckFaceSpecial(x, y, z, wPos, Faces.FRONT, 0, 0, 1, world, h);
                 CheckFaceSpecial(x, y, z, wPos, Faces.BACK, 0, 0, -1, world, h);
@@ -6188,6 +6198,7 @@ namespace EarthBound.World
                 CheckFaceSpecial(x, y, z, wPos, Faces.BOTTOM, 0, -1, 0, world, h);
             }
         }
+
 
         // Helper for Cross Model
         private void AddQuadCustom(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Vector3 offset, int layer, Vector3 color, Vector2 light)
@@ -6599,13 +6610,19 @@ namespace EarthBound.World
 
         private void BuildMesh()
         {
-            isFlatItem = BlockStats.IsItem(Type);
+            // ИСПРАВЛЕНИЕ: Расширенный список плоских предметов
+            isFlatItem = BlockStats.IsItem(Type) ||
+                         Type == BlockType.FLOWER_RED || Type == BlockType.FLOWER_YELLOW ||
+                         Type == BlockType.MUSHROOM_RED || Type == BlockType.MUSHROOM_BROWN ||
+                         Type == BlockType.DEAD_BUSH || Type == BlockType.FIRE;
 
             if (isFlatItem)
             {
+                // Генерируем плоскую модель из текстуры
                 ItemMeshGenerator.Init();
                 return;
             }
+
 
             // --- CUBE RENDER LOGIC FOR BLOCKS ---
             List<Vector3> verts = new List<Vector3>();
