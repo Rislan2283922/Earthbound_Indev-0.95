@@ -221,10 +221,11 @@ namespace EarthBound.UI
         {
             Prepare();
 
-            if (BlockStats.IsItem(type) ||
-    type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
-    type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
-    type == BlockType.DEAD_BUSH || type == BlockType.FIRE)
+            // Используем свойство IsItem из нашего нового класса
+            if (EarthBound.World.Blocks.BlocksManager.GetBlock(type).IsItem ||
+                type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
+                type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
+                type == BlockType.DEAD_BUSH || type == BlockType.FIRE)
             {
                 // Retrieve Layer from TextureData
                 int layer = 0;

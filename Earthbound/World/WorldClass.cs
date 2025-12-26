@@ -18,7 +18,8 @@ namespace EarthBound.World
         MOUNTAINS
     }
 
-    internal class WorldClass
+    public class WorldClass
+
     {
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();

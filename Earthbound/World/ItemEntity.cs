@@ -52,7 +52,7 @@ namespace EarthBound.World
         {
             Delete(); // Ensure clean state
 
-            isFlatItem = BlockStats.IsItem(Type) ||
+            isFlatItem = EarthBound.World.Blocks.BlocksManager.GetBlock(Type).IsItem ||
                          Type == BlockType.FLOWER_RED || Type == BlockType.FLOWER_YELLOW ||
                          Type == BlockType.MUSHROOM_RED || Type == BlockType.MUSHROOM_BROWN ||
                          Type == BlockType.DEAD_BUSH || Type == BlockType.FIRE;

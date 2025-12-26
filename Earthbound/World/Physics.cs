@@ -1,5 +1,6 @@
 ﻿using OpenTK.Mathematics;
 using System;
+using EarthBound.World.Blocks; // Важно
 
 namespace EarthBound.World
 {
@@ -21,7 +22,7 @@ namespace EarthBound.World
             Vector3 dir = direction.Normalized();
             Vector3 pos = origin;
 
-            float step = 0.05f; // Precision step
+            float step = 0.05f;
 
             for (float d = 0; d < maxDistance; d += step)
             {
@@ -33,18 +34,20 @@ namespace EarthBound.World
 
                 BlockType type = world.GetBlock(new Vector3(bx, by, bz));
 
-                if (type != BlockType.AIR && type != BlockType.WATER && type != BlockType.LAVA)
+                if (type != BlockType.AIR)
                 {
                     byte data = world.GetBlockData(new Vector3(bx, by, bz));
-                    AABB box = BlockStats.GetBoundingBox(type, data);
 
-                    // Если бокс пустой, пропускаем
+                    // --- ЗАМЕНА BLOCKSTATS ---
+                    Block block = BlocksManager.GetBlock(type);
+                    AABB box = block.GetBoundingBox(data);
+                    // -------------------------
+
                     if (box.Max == box.Min) continue;
 
                     Vector3 blockCenter = new Vector3(bx, by, bz);
                     Vector3 localPos = pos - blockCenter;
 
-                    // Проверяем попадание в AABB
                     if (localPos.X >= box.Min.X && localPos.X <= box.Max.X &&
                         localPos.Y >= box.Min.Y && localPos.Y <= box.Max.Y &&
                         localPos.Z >= box.Min.Z && localPos.Z <= box.Max.Z)
@@ -62,7 +65,6 @@ namespace EarthBound.World
                     }
                 }
             }
-
             return result;
         }
     }

@@ -185,11 +185,11 @@ namespace EarthBound
             // Pass globalTextureArray
             uiRenderer.RenderIcon3D(x + 15, y + 25, iconSize, stack.Type, globalTextureArray);
 
-            string name = BlockStats.GetName(stack.Type);
+            string name = EarthBound.World.Blocks.BlocksManager.GetBlock(stack.Type).DisplayName;
             textRenderer.UpdateText(name);
             textRenderer.Render(x + 90, y + 20, 0.5f, uiRenderer.GetProjection());
 
-            string desc = BlockStats.GetDescription(stack.Type);
+            EarthBound.World.Blocks.BlocksManager.GetBlock(stack.Type).Description;
             string[] lines = desc.Split('\n');
             float textY = y + 50;
             foreach (var line in lines)
@@ -239,6 +239,9 @@ namespace EarthBound
             // Initialize Texture Array and Layers
             globalTextureArray = new TextureArray();
             TextureData.InitLayers(globalTextureArray);
+            // --- NEW: INITIALIZE BLOCKS MANAGER ---
+            EarthBound.World.Blocks.BlocksManager.Initialize(globalTextureArray);
+
             // Инициализация трещин
             crackVAO = new VAO();
             crackVAO.Bind();
@@ -413,7 +416,7 @@ namespace EarthBound
                             BlockType bLand = world.GetBlock(below);
                             if (bLand != BlockType.AIR)
                             {
-                                string mat = BlockStats.GetSoundCategory(bLand);
+                                string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bLand).SoundCategory;
                                 audio.PlayFootstep(mat, camera.position, 1.0f, 1.2f);
                             }
                         }
@@ -529,7 +532,7 @@ namespace EarthBound
                                     breakingTimer = 0;
                                     hitSoundTimer = 0;
                                 }
-                                float hardness = BlockStats.GetHardness(targetType);
+                                float hardness = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).Hardness;
                                 ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
                                 BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
                                 float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
@@ -616,7 +619,8 @@ namespace EarthBound
                                                 inventory.ConsumeItem(selectedHotbarSlot, 1);
                                             }
                                         }
-                                        else if (!BlockStats.IsItem(current.Type))
+                                        else if (!EarthBound.World.Blocks.BlocksManager.GetBlock(current.Type).IsItem)
+
                                         {
                                             world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
                                             audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));

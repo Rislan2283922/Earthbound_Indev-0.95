@@ -42,7 +42,8 @@ namespace EarthBound.World
                     for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                     {
                         BlockType type = chunk.GetBlockType(x, y, z);
-                        int opacity = BlockStats.GetOpacity(type);
+                        int opacity = EarthBound.World.Blocks.BlocksManager.GetBlock(type).Opacity;
+
 
                         // Decrease light by opacity
                         // Air (0) -> remains 15
@@ -77,8 +78,8 @@ namespace EarthBound.World
         public void UpdateLightAt(Vector3i pos)
         {
             BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-            int opacity = BlockStats.GetOpacity(type);
-            int emission = BlockStats.GetLightEmission(type);
+            int opacity = EarthBound.World.Blocks.BlocksManager.GetBlock(type).Opacity;
+            int emission = EarthBound.World.Blocks.BlocksManager.GetBlock(type).LightEmission;
 
             // === 1. BLOCK LIGHT ===
             int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
@@ -152,7 +153,7 @@ namespace EarthBound.World
                 foreach (Vector3i n in neighbors)
                 {
                     BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    int opacity = BlockStats.GetOpacity(nType);
+                    int opacity = EarthBound.World.Blocks.BlocksManager.GetBlock(type).Opacity;
                     if (opacity >= 15) continue;
 
                     int expectedVal = val - 1 - opacity;
@@ -208,7 +209,7 @@ namespace EarthBound.World
                 foreach (Vector3i n in neighbors)
                 {
                     BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    int opacity = BlockStats.GetOpacity(nType);
+                    int opacity = EarthBound.World.Blocks.BlocksManager.GetBlock(type).Opacity;
                     if (opacity >= 15) continue;
 
                     int currentNVal = world.GetSunLight(n.X, n.Y, n.Z);

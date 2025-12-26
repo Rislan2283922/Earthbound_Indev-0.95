@@ -425,17 +425,17 @@ namespace EarthBound
                         if (type == BlockType.AIR) continue;
 
                         byte data = world.GetBlockData(new Vector3(x, y, z));
-                        AABB box = BlockStats.GetBoundingBox(type, data);
 
-                        // Если бокс пустой, пропускаем
+                        // --- ЗАМЕНА ---
+                        AABB box = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBox(data);
+                        // --------------
+
                         if (box.Max == box.Min) continue;
 
-                        // Глобальные координаты бокса
                         Vector3 blockPos = new Vector3(x, y, z);
                         Vector3 boxMin = blockPos + box.Min;
                         Vector3 boxMax = blockPos + box.Max;
 
-                        // AABB Player vs AABB Block check
                         if (pos.X + r > boxMin.X && pos.X - r < boxMax.X &&
                             pos.Y + h > boxMin.Y && pos.Y < boxMax.Y &&
                             pos.Z + r > boxMin.Z && pos.Z - r < boxMax.Z)
