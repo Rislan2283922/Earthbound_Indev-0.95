@@ -218,85 +218,86 @@ namespace EarthBound.UI
             }
         }
 
+        // Найдите метод RenderIcon3D и замените его целиком на этот код:
+
         public void RenderIcon3D(float x, float y, float size, BlockType type, TextureArray array)
         {
             Prepare();
 
-            // Используем свойство IsItem из нашего нового класса
-            if (EarthBound.World.Blocks.BlocksManager.GetBlock(type).IsItem ||
-                type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
-                type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
-                type == BlockType.DEAD_BUSH || type == BlockType.FIRE)
+            Block block = EarthBound.World.Blocks.BlocksManager.GetBlock(type);
+
+            // Генерируем геометрию предмета
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
+            List<Vector3> colors = new List<Vector3>();
+
+            block.GenerateItemVertices(verts, uvs, colors);
+
+            if (verts.Count == 0) return;
+
+            // Преобразуем List<Vector3> в формат float[] для RenderQuadCustomVertsArray
+            // Формат: X, Y, U, V, Layer
+            // Нам нужно спроецировать 3D вертексы в 2D пространство иконки
+
+            // Центр иконки
+            float cx = x + size / 2.0f;
+            float cy = y + size / 2.0f;
+            float scale = size * 0.45f; // Масштаб модели внутри слота
+
+            // Для 3D вида блока мы имитируем изометрию (поворот)
+            // Но если это плоский предмет (инструмент), то поворота быть не должно (кроме легкого наклона если надо)
+
+            bool isFlat = block.IsItem || !block.IsSolid;
+
+            // Матрица трансформации для иконки
+            Matrix4 rotation;
+            if (isFlat)
             {
-                // Retrieve Layer from TextureData
-                int layer = 0;
-                if (TextureData.BlockLayerIndices.ContainsKey(type))
-                    layer = TextureData.BlockLayerIndices[type][Faces.FRONT];
-
-
-                float cx = x + size / 2.0f;
-                float cy = y + size / 2.0f;
-                float w = size * 0.8f;
-                float h = size * 0.8f;
-
-                float[] itemVerts = {
-                    cx - w, cy + h,  0.0f, 0.0f, layer, // TL
-                    cx + w, cy + h,  1.0f, 0.0f, layer, // TR
-                    cx + w, cy - h,  1.0f, 1.0f, layer, // BR
-                    cx - w, cy - h,  0.0f, 1.0f, layer  // BL
-                };
-
-                RenderQuadCustomVertsArray(itemVerts, array, Vector3.One, 1.0f);
-                return;
+                // Плоские предметы просто масштабируем, без поворота (или чуть-чуть)
+                rotation = Matrix4.Identity;
+                scale = size * 0.8f; // Чуть крупнее
+            }
+            else
+            {
+                // Блоки (включая ступеньки) поворачиваем, чтобы было видно объем
+                rotation = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(30)) *
+                           Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
             }
 
-            // --- 3D Block Icon Logic ---
-            Vector3 tint = Vector3.One;
-            if (type == BlockType.LEAVES) tint = new Vector3(0.3f, 0.75f, 0.2f);
-            if (type == BlockType.GRASS) tint = new Vector3(0.8f, 0.8f, 0.8f);
+            // Собираем массив вершин для квадов
+            // В Block.cs вершины генерируются пачками по 4 (квады)
+            // RenderQuadCustomVertsArray рисует 2 треугольника (6 вершин) из 4 входных вершин (по индексам IBO в UIRenderer)
+            // НО! UIRenderer использует VBO фиксированного размера на 1 квад (4 вершины).
+            // Поэтому мы должны рисовать каждый квад отдельно.
 
-            int layerTop = 0;
-            if (TextureData.BlockLayerIndices[type].ContainsKey(Faces.TOP)) layerTop = TextureData.BlockLayerIndices[type][Faces.TOP];
+            for (int i = 0; i < verts.Count; i += 4)
+            {
+                float[] quadVerts = new float[4 * 5]; // 4 вертекса * 5 float
 
-            int layerSide = 0;
-            if (TextureData.BlockLayerIndices[type].ContainsKey(Faces.FRONT)) layerSide = TextureData.BlockLayerIndices[type][Faces.FRONT];
+                for (int v = 0; v < 4; v++)
+                {
+                    Vector3 pos3 = verts[i + v];
 
-            float cxB = x + size / 2.0f;
-            float cyB = y + (size * 0.35f);
+                    // Вращаем
+                    Vector3 rotPos = Vector3.TransformPosition(pos3, rotation);
 
-            float wB = size * 0.43f;
-            float hB = size * 0.22f;
-            float dropB = size * 0.45f;
+                    // Проецируем на экран (просто сдвигаем и масштабируем)
+                    float screenX = cx + (rotPos.X * scale);
+                    float screenY = cy - (rotPos.Y * scale); // Y инвертирован в UI
 
-            // 1. TOP
-            Vector3 topTint = tint;
-            if (type == BlockType.GRASS) topTint = new Vector3(0.35f, 0.85f, 0.25f);
+                    quadVerts[v * 5 + 0] = screenX;
+                    quadVerts[v * 5 + 1] = screenY;
+                    quadVerts[v * 5 + 2] = uvs[i + v].X;
+                    quadVerts[v * 5 + 3] = uvs[i + v].Y;
+                    quadVerts[v * 5 + 4] = uvs[i + v].Z; // Layer
+                }
 
-            float[] topVerts = {
-                cxB - wB, cyB,      0, 0, layerTop,
-                cxB,     cyB + hB,  1, 0, layerTop,
-                cxB + wB, cyB,      1, 1, layerTop,
-                cxB,     cyB - hB,  0, 1, layerTop
-            };
-            RenderQuadCustomVertsArray(topVerts, array, topTint, 1.0f);
+                // Берем цвет из первой вершины квада
+                Vector3 tint = colors[i];
 
-            // 2. RIGHT
-            float[] rightVerts = {
-                cxB,      cyB + hB + dropB, 0, 0, layerSide,
-                cxB + wB,  cyB + dropB,     1, 0, layerSide,
-                cxB + wB,  cyB,            1, 1, layerSide,
-                cxB,      cyB + hB,        0, 1, layerSide
-            };
-            RenderQuadCustomVertsArray(rightVerts, array, tint * 0.5f, 1.0f);
-
-            // 3. LEFT
-            float[] leftVerts = {
-                cxB - wB,  cyB + dropB,     0, 0, layerSide,
-                cxB,      cyB + hB + dropB, 1, 0, layerSide,
-                cxB,      cyB + hB,        1, 1, layerSide,
-                cxB - wB,  cyB,            0, 1, layerSide
-            };
-            RenderQuadCustomVertsArray(leftVerts, array, tint * 0.75f, 1.0f);
+                // Рисуем этот квад
+                RenderQuadCustomVertsArray(quadVerts, array, tint, 1.0f);
+            }
         }
 
         public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH, TextureArray array)

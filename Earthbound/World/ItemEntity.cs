@@ -51,110 +51,77 @@ namespace EarthBound.World
 
         private void BuildMesh()
         {
-            Delete(); // Ensure clean state
+            Delete(); // Очистка старых буферов
 
-            isFlatItem = EarthBound.World.Blocks.BlocksManager.GetBlock(Type).IsItem ||
-                         Type == BlockType.FLOWER_RED || Type == BlockType.FLOWER_YELLOW ||
-                         Type == BlockType.MUSHROOM_RED || Type == BlockType.MUSHROOM_BROWN ||
-                         Type == BlockType.DEAD_BUSH || Type == BlockType.FIRE;
+            // Получаем блок, чтобы узнать его свойства (плоский или нет)
+            Block block = BlocksManager.GetBlock(Type);
+
+            // Если это предмет или не сплошной блок (цветы, факелы), считаем плоским
+            isFlatItem = block.IsItem || !block.IsSolid;
 
             List<Vector3> verts = new List<Vector3>();
             List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
             List<Vector2> lights = new List<Vector2>();
             List<uint> indices = new List<uint>();
-            uint idx = 0;
 
-            if (isFlatItem)
+            // === ГЛАВНОЕ ИЗМЕНЕНИЕ ===
+            // Вместо огромного if/else мы просим сам блок дать нам свою геометрию предмета.
+            // Это позволяет ступенькам быть L-образными, а мечу — плоским.
+            block.GenerateItemVertices(verts, uvs, colors);
+            // =========================
+
+            if (verts.Count == 0) return;
+
+            // Генерируем индексы и свет (так как GenerateItemVertices дает только сырые вершины)
+            // Проходимся по всем сгенерированным вершинам квадами (по 4 штуки)
+            for (int i = 0; i < verts.Count; i += 4)
             {
-                // --- FLAT ITEM / CROSS MODEL GENERATION ---
-                int layer = 0;
-                if (TextureData.BlockLayerIndices.ContainsKey(Type) && TextureData.BlockLayerIndices[Type].ContainsKey(Faces.FRONT))
-                    layer = TextureData.BlockLayerIndices[Type][Faces.FRONT];
-
-                bool isPlant = Type == BlockType.FLOWER_RED || Type == BlockType.FLOWER_YELLOW ||
-                               Type == BlockType.MUSHROOM_RED || Type == BlockType.MUSHROOM_BROWN ||
-                               Type == BlockType.DEAD_BUSH || Type == BlockType.FIRE;
-
-                float size = 0.5f;
-
-                if (isPlant)
+                // Заполняем свет (полная яркость 15,15 для дропа)
+                for (int k = 0; k < 4; k++)
                 {
-                    // Cross Model (Diagonals)
-                    // Diagonal 1
-                    AddQuad(verts, uvs, colors, lights, indices, ref idx,
-                        new Vector3(-size, -size, -size), new Vector3(size, -size, size),
-                        new Vector3(size, size, size), new Vector3(-size, size, -size),
-                        layer);
-                    // Diagonal 2
-                    AddQuad(verts, uvs, colors, lights, indices, ref idx,
-                        new Vector3(-size, -size, size), new Vector3(size, -size, -size),
-                        new Vector3(size, size, -size), new Vector3(-size, size, size),
-                        layer);
+                    lights.Add(new Vector2(15, 15));
                 }
-                else
-                {
-                    // Flat Item (Double sided plane)
-                    // Front
-                    AddQuad(verts, uvs, colors, lights, indices, ref idx,
-                        new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
-                        new Vector3(size, size, 0), new Vector3(-size, size, 0),
-                        layer);
-                    // Back
-                    AddQuad(verts, uvs, colors, lights, indices, ref idx,
-                        new Vector3(size, -size, 0), new Vector3(-size, -size, 0),
-                        new Vector3(-size, size, 0), new Vector3(size, size, 0),
-                        layer);
-                }
+
+                // Заполняем индексы (2 треугольника на 4 вершины)
+                uint idx = (uint)i;
+                indices.Add(idx);
+                indices.Add(idx + 1);
+                indices.Add(idx + 2);
+                indices.Add(idx + 2);
+                indices.Add(idx + 3);
+                indices.Add(idx + 0);
             }
-            else
+
+            // Масштабирование
+            // Блоки уменьшаем до 0.25 (чтобы не были гигантскими), плоские предметы оставляем 0.5
+            float scale = isFlatItem ? 0.5f : 0.25f;
+
+            for (int i = 0; i < verts.Count; i++)
             {
-                // --- CUBE BLOCK GENERATION ---
-                float scale = 0.25f; // Scale down blocks for dropped items
-                Vector3 baseColor = Vector3.One;
-                if (Type == BlockType.LEAVES) baseColor = new Vector3(0.2f, 0.6f, 0.1f);
-                if (Type == BlockType.GRASS) baseColor = new Vector3(0.8f, 0.8f, 0.8f);
-
-                foreach (Faces face in Enum.GetValues(typeof(Faces)))
-                {
-                    var raw = FaceDataRaw.rawVertexData[face];
-                    int layer = 0;
-                    if (TextureData.BlockLayerIndices.ContainsKey(Type) && TextureData.BlockLayerIndices[Type].ContainsKey(face))
-                    {
-                        layer = TextureData.BlockLayerIndices[Type][face];
-                    }
-
-                    Vector3 faceColor = baseColor;
-                    if (Type == BlockType.GRASS && face == Faces.TOP) faceColor = new Vector3(0.35f, 0.85f, 0.25f);
-
-                    foreach (var v in raw) verts.Add(v * scale);
-
-                    uvs.Add(new Vector3(0, 0, layer));
-                    uvs.Add(new Vector3(1, 0, layer));
-                    uvs.Add(new Vector3(1, 1, layer));
-                    uvs.Add(new Vector3(0, 1, layer));
-
-                    for (int i = 0; i < 4; i++)
-                    {
-                        colors.Add(faceColor);
-                        lights.Add(new Vector2(15, 15));
-                    }
-
-                    indices.Add(idx); indices.Add(idx + 1); indices.Add(idx + 2);
-                    indices.Add(idx + 2); indices.Add(idx + 3); indices.Add(idx + 0);
-                    idx += 4;
-                }
+                verts[i] *= scale;
             }
 
             indexCount = indices.Count;
 
+            // Загрузка в OpenGL (код идентичен оригиналу)
             vao = new VAO();
             vao.Bind();
-            vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
-            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
-            vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
-            vboLight = new VBO(lights); vao.LinkToVAO(3, 2, vboLight);
+
+            vboPos = new VBO(verts);
+            vao.LinkToVAO(0, 3, vboPos);
+
+            vboUV = new VBO(uvs);
+            vao.LinkToVAO(1, 3, vboUV);
+
+            vboColor = new VBO(colors);
+            vao.LinkToVAO(2, 3, vboColor);
+
+            vboLight = new VBO(lights);
+            vao.LinkToVAO(3, 2, vboLight);
+
             ibo = new IBO(indices);
+
             vao.Unbind();
         }
 
@@ -228,27 +195,36 @@ namespace EarthBound.World
         {
             if (vao == null) return;
 
-            Matrix4 model = Matrix4.CreateRotationY(rotationY) * Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
+            // Вращение и анимация подпрыгивания
+            Matrix4 model = Matrix4.CreateRotationY(rotationY) *
+                            Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
 
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-            if (isFlatItem) GL.Disable(EnableCap.CullFace);
-            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
-            if (isFlatItem) GL.Enable(EnableCap.CullFace);
+            RenderWithModel(shader, model, array);
         }
 
         public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix, TextureArray array)
         {
             if (vao == null) return;
 
-            // Здесь мы используем матрицу как есть (масштабирование настроим в Game.cs)
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
 
-            if (isFlatItem) GL.Disable(EnableCap.CullFace);
-            vao.Bind(); ibo.Bind(); GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0); vao.Unbind();
-            if (isFlatItem) GL.Enable(EnableCap.CullFace);
-        }
+            // Если предмет плоский, отключаем отсечение задних граней, чтобы видеть его с обеих сторон
+            if (isFlatItem)
+            {
+                GL.Disable(EnableCap.CullFace);
+            }
 
+            vao.Bind();
+            ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+
+            // Включаем обратно, чтобы не ломать рендер мира
+            if (isFlatItem)
+            {
+                GL.Enable(EnableCap.CullFace);
+            }
+        }
         public void Delete()
         {
             if (vao != null) { vao.Delete(); vao = null; }
