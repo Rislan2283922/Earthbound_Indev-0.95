@@ -6,9 +6,7 @@ namespace EarthBound.World.Blocks
 {
     public abstract class Block
     {
-        public int Index;
-
-        // -- Properties --
+        // Свойства по умолчанию
         public virtual bool IsSolid => true;
         public virtual bool IsTransparent => false;
         public virtual int LightEmission => 0;
@@ -16,16 +14,13 @@ namespace EarthBound.World.Blocks
         public virtual string DisplayName => "Unknown Block";
         public virtual bool IsFlammable => false;
         public virtual string SoundCategory => "stone";
-        public virtual string Description => ""; // Описание для инвентаря
+        public virtual string Description => "";
+        public virtual bool IsItem => false;
+        public virtual int Opacity => IsTransparent ? 0 : 15;
 
-        // New helpers to replace BlockStats
-        public virtual bool IsItem => false; // Является ли это предметом (палка, меч)
-        public virtual int Opacity => IsTransparent ? 0 : 15; // Сколько света блокирует
-
-        // -- Initialization --
         public virtual void Initialize() { }
 
-        // -- Geometry Generation --
+        // Генерация меша (стандартный куб)
         public virtual void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos,
             List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
             WorldClass world)
@@ -38,25 +33,26 @@ namespace EarthBound.World.Blocks
             CheckFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world);
         }
 
-        // -- Collision --
         public virtual AABB GetBoundingBox(byte data)
         {
             if (!IsSolid) return new AABB(Vector3.Zero, Vector3.Zero);
             return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f));
         }
 
-        // -- Textures --
+        // Получение ID текстуры через Reflection ID
         public virtual int GetTextureLayer(Faces face, byte data)
         {
-            if (TextureData.BlockLayerIndices.ContainsKey((BlockType)Index))
+            // Здесь мы получаем ID текущего класса через поле Index, которое обязано быть у наследников
+            int myIndex = (int)this.GetType().GetField("Index").GetValue(null);
+
+            if (TextureData.BlockLayerIndices.ContainsKey((BlockType)myIndex))
             {
-                if (TextureData.BlockLayerIndices[(BlockType)Index].ContainsKey(face))
-                    return TextureData.BlockLayerIndices[(BlockType)Index][face];
+                if (TextureData.BlockLayerIndices[(BlockType)myIndex].ContainsKey(face))
+                    return TextureData.BlockLayerIndices[(BlockType)myIndex][face];
             }
             return 0;
         }
 
-        // -- Helpers --
         protected void CheckFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i neighborOffset,
             List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
             Chunk chunk, WorldClass world)

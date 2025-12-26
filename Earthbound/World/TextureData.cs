@@ -58,6 +58,8 @@ namespace EarthBound.World
 
             // Log
             AssignSideTopBot(BlockType.LOG, "blocks/wood/log_side.png", "blocks/wood/log_top.png", "blocks/wood/log_top.png");
+            AssignAll((BlockType)50, "blocks/stone/cobblestone.png"); // Используем текстуру булыжника для Stone Stairs
+            AssignAll((BlockType)51, "blocks/wood/planks.png");      // Используем текстуру досок для Planks Stairs
 
             // TNT
             AssignSideTopBot(BlockType.TNT, "blocks/utility/tnt_side.png", "blocks/utility/tnt_top.png", "blocks/utility/tnt_top.png");
