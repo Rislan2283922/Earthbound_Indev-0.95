@@ -1,4 +1,5 @@
-﻿using EarthBound.Graphics;
+﻿using EarthBound.World.Blocks;
+using EarthBound.Graphics;
 using OpenTK.Mathematics;
 using System.Collections.Generic;
 using System;
@@ -333,7 +334,7 @@ namespace EarthBound.World
         private void TrySpreadFire(Vector3i pos, Random rnd)
         {
             BlockType target = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-            if (BlockStats.IsFlammable(target))
+            if (BlocksManager.GetBlock(target).IsFlammable)
             {
                 if (rnd.NextDouble() < 0.4) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
             }
@@ -423,7 +424,7 @@ namespace EarthBound.World
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            if (!BlockStats.IsSolid(downBlock) && downBlock != type)
+            if (!BlocksManager.GetBlock(downBlock).IsSolid && downBlock != type)
             {
                 SetBlockSimple(down.X, down.Y, down.Z, type, 8);
                 return;
@@ -510,7 +511,7 @@ namespace EarthBound.World
         public bool IsBlockSolid(float x, float y, float z)
         {
             BlockType t = GetBlock(new Vector3(x, y, z));
-            return BlockStats.IsSolid(t);
+            return BlocksManager.GetBlock(t).IsSolid;
         }
         public bool IsWater(float x, float y, float z) => GetBlock(new Vector3(x, y, z)) == BlockType.WATER;
 

@@ -1,4 +1,5 @@
-﻿using EarthBound.Graphics;
+﻿using EarthBound.World.Blocks;
+using EarthBound.Graphics;
 using EarthBound.UI;
 using EarthBound.World;
 using OpenTK.Graphics.OpenGL4;
@@ -189,7 +190,7 @@ namespace EarthBound
             textRenderer.UpdateText(name);
             textRenderer.Render(x + 90, y + 20, 0.5f, uiRenderer.GetProjection());
 
-            EarthBound.World.Blocks.BlocksManager.GetBlock(stack.Type).Description;
+            string desc = BlocksManager.GetBlock(stack.Type).Description;
             string[] lines = desc.Split('\n');
             float textY = y + 50;
             foreach (var line in lines)
@@ -234,14 +235,14 @@ namespace EarthBound
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
 
-            handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
+            
 
             // Initialize Texture Array and Layers
             globalTextureArray = new TextureArray();
             TextureData.InitLayers(globalTextureArray);
             // --- NEW: INITIALIZE BLOCKS MANAGER ---
-            EarthBound.World.Blocks.BlocksManager.Initialize(globalTextureArray);
-
+            EarthBound.World.Blocks.BlocksManager.Initialize();
+            handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
             // Инициализация трещин
             crackVAO = new VAO();
             crackVAO.Bind();
@@ -444,7 +445,7 @@ namespace EarthBound
 
                                 if (bType != BlockType.AIR && bType != BlockType.WATER)
                                 {
-                                    string mat = BlockStats.GetSoundCategory(bType);
+                                    string mat = BlocksManager.GetBlock(bType).SoundCategory;
                                     audio.PlayFootstep(mat, camera.position, 0.5f);
                                 }
                             }
@@ -535,13 +536,13 @@ namespace EarthBound
                                 float hardness = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).Hardness;
                                 ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
                                 BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
-                                float speedMultiplier = BlockStats.GetMiningSpeed(toolType, targetType);
+                                float speedMultiplier = GetMiningSpeed(toolType, targetType);
 
                                 breakingTimer += dt * speedMultiplier;
                                 hitSoundTimer -= dt;
                                 if (hitSoundTimer <= 0)
                                 {
-                                    string mat = BlockStats.GetSoundCategory(targetType);
+                                    string mat = BlocksManager.GetBlock(targetType).SoundCategory;
                                     audio.PlayHitSound(mat, camera.position);
                                     hitSoundTimer = 0.25f;
                                 }
@@ -549,7 +550,7 @@ namespace EarthBound
                                 {
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
                                     world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
-                                    string mat = BlockStats.GetSoundCategory(targetType);
+                                    string mat = BlocksManager.GetBlock(targetType).SoundCategory;
                                     audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                     isBreaking = false;
                                     breakingTimer = 0;
@@ -629,7 +630,7 @@ namespace EarthBound
                                     }
                                 }
                                 // --- BLOCK PLACEMENT ---
-                                else if (!BlockStats.IsItem(current.Type))
+                                else if (!BlocksManager.GetBlock(current.Type).IsItem)
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                     Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
@@ -935,7 +936,7 @@ namespace EarthBound
             if (isBreaking && crackInit)
             {
                 BlockType targetType = world.GetBlock(new Vector3(breakingTarget.X, breakingTarget.Y, breakingTarget.Z));
-                float hardness = BlockStats.GetHardness(targetType);
+                float hardness = BlocksManager.GetBlock(targetType).Hardness;
                 if (hardness > 0)
                 {
                     int stage = (int)((breakingTimer / hardness) * 10.0f);
@@ -959,7 +960,7 @@ namespace EarthBound
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
                 Matrix4 handModel;
 
-                bool isFlat = BlockStats.IsItem(held.Type) ||
+                bool isFlat = BlocksManager.GetBlock(held.Type).IsItem ||
                               held.Type == BlockType.FLOWER_RED || held.Type == BlockType.FLOWER_YELLOW ||
                               held.Type == BlockType.MUSHROOM_RED || held.Type == BlockType.MUSHROOM_BROWN ||
                               held.Type == BlockType.DEAD_BUSH || held.Type == BlockType.FIRE;
@@ -1738,6 +1739,12 @@ namespace EarthBound
 
             // Выключаем режим трещин
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
+        }
+    
+        private float GetMiningSpeed(BlockType tool, BlockType target)
+        {
+            // Temporary simple implementation to fix compilation
+            return 1.0f; 
         }
     }
 }

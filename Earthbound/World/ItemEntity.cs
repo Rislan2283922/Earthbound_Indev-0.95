@@ -1,11 +1,12 @@
-﻿using EarthBound.Graphics;
+using EarthBound.World.Blocks;
+using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 namespace EarthBound.World
 {
-    internal class ItemEntity
+    public class ItemEntity
     {
         public Vector3 Position;
         public Vector3 Velocity;

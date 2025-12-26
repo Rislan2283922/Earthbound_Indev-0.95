@@ -1,10 +1,10 @@
-﻿using System;
+using System;
 using System.IO;
 using OpenTK.Graphics.OpenGL4;
 
 namespace EarthBound.Graphics
 {
-    internal class ShaderProgram
+    public class ShaderProgram
     {
         public int ID { get; private set; }
 

@@ -1,4 +1,5 @@
-﻿using EarthBound.World;
+﻿using EarthBound.World.Blocks;
+using EarthBound.World;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.GraphicsLibraryFramework;
