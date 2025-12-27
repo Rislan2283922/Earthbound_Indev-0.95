@@ -9,20 +9,16 @@ namespace EarthBound.World
         private int m_seed;
         private FastNoiseLite m_noise;
 
-        // Параметры генерации (Survivalcraft настройки)
-        private Vector2 m_oceanCorner;
-        private Vector2 m_mountainsOffset;
-        private Vector2 m_temperatureOffset;
-        private Vector2 m_humidityOffset;
+        // Настройки генерации
+        public const int OceanLevel = 60; // Чуть ниже середины (64), чтобы было больше суши, но глубокие океаны
+        private const int WorldHeight = Chunk.HEIGHT;
 
-        private const float TGOceanSlope = 0.006f;
-        private const float TGOceanSlopeVariation = 0.004f;
-        private const float TGIslandsFrequency = 0.01f;
-        private const float TGHillsStrength = 32f;
-        private const float TGMountainsStrength = 220f;
-        private const float TGTurbulenceStrength = 25f; // Чуть меньше для высоты 128
-
-        public const int OceanLevel = 64;
+        // Смещения шумов
+        private Vector2 m_offsetContinental;
+        private Vector2 m_offsetErosion;
+        private Vector2 m_offsetPV; // Peaks & Valleys
+        private Vector2 m_offsetTemp;
+        private Vector2 m_offsetHum;
 
         public TerrainGenerator(int seed)
         {
@@ -30,42 +26,39 @@ namespace EarthBound.World
             m_noise = new FastNoiseLite(seed);
 
             Random rnd = new Random(seed);
-            // Смещения для разнообразия мира
-            m_oceanCorner = new Vector2(-200f, -200f);
-            m_mountainsOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
-            m_temperatureOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
-            m_humidityOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
+            m_offsetContinental = new Vector2(rnd.Next(-10000, 10000), rnd.Next(-10000, 10000));
+            m_offsetErosion = new Vector2(rnd.Next(-10000, 10000), rnd.Next(-10000, 10000));
+            m_offsetPV = new Vector2(rnd.Next(-10000, 10000), rnd.Next(-10000, 10000));
+            m_offsetTemp = new Vector2(rnd.Next(-10000, 10000), rnd.Next(-10000, 10000));
+            m_offsetHum = new Vector2(rnd.Next(-10000, 10000), rnd.Next(-10000, 10000));
         }
 
-        // --- ГЛАВНЫЙ МЕТОД ГЕНЕРАЦИИ ЧАНКА ---
         public void FillChunk(Chunk chunk)
         {
-            // 1. Формирование ландшафта (Density Grid)
+            // 1. Ландшафт (Density)
             GenerateTerrainDensity(chunk);
 
-            // 2. Покраска поверхности (Камень -> Трава/Песок)
+            // 2. Биомы и Поверхность (Трава, Песок, Снег)
             GenerateSurface(chunk);
 
-            // 3. Декорации (Деревья, Растения)
+            // 3. Растительность (Деревья, Кактусы)
             DecorateChunk(chunk);
         }
 
+        // --- ЭТАП 1: ФОРМА МИРА (DENSITY) ---
         private void GenerateTerrainDensity(Chunk chunk)
         {
-            int sizeX = Chunk.SIZE;
-            int sizeZ = Chunk.SIZE;
-            int sizeY = Chunk.HEIGHT;
             int chunkX = (int)chunk.Position.X;
             int chunkZ = (int)chunk.Position.Z;
 
-            // Оптимизация: считаем плотность в сетке 4x4x8, затем интерполируем
+            // Интерполяция 4x4x8 для оптимизации
             int stepX = 4;
             int stepZ = 4;
             int stepY = 8;
 
-            int nodesX = sizeX / stepX + 1;
-            int nodesZ = sizeZ / stepZ + 1;
-            int nodesY = sizeY / stepY + 1;
+            int nodesX = Chunk.SIZE / stepX + 1;
+            int nodesZ = Chunk.SIZE / stepZ + 1;
+            int nodesY = Chunk.HEIGHT / stepY + 1;
 
             float[,,] densityGrid = new float[nodesX, nodesY, nodesZ];
 
@@ -76,39 +69,52 @@ namespace EarthBound.World
                     int wx = chunkX + x * stepX;
                     int wz = chunkZ + z * stepZ;
 
-                    float height = CalculateHeight(wx, wz);
-                    float mountainFactor = CalculateMountainRangeFactor(wx, wz);
+                    // Расчет высоты поверхности в этой колонне
+                    float terrainHeight = CalculateBaseHeight(wx, wz);
 
-                    float turbulenceFactor = MathUtils.Lerp(0.04f, 1f, MathUtils.Squish(mountainFactor, 0.84f, 1f));
+                    // Шум пещер (Cheese Noise)
+                    float caveNoiseFreq = 0.025f;
 
                     for (int y = 0; y < nodesY; y++)
                     {
                         int wy = y * stepY;
 
-                        // 3D шум для пещер и навесов
-                        float noiseVal = OctavedNoise(wx, wy, wz, 0.03f, 4, 2f, 0.5f);
-                        float turbulence = TGTurbulenceStrength * turbulenceFactor * MathUtils.Saturate(height - wy) * (2f * noiseVal - 1f);
+                        // Базовая плотность: (ВысотаПоверхности - ТекущаяВысота)
+                        // Если > 0, то мы под землей. Если < 0, то в воздухе.
+                        float density = terrainHeight - wy;
 
-                        float density = height - (wy + turbulence);
-                        density += MathUtils.Max(4f * (55f - wy), 0f); // Дно океана
+                        // Добавляем 3D шум для навесов и пещер
+                        // Используем Ridged для "дырявости"
+                        float noise3D = GetNoise3D(wx, wy, wz, 0.04f, 2) * 20.0f; // Амплитуда искажений
+
+                        // Пещеры: вырезаем плотность, если мы не на дне океана
+                        float caveVal = GetNoise3D(wx, wy * 1.5f, wz, caveNoiseFreq, 1);
+                        if (caveVal > 0.6f && wy > 5) // Порог пещер
+                        {
+                            density -= 100f; // Резко уменьшаем плотность -> воздух
+                        }
+                        else
+                        {
+                            density += noise3D;
+                        }
 
                         densityGrid[x, y, z] = density;
                     }
                 }
             }
 
-            // Интерполяция и установка блоков
-            for (int x = 0; x < sizeX; x++)
+            // Заполнение блоков по интерполированной сетке
+            for (int x = 0; x < Chunk.SIZE; x++)
             {
                 int gX = x / stepX; float fX = (float)(x % stepX) / stepX;
-                for (int z = 0; z < sizeZ; z++)
+                for (int z = 0; z < Chunk.SIZE; z++)
                 {
                     int gZ = z / stepZ; float fZ = (float)(z % stepZ) / stepZ;
-
-                    for (int y = 0; y < sizeY; y++)
+                    for (int y = 0; y < Chunk.HEIGHT; y++)
                     {
                         int gY = y / stepY; float fY = (float)(y % stepY) / stepY;
 
+                        // Трилинейная интерполяция
                         float d000 = densityGrid[gX, gY, gZ];
                         float d100 = densityGrid[gX + 1, gY, gZ];
                         float d010 = densityGrid[gX, gY + 1, gZ];
@@ -123,8 +129,18 @@ namespace EarthBound.World
                         float density = MathUtils.Lerp(lerpY0, lerpY1, fZ);
 
                         BlockType type = BlockType.AIR;
-                        if (density > 0) type = BlockType.STONE;
-                        else if (y <= OceanLevel) type = BlockType.WATER;
+
+                        if (density > 0)
+                        {
+                            type = BlockType.STONE;
+                        }
+                        else
+                        {
+                            // ВОДА: Если плотность <= 0 (воздух) И высота ниже уровня моря -> Вода
+                            if (y <= OceanLevel)
+                                type = BlockType.WATER;
+                        }
+
                         if (y == 0) type = BlockType.BEDROCK;
 
                         chunk.SetBlock(x, y, z, type);
@@ -133,6 +149,7 @@ namespace EarthBound.World
             }
         }
 
+        // --- ЭТАП 2: БИОМЫ И ПОВЕРХНОСТЬ ---
         private void GenerateSurface(Chunk chunk)
         {
             int chunkX = (int)chunk.Position.X;
@@ -145,208 +162,299 @@ namespace EarthBound.World
                     int wx = chunkX + x;
                     int wz = chunkZ + z;
 
-                    int temp = CalculateTemperature(wx, wz);
-                    int hum = CalculateHumidity(wx, wz);
+                    // Параметры биома
+                    float temp = GetTemperature(wx, wz);
+                    float hum = GetHumidity(wx, wz);
 
-                    // Находим верхний блок земли
-                    int topY = -1;
+                    // Ищем поверхность (самый верхний камень)
+                    int surfaceY = -1;
+                    int waterDepth = 0; // Для определения пляжей
+
                     for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                     {
                         BlockType t = chunk.GetBlockType(x, y, z);
-                        if (t == BlockType.STONE) { topY = y; break; }
-                        if (t == BlockType.WATER) break; // Под водой не меняем (пока что)
+                        if (t == BlockType.STONE)
+                        {
+                            surfaceY = y;
+                            break;
+                        }
+                        if (t == BlockType.WATER) waterDepth++;
                     }
 
-                    if (topY < 0) continue;
+                    if (surfaceY == -1) continue; // Бездна
 
-                    // Определение биома по SC
-                    BlockType surface = BlockType.GRASS;
-                    BlockType sub = BlockType.DIRT;
+                    // --- ОПРЕДЕЛЕНИЕ БИОМА ---
+                    BlockType topBlock = BlockType.GRASS;
+                    BlockType fillerBlock = BlockType.DIRT;
 
-                    // Пустыня
-                    if (temp > 10 && hum < 8) { surface = BlockType.SAND; sub = BlockType.SAND; }
-                    // Снега
-                    else if (temp < 4) { surface = BlockType.SNOW; sub = BlockType.DIRT; }
-                    // Пляж
-                    if (topY >= OceanLevel - 2 && topY <= OceanLevel + 2) { surface = BlockType.SAND; sub = BlockType.SAND; }
+                    // 1. Пляж (если рядом вода и высота низкая)
+                    bool isBeach = (surfaceY >= OceanLevel - 2 && surfaceY <= OceanLevel + 2);
 
-                    chunk.SetBlock(x, topY, z, surface);
-                    // Пара слоев под поверхностью
+                    if (isBeach)
+                    {
+                        // В холодном климате пляж каменистый или ледяной
+                        if (temp < 0.2f) { topBlock = BlockType.GRAVEL; fillerBlock = BlockType.GRAVEL; }
+                        else { topBlock = BlockType.SAND; fillerBlock = BlockType.SAND; }
+                    }
+                    else
+                    {
+                        // Обычные биомы
+                        if (temp < 0.3f) // SNOW BIOME
+                        {
+                            topBlock = BlockType.SNOW;
+                            // ФИКС ГРЯЗНЫХ СКЛОНОВ: Под снегом кладем камень или снег, чтобы сбоку не было земли
+                            fillerBlock = BlockType.STONE;
+                        }
+                        else if (temp > 0.7f && hum < 0.3f) // DESERT
+                        {
+                            topBlock = BlockType.SAND;
+                            fillerBlock = BlockType.SAND;
+                        }
+                        else if (hum < 0.2f) // SAVANNA / PLAINS
+                        {
+                            topBlock = BlockType.GRASS; // Цвет травы поменяет шейдер
+                            fillerBlock = BlockType.DIRT;
+                        }
+                        else if (hum > 0.6f) // FOREST / SWAMP
+                        {
+                            topBlock = BlockType.GRASS;
+                            fillerBlock = BlockType.DIRT;
+                        }
+                        // Default Plains
+                    }
+
+                    // Замена блоков поверхности
+                    chunk.SetBlock(x, surfaceY, z, topBlock);
+
+                    // Замена подслоя (3-4 блока вниз)
                     for (int d = 1; d < 4; d++)
                     {
-                        if (topY - d > 0 && chunk.GetBlockType(x, topY - d, z) == BlockType.STONE)
-                            chunk.SetBlock(x, topY - d, z, sub);
+                        if (surfaceY - d > 0 && chunk.GetBlockType(x, surfaceY - d, z) == BlockType.STONE)
+                        {
+                            chunk.SetBlock(x, surfaceY - d, z, fillerBlock);
+                        }
                     }
 
-                    // Лед
-                    if (temp < 2 && chunk.GetBlockType(x, OceanLevel, z) == BlockType.WATER)
-                        chunk.SetBlock(x, OceanLevel, z, BlockType.ICE);
+                    // Ледяная корка на воде
+                    if (temp < 0.15f && surfaceY < OceanLevel)
+                    {
+                        // Если над твердым блоком сразу вода, и мы на уровне моря -> Лед
+                        if (chunk.GetBlockType(x, OceanLevel, z) == BlockType.WATER)
+                            chunk.SetBlock(x, OceanLevel, z, BlockType.ICE);
+                    }
+
+                    // Дно океана (песок/гравий вместо травы)
+                    if (surfaceY < OceanLevel - 2)
+                    {
+                        chunk.SetBlock(x, surfaceY, z, BlockType.GRAVEL);
+                    }
                 }
             }
         }
 
+        // --- ЭТАП 3: РАСТИТЕЛЬНОСТЬ (ДЕРЕВЬЯ) ---
         private void DecorateChunk(Chunk chunk)
         {
-            Random rnd = new Random(chunk.Coord.GetHashCode() + 12345);
             int chunkX = (int)chunk.Position.X;
             int chunkZ = (int)chunk.Position.Z;
+            Random rnd = new Random(chunk.Coord.GetHashCode() * 12345);
 
-            // Определяем биом в центре чанка
-            int temp = CalculateTemperature(chunkX + 8, chunkZ + 8);
-            int hum = CalculateHumidity(chunkX + 8, chunkZ + 8);
+            // Количество попыток посадить дерево в чанке
+            int attempts = 5;
 
-            // Логика растительности
-            int treeCount = 0;
-            BlockType treeType = BlockType.LOG;
-            BlockType leavesType = BlockType.LEAVES;
-            bool snowy = false;
+            // Определяем биом центра чанка для плотности
+            float centerTemp = GetTemperature(chunkX + 8, chunkZ + 8);
+            float centerHum = GetHumidity(chunkX + 8, chunkZ + 8);
 
-            if (temp < 4) // Snow Biome
-            {
-                snowy = true;
-                if (hum > 8) treeCount = rnd.Next(2, 6); // Snowy Forest
-                else treeCount = rnd.Next(0, 1); // Snowy Plains
-                // Тут можно было бы использовать ChristmasTree, если логика готова
-            }
-            else if (temp > 10 && hum < 6) // Desert
-            {
-                // Кактусы (Dead Bush пока)
-                int bushCount = rnd.Next(2, 8);
-                for (int i = 0; i < bushCount; i++) PlacePlant(chunk, rnd, BlockType.DEAD_BUSH, BlockType.SAND);
-                return;
-            }
-            else // Temperate
-            {
-                if (hum > 8) treeCount = rnd.Next(6, 12); // Forest
-                else treeCount = rnd.Next(0, 2); // Plains
-            }
+            if (centerTemp < 0.3f) attempts = 2; // Snow (редкие елки)
+            else if (centerTemp > 0.7f && centerHum < 0.3f) attempts = 20; // Desert (кактусы/кусты)
+            else if (centerHum > 0.6f) attempts = 15; // Forest (много деревьев)
+            else attempts = 1; // Plains (мало)
 
-            // Сажаем деревья
-            for (int i = 0; i < treeCount; i++)
+            for (int i = 0; i < attempts; i++)
             {
-                int x = rnd.Next(2, Chunk.SIZE - 2);
+                int x = rnd.Next(2, Chunk.SIZE - 2); // Отступ от края, чтобы листва не резалась
                 int z = rnd.Next(2, Chunk.SIZE - 2);
-                // Ищем Y
-                for (int y = Chunk.HEIGHT - 5; y > OceanLevel; y--)
+                int wx = chunkX + x;
+                int wz = chunkZ + z;
+
+                // Находим поверхность
+                int y = -1;
+                for (int h = Chunk.HEIGHT - 2; h > OceanLevel; h--)
                 {
-                    BlockType under = chunk.GetBlockType(x, y, z);
-                    if (under == BlockType.GRASS || under == BlockType.DIRT || under == BlockType.SNOW)
+                    BlockType t = chunk.GetBlockType(x, h, z);
+                    if (t != BlockType.AIR && t != BlockType.WATER && t != BlockType.LOG && t != BlockType.LEAVES)
                     {
-                        GenerateTree(chunk, x, y + 1, z, rnd, snowy);
+                        y = h + 1; // Блок над землей
                         break;
                     }
                 }
-            }
 
-            // Трава и цветы
-            if (temp > 4 && hum > 4)
-            {
-                int flowerCount = rnd.Next(5, 15);
-                for (int i = 0; i < flowerCount; i++)
+                if (y == -1) continue;
+
+                BlockType soil = chunk.GetBlockType(x, y - 1, z);
+
+                // --- ГЕНЕРАЦИЯ ПО БИОМАМ ---
+                float localTemp = GetTemperature(wx, wz);
+                float localHum = GetHumidity(wx, wz);
+
+                // 1. Пустыня (Кактусы / Мертвые кусты)
+                if (localTemp > 0.7f && localHum < 0.3f)
                 {
-                    BlockType flower = rnd.Next(2) == 0 ? BlockType.FLOWER_RED : BlockType.FLOWER_YELLOW;
-                    PlacePlant(chunk, rnd, flower, BlockType.GRASS);
+                    if (soil == BlockType.SAND)
+                    {
+                        if (rnd.NextDouble() < 0.3)
+                            chunk.SetBlock(x, y, z, BlockType.DEAD_BUSH);
+                        else
+                        {
+                            // "Кактус" из зеленой шерсти или листвы (заглушка, если нет блока кактуса)
+                            // Используем DEAD_BUSH как заглушку, либо ChristmasTree как "пальму"
+                        }
+                    }
+                }
+                // 2. Снежный биом (Елки)
+                else if (localTemp < 0.3f)
+                {
+                    if (soil == BlockType.SNOW || soil == BlockType.DIRT || soil == BlockType.STONE)
+                    {
+                        // Рождественская елка (если есть блок) или обычное дерево
+                        if (rnd.NextDouble() < 0.1) // Редкие елки
+                        {
+                            // Генерируем структуру елки
+                            GrowTree(chunk, x, y, z, 5, BlockType.LOG, BlockType.LEAVES, true);
+                        }
+                    }
+                }
+                // 3. Лес / Равнины (Дубы)
+                else
+                {
+                    if (soil == BlockType.GRASS || soil == BlockType.DIRT)
+                    {
+                        GrowTree(chunk, x, y, z, rnd.Next(4, 7), BlockType.LOG, BlockType.LEAVES, false);
+                    }
                 }
             }
         }
 
-        private void PlacePlant(Chunk chunk, Random rnd, BlockType plant, BlockType soil)
+        private void GrowTree(Chunk chunk, int x, int y, int z, int height, BlockType log, BlockType leaves, bool snowy)
         {
-            int x = rnd.Next(Chunk.SIZE);
-            int z = rnd.Next(Chunk.SIZE);
-            for (int y = Chunk.HEIGHT - 2; y > OceanLevel; y--)
-            {
-                if (chunk.GetBlockType(x, y, z) == soil && chunk.GetBlockType(x, y + 1, z) == BlockType.AIR)
-                {
-                    chunk.SetBlock(x, y + 1, z, plant);
-                    break;
-                }
-            }
-        }
+            // Проверка места (ствол)
+            for (int i = 0; i < height; i++)
+                if (chunk.GetBlockType(x, y + i, z) != BlockType.AIR) return;
 
-        private void GenerateTree(Chunk chunk, int x, int y, int z, Random rnd, bool snowy)
-        {
-            int h = rnd.Next(4, 7);
             // Ствол
-            for (int i = 0; i < h; i++) chunk.SetBlock(x, y + i, z, BlockType.LOG);
+            for (int i = 0; i < height; i++)
+                chunk.SetBlock(x, y + i, z, log);
 
             // Листва
-            int leafStart = y + h - 3;
-            int leafTop = y + h + 1;
-            for (int ly = leafStart; ly <= leafTop; ly++)
+            int leafStart = height - 2;
+            for (int ly = y + leafStart; ly <= y + height + 1; ly++)
             {
-                int r = (ly == leafTop) ? 2 : 3;
-                if (ly == leafStart) r = 2;
+                int r = (ly > y + height) ? 1 : 2; // Верхушка уже
+
                 for (int lx = x - r; lx <= x + r; lx++)
                 {
                     for (int lz = z - r; lz <= z + r; lz++)
                     {
-                        if (Math.Abs(lx - x) > 1 && Math.Abs(lz - z) > 1 && (lx - x) * (lx - x) + (lz - z) * (lz - z) > r * r + 1) continue;
+                        // Скругление углов
+                        if (Math.Abs(lx - x) == r && Math.Abs(lz - z) == r && r > 1) continue;
 
-                        if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
+                        if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE && ly < Chunk.HEIGHT)
                         {
-                            chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
-                            if (snowy && rnd.NextDouble() < 0.4 && chunk.GetBlockType(lx, ly + 1, lz) == BlockType.AIR)
-                                chunk.SetBlock(lx, ly + 1, lz, BlockType.SNOW_LAYER);
+                            if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
+                            {
+                                chunk.SetBlock(lx, ly, lz, leaves);
+                                // Снег на листве
+                                if (snowy && ly + 1 < Chunk.HEIGHT && chunk.GetBlockType(lx, ly + 1, lz) == BlockType.AIR)
+                                    chunk.SetBlock(lx, ly + 1, lz, BlockType.SNOW_LAYER);
+                            }
                         }
                     }
                 }
             }
         }
 
-        // --- MATH HELPERS (Survivalcraft Logic) ---
-        public float CalculateHeight(float x, float z)
+        // --- МАТЕМАТИКА ЛАНДШАФТА ---
+
+        public float CalculateBaseHeight(float x, float z)
         {
-            float sx = m_oceanCorner.X + 100f * OctavedNoise(z, 0f, 0.005f, 4, 1.95f, 1f);
-            float sz = m_oceanCorner.Y + 100f * OctavedNoise(0f, x, 0.005f, 4, 1.95f, 1f);
-            float dist = MathUtils.Min(x - sx, z - sz);
+            // 1. Континентальность (Океан vs Суша)
+            // Используем очень низкую частоту для больших океанов
+            float continental = GetNoise(x, z, 0.002f, 3, m_offsetContinental);
 
-            float slope = TGOceanSlope + TGOceanSlopeVariation * MathUtils.PowSign(2f * OctavedNoise(x, z, 0.01f, 1, 2f, 0.5f) - 1f, 0.5f);
-            float islands = MathUtils.Saturate(MathUtils.Sin(TGIslandsFrequency * dist));
+            // 2. Эрозия (Горы vs Равнины)
+            float erosion = GetNoise(x, z, 0.005f, 4, m_offsetErosion); // Ridged? Нет, обычный шум тут проще контролировать
 
-            float baseH = -50f * MathUtils.Saturate(MathUtils.Saturate((0f - slope) * dist) - 0.85f * islands) + 64f;
+            // 3. Peaks & Valleys (Детали)
+            float pv = GetNoise(x, z, 0.02f, 2, m_offsetPV);
 
-            float mountainFactor = CalculateMountainRangeFactor(x, z);
-            float hills = TGHillsStrength * OctavedNoise(x, z, 0.014f, 1, 2f, 0.5f);
-            float mountains = TGMountainsStrength * MathUtils.Squish(mountainFactor, 0.85f, 1f) * (OctavedNoise(x, z, 0.003f, 3, 2f, 0.55f) * 2f - 1f);
+            // --- ФОРМИРОВАНИЕ ВЫСОТЫ ---
 
-            return baseH + hills + mountains;
+            // Базовый уровень дна океана и суши
+            float height = 50;
+
+            // continental: -1 (глубокий океан) ... 0 (берег) ... 1 (высокие горы)
+
+            if (continental < -0.2f)
+            {
+                // ОКЕАН
+                // Плавно спускаемся от 60 до 30
+                float depth = MathUtils.Squish(continental, -0.2f, -1.0f); // 0 (берег) -> 1 (дно)
+                height = MathUtils.Lerp(OceanLevel - 2, 30, depth);
+            }
+            else
+            {
+                // СУША
+                // Базовая равнина
+                height = OceanLevel + 2 + (erosion * 10f); // 62..72
+
+                // Горы: если continental высокий И erosion высокий
+                if (continental > 0.4f)
+                {
+                    float mountainFactor = (continental - 0.4f) * 2.0f; // 0..1.2
+                    // Ridged noise effect manually
+                    float jagged = Math.Abs(pv);
+                    height += mountainFactor * 60f * jagged; // + до 60 блоков высоты
+                }
+                else
+                {
+                    // Холмы
+                    height += pv * 5f;
+                }
+            }
+
+            return height;
         }
 
-        public float CalculateMountainRangeFactor(float x, float z) => OctavedNoise(x + m_mountainsOffset.X, z + m_mountainsOffset.Y, 0.0006f, 3, 1.91f, 0.75f);
-
-        public int CalculateTemperature(float x, float z)
+        // Хелперы для биомов
+        public float GetTemperature(float x, float z)
         {
-            float v = OctavedNoise(x + m_temperatureOffset.X, z + m_temperatureOffset.Y, 0.0015f, 2, 2f, 0.6f);
-            return MathUtils.Clamp((int)(MathUtils.Saturate(3f * v - 0.6f) * 16f), 0, 15);
+            // Используем шум + зависимость от координат (на юге теплее, лол, или просто рандом)
+            return (GetNoise(x, z, 0.001f, 2, m_offsetTemp) + 1f) * 0.5f; // 0..1
         }
 
-        public int CalculateHumidity(float x, float z)
+        public float GetHumidity(float x, float z)
         {
-            float v = OctavedNoise(x + m_humidityOffset.X, z + m_humidityOffset.Y, 0.0012f, 2, 2f, 0.6f);
-            return MathUtils.Clamp((int)(MathUtils.Saturate(3f * v - 0.4f) * 16f), 0, 15);
+            return (GetNoise(x, z, 0.001f, 2, m_offsetHum) + 1f) * 0.5f; // 0..1
         }
 
-        private float OctavedNoise(float x, float z, float freq, int octaves, float lacunarity, float persistence)
+        // Обертки для шума
+        private float GetNoise(float x, float z, float freq, int octaves, Vector2 offset)
         {
             m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             m_noise.SetFrequency(freq);
             m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
             m_noise.SetFractalOctaves(octaves);
-            m_noise.SetFractalLacunarity(lacunarity);
-            m_noise.SetFractalGain(persistence);
-            return (m_noise.GetNoise(x, z) + 1f) * 0.5f;
+            return m_noise.GetNoise(x + offset.X, z + offset.Y);
         }
 
-        private float OctavedNoise(float x, float y, float z, float freq, int octaves, float lacunarity, float persistence)
+        private float GetNoise3D(float x, float y, float z, float freq, int octaves)
         {
             m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
             m_noise.SetFrequency(freq);
             m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
             m_noise.SetFractalOctaves(octaves);
-            m_noise.SetFractalLacunarity(lacunarity);
-            m_noise.SetFractalGain(persistence);
-            return (m_noise.GetNoise(x, y, z) + 1f) * 0.5f;
+            return m_noise.GetNoise(x, y, z);
         }
     }
 }

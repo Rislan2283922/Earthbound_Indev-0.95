@@ -66,30 +66,38 @@ namespace EarthBound.World
         // Возвращает высоту поверхности в данной точке (ПЛАВНАЯ ВЕРСИЯ)
         public float GetTerrainHeight(float x, float z, out BiomeType biome)
         {
-            // Проксируем вызов в генератор
-            float height = Generator.CalculateHeight(x, z);
+            // 1. Используем CalculateBaseHeight (который мы только что сделали public)
+            float height = Generator.CalculateBaseHeight(x, z);
 
-            // Простейшее определение для совместимости со спавном
-            int temp = Generator.CalculateTemperature(x, z);
+            // 2. Используем GetTemperature (возвращает float 0.0-1.0)
+            float temp = Generator.GetTemperature(x, z);
+
+            // Простая логика биома для спавна
             biome = BiomeType.PLAINS;
-            if (temp < 4) biome = BiomeType.SNOWY_PLAINS;
-            if (temp > 10) biome = BiomeType.DESERT;
+            if (temp < 0.3f) biome = BiomeType.SNOWY_PLAINS;
+            if (temp > 0.7f) biome = BiomeType.DESERT;
+
+            // TerrainGenerator.OceanLevel теперь константа, обращаемся через имя класса
             if (height < TerrainGenerator.OceanLevel) biome = BiomeType.OCEAN;
 
             return height;
         }
 
-        // Возвращает цвет травы/листвы для точки
         public Vector3 GetBiomeColor(float x, float z)
         {
-            int temp = Generator.CalculateTemperature(x, z);
-            int hum = Generator.CalculateHumidity(x, z);
+            // Используем новые методы GetTemperature / GetHumidity (float)
+            float temp = Generator.GetTemperature(x, z);
+            float hum = Generator.GetHumidity(x, z);
 
-            if (temp < 4) return new Vector3(1.2f, 1.2f, 1.2f); // Снег (белый)
-            if (temp > 10 && hum < 6) return new Vector3(0.76f, 0.65f, 0.35f); // Пустыня
-            if (hum > 8) return new Vector3(0.3f, 0.7f, 0.2f); // Лес
+            // Логика цветов под новые значения (0.0 ... 1.0)
+            if (temp < 0.3f) return new Vector3(1.2f, 1.2f, 1.2f); // Снег
+            if (temp > 0.7f && hum < 0.3f) return new Vector3(0.76f, 0.65f, 0.35f); // Пустыня
+            if (hum > 0.6f && temp > 0.4f) return new Vector3(0.2f, 0.5f, 0.2f); // Лес
+
             return new Vector3(0.4f, 0.8f, 0.3f); // Равнина
         }
+
+
 
 
         public bool GenerateSpawnArea(int radius)
