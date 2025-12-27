@@ -39,17 +39,26 @@ namespace EarthBound.UI
             GL.BindVertexArray(0);
         }
 
-        public void UpdateText(string text)
+        // Изменили void на float, чтобы возвращать ширину
+        public float UpdateText(string text)
         {
             int w = 1024; int h = 128;
             bmpW = w; bmpH = h;
+            float measuredWidth = 0f;
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
                 gfx.Clear(Color.Transparent);
+                gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
                 {
+                    // Измеряем ширину
+                    SizeF size = gfx.MeasureString(text, font);
+                    measuredWidth = size.Width;
+
+                    // Рисуем
                     gfx.DrawString(text, font, Brushes.Black, 2, 2);
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
@@ -62,7 +71,13 @@ namespace EarthBound.UI
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
                 bmp.UnlockBits(data);
             }
+
+            // === ФИКС ===
+            // Добавляем 50 пикселей "запаса", чтобы компенсировать отступы и неточность шрифта.
+            // Теперь игра будет думать, что текст длиннее, и сдвигать его сильнее влево.
+            return measuredWidth + 50.0f;
         }
+
 
         public void Render(float x, float y, float scale, Matrix4 projection)
         {

@@ -990,25 +990,21 @@ namespace EarthBound
                     // --- F3 DEBUG INFO ---
                     if (showDebugInfo)
                     {
-                        // Формируем текст
                         string debugText = $"FPS: {fps} | TPS: {tps} | Ticks: {totalTicks}\n" +
                                            $"XYZ: {camera.position.X:0.0} / {camera.position.Y:0.0} / {camera.position.Z:0.0}";
 
-                        textRenderer.UpdateText(debugText);
+                        // Получаем ширину (теперь она с запасом +50px)
+                        float rawWidth = textRenderer.UpdateText(debugText);
 
                         float textScale = 0.5f;
 
-                        // Ищем самую длинную строку, чтобы сдвинуть текст влево
-                        string[] lines = debugText.Split('\n');
-                        int maxLen = 0;
-                        foreach (var line in lines) if (line.Length > maxLen) maxLen = line.Length;
+                        // Считаем итоговую ширину на экране
+                        float finalWidth = rawWidth * textScale;
 
-                        // ИСПРАВЛЕНИЕ: Берем 20 пикселей на символ (было 14), 
-                        // чтобы текст гарантированно влез и не обрезался справа
-                        float textWidth = maxLen * (20f * textScale);
+                        // Позиция X: Ширина экрана - Ширина текста - Отступ(15)
+                        float xPos = Size.X - finalWidth - 15;
 
-                        // Рисуем в правом верхнем углу
-                        textRenderer.Render(Size.X - textWidth - 10, 10, textScale, uiRenderer.GetProjection());
+                        textRenderer.Render(xPos, 10, textScale, uiRenderer.GetProjection());
                     }
                     break;
             }
