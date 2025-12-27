@@ -13,7 +13,7 @@ namespace EarthBound.World
     {
         public const int SIZE = 16;
         public const int HEIGHT = 128;
-        public const int SEA_LEVEL = 40;
+        public const int SEA_LEVEL = 64;
 
         public Vector2i Coord;
         public Vector3 Position;
@@ -150,114 +150,11 @@ namespace EarthBound.World
 
         public void GenerateBlocks(WorldClass world)
         {
-            Random rnd = new Random(Coord.GetHashCode());
-
-            for (int x = 0; x < SIZE; x++)
-            {
-                for (int z = 0; z < SIZE; z++)
-                {
-                    float gx = Position.X + x;
-                    float gz = Position.Z + z;
-
-                    BiomeType biome;
-                    float height = world.GetTerrainHeight(gx, gz, out biome);
-                    int h = (int)height;
-
-                    for (int y = 0; y < HEIGHT; y++)
-                    {
-                        BlockType type = BlockType.AIR;
-                        byte data = 0;
-
-                        if (y <= h)
-                        {
-                            if (y == 0) type = BlockType.BEDROCK;
-                            else if (y < h - 4) type = BlockType.STONE;
-                            else
-                            {
-                                if (biome == BiomeType.DESERT) type = BlockType.SAND;
-                                else if (biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST)
-                                {
-                                    if (y == h) type = BlockType.SNOW;
-                                    else type = BlockType.DIRT;
-                                }
-                                else if (biome == BiomeType.MOUNTAINS)
-                                {
-                                    if (y == h && y > 95) type = BlockType.SNOW;
-                                    else type = BlockType.STONE;
-                                }
-                                else
-                                {
-                                    if (y == h) type = BlockType.GRASS;
-                                    else type = BlockType.DIRT;
-                                }
-                            }
-                        }
-                        else if (y <= SEA_LEVEL)
-                        {
-                            if (biome == BiomeType.FROZEN_OCEAN || biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST)
-                            {
-                                if (y == SEA_LEVEL) type = BlockType.ICE;
-                                else { type = BlockType.WATER; data = 8; }
-                            }
-                            else
-                            {
-                                type = BlockType.WATER; data = 8;
-                            }
-                        }
-                        else
-                        {
-                            if (y == h + 1)
-                            {
-                                if ((biome == BiomeType.SNOWY_PLAINS || biome == BiomeType.SNOWY_FOREST || biome == BiomeType.MOUNTAINS) && h >= SEA_LEVEL)
-                                {
-                                    if (rnd.NextDouble() < 0.95)
-                                    {
-                                        type = BlockType.SNOW_LAYER;
-                                        data = (byte)rnd.Next(0, 2);
-                                    }
-                                }
-                                else if ((biome == BiomeType.FOREST || biome == BiomeType.PLAINS) && h >= SEA_LEVEL)
-                                {
-                                    double roll = rnd.NextDouble();
-                                    if (roll < 0.008) type = (rnd.Next(2) == 0) ? BlockType.FLOWER_RED : BlockType.FLOWER_YELLOW;
-                                    else if (biome == BiomeType.FOREST && roll < 0.018) type = (rnd.Next(2) == 0) ? BlockType.MUSHROOM_RED : BlockType.MUSHROOM_BROWN;
-                                }
-                            }
-                        }
-                        chunkBlocks[x, y, z] = new ChunkBlock(type, data);
-                    }
-                }
-            }
-
-            // --- Trees ---
-            BiomeType centerBiome = world.GetBiome(world.TemperatureNoise.GetNoise(Position.X + 8, Position.Z + 8), 0, 0);
-            int treeCount = 0;
-            if (centerBiome == BiomeType.FOREST) treeCount = rnd.Next(4, 9);
-            else if (centerBiome == BiomeType.SNOWY_FOREST) treeCount = rnd.Next(4, 9);
-            else if (centerBiome == BiomeType.PLAINS || centerBiome == BiomeType.SNOWY_PLAINS) treeCount = rnd.Next(0, 2);
-
-            for (int t = 0; t < treeCount; t++)
-            {
-                int tx = rnd.Next(3, SIZE - 3);
-                int tz = rnd.Next(3, SIZE - 3);
-                int groundY = -1;
-                for (int y = HEIGHT - 2; y > 0; y--)
-                {
-                    BlockType bt = chunkBlocks[tx, y, tz].Type;
-                    if (bt == BlockType.GRASS || bt == BlockType.DIRT || bt == BlockType.SNOW) { groundY = y; break; }
-                    if (bt == BlockType.WATER || bt == BlockType.SAND) break;
-                }
-
-                if (groundY != -1)
-                {
-                    float gx = Position.X + tx;
-                    float gz = Position.Z + tz;
-                    BiomeType b = world.GetBiome(world.TemperatureNoise.GetNoise(gx, gz), 0, 0);
-                    bool snowy = (b == BiomeType.SNOWY_FOREST || b == BiomeType.SNOWY_PLAINS);
-                    if (b != BiomeType.DESERT) GenerateTree(tx, groundY + 1, tz, rnd, snowy);
-                }
-            }
+            // Теперь всю работу делает TerrainGenerator
+            // Он сам рассчитает плотность, пещеры, биомы и поставит деревья.
+            world.Generator.FillChunk(this);
         }
+
 
         private void GenerateTree(int x, int y, int z, Random rnd, bool snowy)
         {

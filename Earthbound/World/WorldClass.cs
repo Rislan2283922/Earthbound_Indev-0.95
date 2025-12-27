@@ -28,12 +28,7 @@ namespace EarthBound.World
         private ViewFrustum viewFrustum = new ViewFrustum();
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
-        // ШУМЫ
-        public FastNoiseLite ContinentalNoise; // Высота (Океан/Суша)
-        public FastNoiseLite PeaksNoise;       // Горы
-        public FastNoiseLite TemperatureNoise; // Холод/Тепло
-        public FastNoiseLite HumidityNoise;    // Сухо/Влажно
-        public FastNoiseLite CaveNoise;        // Пещеры (пока не юзаем активно, но пусть будет)
+        public TerrainGenerator Generator;
 
         private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
         private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
@@ -52,29 +47,8 @@ namespace EarthBound.World
             this.worldName = worldName;
             lighting = new LightingEngine(this);
 
-            // 1. Continental Noise (Land vs Ocean) - Smoother
-            ContinentalNoise = new FastNoiseLite(seed);
-            ContinentalNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            ContinentalNoise.SetFrequency(0.002f); // Lower freq for larger oceans/continents
-            ContinentalNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            ContinentalNoise.SetFractalOctaves(3); // Less detail for smoother transitions
-
-            // 2. Peaks Noise (Mountains) - Much rarer and larger
-            PeaksNoise = new FastNoiseLite(seed + 1);
-            PeaksNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            PeaksNoise.SetFrequency(0.003f); // Lower freq = wider mountains
-            PeaksNoise.SetFractalType(FastNoiseLite.FractalType.Ridged);
-            PeaksNoise.SetFractalOctaves(4);
-
-            // 3. Temperature (Biome distribution)
-            TemperatureNoise = new FastNoiseLite(seed + 2);
-            TemperatureNoise.SetNoiseType(FastNoiseLite.NoiseType.Perlin);
-            TemperatureNoise.SetFrequency(0.0015f); // Very slow transition
-
-            // 4. Humidity
-            HumidityNoise = new FastNoiseLite(seed + 3);
-            HumidityNoise.SetNoiseType(FastNoiseLite.NoiseType.Perlin);
-            HumidityNoise.SetFrequency(0.0015f);
+            // Инициализация нового генератора
+            Generator = new TerrainGenerator(seed);
         }
 
         public BiomeType GetBiome(float temp, float humidity, float heightNoise)
@@ -92,85 +66,31 @@ namespace EarthBound.World
         // Возвращает высоту поверхности в данной точке (ПЛАВНАЯ ВЕРСИЯ)
         public float GetTerrainHeight(float x, float z, out BiomeType biome)
         {
-            float cont = ContinentalNoise.GetNoise(x, z); // Континенты (-1..1)
-            float peaks = PeaksNoise.GetNoise(x, z);      // Рельеф (-1..1)
+            // Проксируем вызов в генератор
+            float height = Generator.CalculateHeight(x, z);
 
-            // --- 1. РАСЧЕТ ВЫСОТЫ (Плавный) ---
+            // Простейшее определение для совместимости со спавном
+            int temp = Generator.CalculateTemperature(x, z);
+            biome = BiomeType.PLAINS;
+            if (temp < 4) biome = BiomeType.SNOWY_PLAINS;
+            if (temp > 10) biome = BiomeType.DESERT;
+            if (height < TerrainGenerator.OceanLevel) biome = BiomeType.OCEAN;
 
-            // Базовая высота дна океана и суши
-            float baseHeight = 45;
-
-            // Фактор океана (sigmoid для плавного берега)
-            // Если cont < 0, мы уходим под воду. Если > 0, мы на суше.
-            float landFactor = cont;
-
-            // Делаем берег более плавным (S-curve)
-            float landSmooth = (float)Math.Tanh(landFactor * 3.0f);
-
-            // Высота ландшафта (без гор)
-            float terrainHeight = baseHeight + (landSmooth * 30.0f); // +/- 30 блоков от уровня моря
-
-            // Фактор гор (Peaks)
-            // Мы используем peaks не как переключатель, а как множитель высоты
-            // Ridged noise дает острые пики.
-            float mountainInfluence = (peaks + 0.5f);
-            if (mountainInfluence < 0) mountainInfluence = 0;
-
-            // Возводим в степень, чтобы горы были редкими, но высокими
-            mountainInfluence = mountainInfluence * mountainInfluence * mountainInfluence; // ^3
-
-            // Но горы растут только на суше (landSmooth > 0.1)
-            float landMask = Math.Max(0, landSmooth);
-
-            // Финальная высота = Ландшафт + (Горы * Суша)
-            float finalHeight = terrainHeight + (mountainInfluence * 60.0f * landMask);
-
-            // --- 2. ОПРЕДЕЛЕНИЕ БИОМА (На основе высоты и климата) ---
-            float temp = TemperatureNoise.GetNoise(x, z);
-            float hum = HumidityNoise.GetNoise(x, z);
-
-            // Если высоко - это горы (независимо от температуры внизу)
-            if (finalHeight > 85)
-            {
-                biome = BiomeType.MOUNTAINS;
-            }
-            // Если низко - океан
-            else if (finalHeight < 43)
-            {
-                biome = temp < -0.3f ? BiomeType.FROZEN_OCEAN : BiomeType.OCEAN;
-            }
-            // Иначе суша
-            else
-            {
-                biome = GetBiome(temp, hum, 0); // Высота 0, так как мы уже определили горы выше
-            }
-
-            return finalHeight;
+            return height;
         }
 
         // Возвращает цвет травы/листвы для точки
         public Vector3 GetBiomeColor(float x, float z)
         {
-            float temp = TemperatureNoise.GetNoise(x, z);
-            float hum = HumidityNoise.GetNoise(x, z);
-            BiomeType b = GetBiome(temp, hum, ContinentalNoise.GetNoise(x, z));
+            int temp = Generator.CalculateTemperature(x, z);
+            int hum = Generator.CalculateHumidity(x, z);
 
-            switch (b)
-            {
-                case BiomeType.DESERT: return new Vector3(0.76f, 0.65f, 0.35f);
-                case BiomeType.SNOWY_PLAINS:
-                case BiomeType.SNOWY_FOREST:
-                case BiomeType.FROZEN_OCEAN:
-                case BiomeType.MOUNTAINS:
-                    // Чисто белый, чтобы текстура травы стала серой (как снег)
-                    // Текстура grass_side черно-белая маска, поэтому белый цвет сделает ее белой/светло-серой.
-                    return new Vector3(1.5f, 1.5f, 1.5f); // Чуть ярче 1.0, чтобы компенсировать серость текстуры
-
-                case BiomeType.FOREST: return new Vector3(0.3f, 0.7f, 0.2f);
-                case BiomeType.PLAINS: return new Vector3(0.45f, 0.75f, 0.25f);
-                default: return new Vector3(0.4f, 0.8f, 0.3f);
-            }
+            if (temp < 4) return new Vector3(1.2f, 1.2f, 1.2f); // Снег (белый)
+            if (temp > 10 && hum < 6) return new Vector3(0.76f, 0.65f, 0.35f); // Пустыня
+            if (hum > 8) return new Vector3(0.3f, 0.7f, 0.2f); // Лес
+            return new Vector3(0.4f, 0.8f, 0.3f); // Равнина
         }
+
 
         public bool GenerateSpawnArea(int radius)
         {
