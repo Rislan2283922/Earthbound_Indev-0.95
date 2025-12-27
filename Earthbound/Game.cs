@@ -219,12 +219,13 @@ namespace EarthBound
             if (audio != null) audio.Dispose();
             // Delete Texture Array resources if needed (optional)
             base.OnClosing(e);
+            Settings.Save();
         }
 
         protected override void OnLoad()
         {
             base.OnLoad();
-
+            Settings.Load();
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
             GL.CullFace(TriangleFace.Back);
@@ -304,11 +305,18 @@ namespace EarthBound
             savedWorlds = SaveManager.GetWorlds();
             skyRenderer = new SkyRenderer();
             worldTime = new WorldTime();
+            if (Settings.IsFullscreen)
+            {
+                WindowState = WindowState.Fullscreen;
+            }
         }
+
 
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
             base.OnUpdateFrame(args);
+            bool isMenu = (CurrentState != GameState.Playing && CurrentState != GameState.Paused && CurrentState != GameState.InventoryOpen && CurrentState != GameState.Dead);
+            audio.UpdateMusic((float)args.Time, isMenu, Settings.MusicVolume);
 
             // --- TICK SYSTEM LOGIC ---
             accumulatedTime += args.Time;
@@ -948,22 +956,18 @@ namespace EarthBound
 
         private void RenderVersionWatermark()
         {
-            // 1. ВАЖНО: Включаем режим 2D (отключаем тест глубины), 
-            // иначе текст может перекрыться фоном или не отрисоваться
             uiRenderer.Prepare();
 
             textRenderer.UpdateText(GAME_VERSION);
 
             float scale = 0.35f;
 
-            // 2. ИСПРАВЛЕННЫЙ РАСЧЕТ ШИРИНЫ
-            // Шрифт жирный, берем 22 пикселя на символ (с запасом), умножаем на масштаб
+            // Расчет ширины
             float charWidth = 22.0f * scale;
             float totalWidth = GAME_VERSION.Length * charWidth;
 
-            // X: Ширина экрана - Ширина текста - Отступ
-            float x = Size.X - totalWidth - 10;
-            // Y: Самый низ экрана - Высота строки (примерно 30 при таком масштабе)
+            // X: Сдвинул левее (было -10, стало -35)
+            float x = Size.X - totalWidth - 35;
             float y = Size.Y - 25;
 
             textRenderer.Render(x, y, scale, uiRenderer.GetProjection());
@@ -1279,8 +1283,10 @@ namespace EarthBound
 
             // Заголовок
             string title = "EARTHBOUND";
-            float titleWidth = textRenderer.UpdateText(title);
-            textRenderer.Render((Size.X - titleWidth) / 2, 100, 1.5f, uiRenderer.GetProjection());
+            // Учитываем масштаб 1.5 при расчете ширины!
+            float rawW = textRenderer.UpdateText(title);
+            float realW = rawW * 1.5f;
+            textRenderer.Render((Size.X - realW) / 2, 100, 1.5f, uiRenderer.GetProjection());
 
             float cx = (Size.X - 400) / 2;
             float startY = Size.Y / 2 - 50;
@@ -1336,63 +1342,63 @@ namespace EarthBound
         private void RenderSettings()
         {
             uiRenderer.Prepare();
+            // Фон: если пришли из меню - плитка, если из игры - затемнение
+            if (previousState == GameState.MainMenu) uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+            else uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
 
-            // Background logic:
-            // If we came from Main Menu -> Draw opaque tiled background
-            // If we came from Pause -> Draw transparent overlay (so we see the game behind)
-            if (previousState == GameState.MainMenu)
-            {
-                uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-            }
-            else
-            {
-                // Dark overlay over the game world
-                uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
-            }
-
-            textRenderer.UpdateText("SETTINGS");
-            textRenderer.Render((Size.X / 2) - 100, 50, 1.0f, uiRenderer.GetProjection());
+            // Заголовок
+            string title = "SETTINGS";
+            float tw = textRenderer.UpdateText(title);
+            textRenderer.Render((Size.X - tw) / 2, 50, 1.0f, uiRenderer.GetProjection());
 
             float cx = (Size.X - 400) / 2;
-            float sliderY = 200;
+            float y = 150;
+            float gap = 80;
 
-            // --- RENDER DISTANCE SLIDER LOGIC ---
+            // 1. Render Distance (INT)
+            DrawSettingSlider("Render Distance", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
 
-            float sliderW = 400;
-            float sliderH = 50;
+            // 2. Sensitivity (FLOAT)
+            DrawSettingSlider($"Sensitivity: {Settings.Sensitivity:0.0}", Settings.Sensitivity, 0.1f, 2.0f, cx, y + gap, false, (v) => Settings.Sensitivity = v);
 
-            // Проверяем, наведена ли мышь
-            float mx = MouseState.Position.X;
-            float my = MouseState.Position.Y;
+            // 3. Music Volume (FLOAT %)
+            DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
 
-            // Расширяем зону клика (hitbox) немного (+10 пикселей), чтобы удобнее было хватать
-            bool isHoverSlider = (mx >= cx - 20 && mx <= cx + sliderW + 20 && my >= sliderY && my <= sliderY + sliderH);
-
-            // 1. Рисуем текст
-            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance}");
-            textRenderer.Render(cx + 80, sliderY - 30, 0.5f, uiRenderer.GetProjection());
-
-            // 2. Логика изменения значения (если нажата ЛКМ и мышь над слайдером или мы уже тащим)
-            if (MouseState.IsButtonDown(MouseButton.Left) && isHoverSlider)
+            // 4. Fullscreen (BUTTON)
+            string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
+            if (DrawButton(fsText, cx, y + gap * 3, 400, 50))
             {
-                // Считаем прогресс (от 0 до 1)
-                float t = (mx - cx) / sliderW;
-                t = Math.Clamp(t, 0.0f, 1.0f);
-
-                // Превращаем в целое число (RenderDistance)
-                int newVal = (int)(Settings.MinRenderDistance + (t * (Settings.MaxRenderDistance - Settings.MinRenderDistance)));
-                Settings.RenderDistance = newVal;
+                Settings.IsFullscreen = !Settings.IsFullscreen;
+                WindowState = Settings.IsFullscreen ? WindowState.Fullscreen : WindowState.Normal;
             }
 
-            // 3. Рисуем сам слайдер (передаем isHoverSlider для подсветки ручки)
-            uiRenderer.RenderSlider(cx, sliderY, sliderW, sliderH, Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, isHoverSlider);
-
-            // ------------------------------------
-
+            // Кнопка BACK
             if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
             {
-                CurrentState = previousState; // Return to where we came from
+                Settings.Save();
+                CurrentState = previousState;
             }
+        }
+
+        // Хелпер для слайдеров
+        private void DrawSettingSlider(string label, float val, float min, float max, float x, float y, bool isInt, Action<float> setter)
+        {
+            textRenderer.UpdateText(label);
+            textRenderer.Render(x, y - 25, 0.4f, uiRenderer.GetProjection());
+
+            float w = 400, h = 50;
+            bool hover = MouseState.Position.X >= x - 10 && MouseState.Position.X <= x + w + 10 &&
+                         MouseState.Position.Y >= y && MouseState.Position.Y <= y + h;
+
+            if (MouseState.IsButtonDown(MouseButton.Left) && hover)
+            {
+                float t = (MouseState.Position.X - x) / w;
+                t = Math.Clamp(t, 0f, 1f);
+                float newVal = min + t * (max - min);
+                if (isInt) newVal = MathF.Round(newVal);
+                setter(newVal);
+            }
+            uiRenderer.RenderSlider(x, y, w, h, val, min, max, hover);
         }
 
         private void RenderWorldSelect()
@@ -1828,8 +1834,18 @@ namespace EarthBound
         {
             base.OnResize(e);
             GL.Viewport(0, 0, e.Width, e.Height);
-            camera.UpdateSize(e.Width, e.Height);
-            if (uiRenderer != null) uiRenderer.UpdateSize(e.Width, e.Height);
+
+            // ВАЖНО: Проверяем, создана ли камера, прежде чем трогать её
+            if (camera != null)
+            {
+                camera.UpdateSize(e.Width, e.Height);
+            }
+
+            // Для UI проверка уже была, но на всякий случай
+            if (uiRenderer != null)
+            {
+                uiRenderer.UpdateSize(e.Width, e.Height);
+            }
         }
 
         private void RenderBreakOverlay(Vector3i pos, int stage)

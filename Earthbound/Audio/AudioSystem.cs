@@ -18,6 +18,11 @@ namespace EarthBound.Audio
         // List of sound sources
         private const int MAX_SOURCES = 32;
         private List<int> sources = new List<int>();
+        // --- MUSIC VARS ---
+        private int musicSource;
+        private int musicBuffer;
+        private bool isMusicPlaying = false;
+        private float timeSinceLastMusic = 0.0f;
 
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
@@ -55,6 +60,10 @@ namespace EarthBound.Audio
 
                 Console.WriteLine("[AUDIO] System Initialized.");
                 LoadLibrary();
+                musicSource = AL.GenSource();
+                AL.Source(musicSource, ALSourceb.Looping, false);
+                musicBuffer = GetBuffer("assets/audio/music/loop.ogg");
+
             }
             catch (Exception ex)
             {
@@ -261,8 +270,77 @@ namespace EarthBound.Audio
             // Get Source Pos... Raycast to Listener... If hit solid -> Reduce Gain/Pitch
             // Requires Source tracking, skipping for optimization
         }
+        public void UpdateMusic(float dt, bool isMenu, float volumeSetting)
+        {
+            if (musicBuffer == 0) return;
 
-        // ИСПРАВЛЕНИЕ: internal вместо public
+            // Установка громкости
+            AL.Source(musicSource, ALSourcef.Gain, volumeSetting);
+
+            AL.GetSource(musicSource, ALGetSourcei.SourceState, out int stateI);
+            ALSourceState state = (ALSourceState)stateI;
+
+            // Проверяем, включен ли луп (признак музыки меню)
+            AL.GetSource(musicSource, ALSourceb.Looping, out bool isLooping);
+
+            if (isMenu)
+            {
+                // --- МЫ В МЕНЮ ---
+                AL.Source(musicSource, ALSourceb.Looping, true);
+
+                // Если музыка не играет или мы только что пришли из игры (где лупа не было)
+                if (state != ALSourceState.Playing || !isLooping)
+                {
+                    AL.Source(musicSource, ALSourcef.SecOffset, 0.0f); // С начала
+                    AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                    AL.SourcePlay(musicSource);
+                }
+            }
+            else
+            {
+                // --- МЫ В ИГРЕ ---
+
+                // Если мы только что вошли из меню (музыка всё еще на репите) — ОСТАНАВЛИВАЕМ
+                if (isLooping)
+                {
+                    AL.SourceStop(musicSource);
+                    AL.Source(musicSource, ALSourceb.Looping, false);
+                    isMusicPlaying = false;
+                    timeSinceLastMusic = 0.0f; // Сброс таймера
+                    return; // Ждем следующего кадра
+                }
+
+                // Стандартная логика эмбиента
+                if (state == ALSourceState.Playing)
+                {
+                    isMusicPlaying = true;
+                }
+                else
+                {
+                    if (isMusicPlaying)
+                    {
+                        isMusicPlaying = false;
+                        timeSinceLastMusic = 0.0f;
+                    }
+
+                    timeSinceLastMusic += dt;
+
+                    // Пауза между треками (минимум 60 секунд тишины)
+                    if (timeSinceLastMusic > 60.0f)
+                    {
+                        Random rnd = new Random();
+                        if (rnd.Next(0, 1000) < 2) // Шанс запуска
+                        {
+                            // Запуск с рандомного места
+                            float startPos = (float)rnd.NextDouble() * 120.0f;
+                            AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                            AL.Source(musicSource, ALSourcef.SecOffset, startPos);
+                            AL.SourcePlay(musicSource);
+                        }
+                    }
+                }
+            }
+        }
         internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
         {
             // Water Breeze Logic
@@ -303,6 +381,9 @@ namespace EarthBound.Audio
             {
                 ALC.MakeContextCurrent(ALContext.Null);
                 ALC.DestroyContext(context);
+                AL.SourceStop(musicSource);
+                AL.DeleteSource(musicSource);
+
             }
             if (device != ALDevice.Null)
             {

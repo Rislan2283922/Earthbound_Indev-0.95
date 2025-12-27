@@ -218,8 +218,8 @@ namespace EarthBound
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            rawRotation.Y += deltaX * MOUSE_SENSITIVITY;
-            rawRotation.X -= deltaY * MOUSE_SENSITIVITY;
+            rawRotation.Y += deltaX * MOUSE_SENSITIVITY * Settings.Sensitivity;
+            rawRotation.X -= deltaY * MOUSE_SENSITIVITY * Settings.Sensitivity;
             rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);

@@ -311,6 +311,7 @@ namespace EarthBound.UI
 
             if (showBigInv)
             {
+                // --- ОТРИСОВКА БОЛЬШОГО ИНВЕНТАРЯ (На E) ---
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
                 float panelW = 176 * scale;
                 float panelH = 166 * scale;
@@ -322,6 +323,7 @@ namespace EarthBound.UI
                 float gridStartX = panelX + (7 * scale);
                 float gridStartY = panelY + (17 * scale);
 
+                // Сетка инвентаря
                 for (int row = 0; row < 3; row++)
                 {
                     for (int col = 0; col < 9; col++)
@@ -344,6 +346,7 @@ namespace EarthBound.UI
                     }
                 }
 
+                // Хотбар внутри инвентаря
                 float hbY = panelY + (142 * scale);
                 for (int i = 0; i < 9; i++)
                 {
@@ -366,16 +369,26 @@ namespace EarthBound.UI
             }
             else
             {
+                // --- ОТРИСОВКА ТОЛЬКО ХОТБАРА (В игре) ---
+
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
+
+                // Центрируем по горизонтали
                 float hbX = (screenW - hbW) / 2;
-                float hbY = screenH - hbH - 50;
+
+                // Прижимаем к низу экрана (оставляем маааленький зазор в 2 пикселя)
+                // Было: screenH - hbH - 50; (Слишком высоко)
+                float hbY = screenH - hbH - 2;
 
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
+
+                // Рамка выделения
                 float slotStep = 20 * scale;
                 float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
                 DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
+                // Предметы в хотбаре
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
                     ItemStack stack = inv.GetStack(i);
@@ -397,31 +410,21 @@ namespace EarthBound.UI
         {
             Prepare();
 
-            // 1. Рисуем ТРЕК (полоску)
-            // Центрируем её по вертикали внутри выделенной области h
+            // 1. Полоска (Track) - по центру высоты
             float trackHeight = 16.0f;
             float trackY = y + (h - trackHeight) / 2;
-
-            // Рисуем полоску. Используем белый цвет (Vector3.One), чтобы текстура была оригинальной
             RenderQuad(x, trackY, w, trackHeight, TexSliderTrack, Vector3.One, 1.0f, new Vector2(1, 1));
 
-            // 2. Считаем позицию РУЧКИ
-            // t = прогресс от 0.0 до 1.0
+            // 2. Ручка (Handle)
             float t = (value - min) / (max - min);
+            float handleW = 20.0f;
+            float handleH = 40.0f;
 
-            // Размер ручки (чуть больше трека)
-            float handleW = 20.0f; // Ширина ручки
-            float handleH = 40.0f; // Высота ручки
-
-            // Считаем X так, чтобы центр ручки был в точке значения
             float handleX = x + (t * w) - (handleW / 2);
             float handleY = y + (h - handleH) / 2;
 
-            // Цвет ручки: Если навели мышь - чуть светлее/ярче, если нет - обычный
-            Vector3 handleTint = isHovered ? new Vector3(1.2f, 1.2f, 1.2f) : Vector3.One;
-
-            // 3. Рисуем РУЧКУ
-            RenderQuad(handleX, handleY, handleW, handleH, TexSliderHandle, handleTint, 1.0f, new Vector2(1, 1));
+            Vector3 tint = isHovered ? new Vector3(1.1f, 1.1f, 1.1f) : Vector3.One;
+            RenderQuad(handleX, handleY, handleW, handleH, TexSliderHandle, tint, 1.0f, new Vector2(1, 1));
         }
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr, TextureArray array)
         {
