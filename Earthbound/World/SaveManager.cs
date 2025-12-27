@@ -185,23 +185,55 @@ namespace EarthBound.World
             {
                 string path = Path.Combine(SavesPath, worldFolder, "icon.png");
 
-                Bitmap bmp = new Bitmap(width, height);
-                BitmapData data = bmp.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                // 1. Определяем размер квадрата захвата (по меньшей стороне экрана)
+                // Чтобы иконка не была сплющенной, нам нужен квадрат 1:1.
+                int size = Math.Min(width, height);
 
-                GL.ReadPixels(0, 0, width, height, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.UnsignedByte, data.Scan0);
+                // 2. Вычисляем смещение, чтобы взять центр экрана
+                int x = (width - size) / 2;
+                int y = (height - size) / 2;
 
-                bmp.UnlockBits(data);
-                bmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                using (Bitmap rawBmp = new Bitmap(size, size))
+                {
+                    BitmapData data = rawBmp.LockBits(
+                        new Rectangle(0, 0, size, size),
+                        ImageLockMode.WriteOnly,
+                        System.Drawing.Imaging.PixelFormat.Format24bppRgb
+                    );
 
-                Bitmap icon = new Bitmap(bmp, new Size(64, 64));
-                icon.Save(path, ImageFormat.Png);
+                    // ВАЖНО: Устанавливаем выравнивание байтов в 1, иначе картинка поедет или появятся черные полосы
+                    GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
 
-                bmp.Dispose();
-                icon.Dispose();
+                    // Читаем только КВАДРАТНУЮ область по центру
+                    GL.ReadPixels(x, y, size, size, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.UnsignedByte, data.Scan0);
+
+                    // Возвращаем дефолтное выравнивание
+                    GL.PixelStore(PixelStoreParameter.PackAlignment, 4);
+
+                    rawBmp.UnlockBits(data);
+
+                    // OpenGL отдает изображение перевернутым по Y -> Флипаем
+                    rawBmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
+
+                    // 3. Качественно уменьшаем до 64x64
+                    using (Bitmap icon = new Bitmap(64, 64))
+                    using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(icon))
+                    {
+                        // Настройки максимального качества
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                        g.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
+
+                        g.DrawImage(rawBmp, 0, 0, 64, 64);
+
+                        icon.Save(path, ImageFormat.Png);
+                    }
+                }
             }
             catch (Exception e)
             {
-                Console.WriteLine($"[ERROR] Failed to capture icon: {e.Message}");
+                Console.WriteLine($"[ICON ERROR] Failed to capture icon: {e.Message}");
             }
         }
     }

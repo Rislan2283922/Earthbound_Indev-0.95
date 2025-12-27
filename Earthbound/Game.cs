@@ -1102,32 +1102,40 @@ namespace EarthBound
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
             if (held != null && CurrentState == GameState.Playing)
             {
-                GL.Clear(ClearBufferMask.DepthBufferBit);
-                // Угол обзора для руки (60 градусов)
+                GL.Clear(ClearBufferMask.DepthBufferBit); // Очищаем глубину, чтобы рука была поверх мира
+
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
                 Matrix4 handModel;
 
-                bool isFlat = BlocksManager.GetBlock(held.Type).IsItem ||
-                              held.Type == BlockType.FLOWER_RED || held.Type == BlockType.FLOWER_YELLOW ||
-                              held.Type == BlockType.MUSHROOM_RED || held.Type == BlockType.MUSHROOM_BROWN ||
-                              held.Type == BlockType.DEAD_BUSH || held.Type == BlockType.FIRE;
+                // Получаем блок
+                Block b = BlocksManager.GetBlock(held.Type);
+                bool isItem = b.IsItem;
+                bool isPlant = !b.IsSolid && !isItem;
 
-                if (isFlat)
+                if (isItem)
                 {
-                    // --- ФИКС ПОЗИЦИИ ---
-                    // Scale(0.85f) -> Сделали покрупнее (было 0.6)
-                    // Translate(0.5f, -0.4f, -1.0f) -> Подняли выше (Y=-0.4) и подвинули ближе к центру (X=0.5)
+                    // ПРЕДМЕТ (ПЛОСКИЙ)
+                    // Scale(0.85) -> Размер
+                    // RotationY(180) -> Разворачиваем "лицом" к игроку, чтобы не было видно ребро
+                    // Translate -> Позиция в углу экрана
                     handModel = Matrix4.CreateScale(0.85f) *
-                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(50) + swingAngle) *
-                                Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(10) + swingAngle) *
+                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
+                }
+                else if (isPlant)
+                {
+                    // РАСТЕНИЕ
+                    handModel = Matrix4.CreateScale(0.85f) *
+                               Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                               Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
                 }
                 else
                 {
-                    // Блоки
+                    // БЛОК
                     handModel = Matrix4.CreateRotationZ(swingAngle) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
                                 Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
@@ -1402,14 +1410,18 @@ namespace EarthBound
 
                 uiRenderer.DrawRect(lx, y, lw, 80, sel ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f), 1.0f);
 
-                // Рисуем иконку (используем тот самый метод, который сделали public)
-                // Using RenderQuadCustomVerts for standard 2D texture (world icon)
+                // --- ИСПРАВЛЕНИЕ: 4 точки вместо 3 ---
+                // Координаты: X, Y, U, V, Layer(0)
                 float[] iconVerts = {
-                lx + 5, y + 5, 0, 1, 0,
-                lx + 75, y + 5, 1, 1, 0,
-                lx + 5, y + 75, 0, 0, 0
-   };
+                    lx + 5,  y + 5,   0, 1, 0, // Top Left
+                    lx + 75, y + 5,   1, 1, 0, // Top Right
+                    lx + 75, y + 75,  1, 0, 0, // Bottom Right (ЭТОЙ НЕ БЫЛО)
+                    lx + 5,  y + 75,  0, 0, 0  // Bottom Left
+                };
+
+                // Рисуем иконку
                 uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
+                
 
 
                 // --- ФИКС ДЛИННОГО ИМЕНИ ---

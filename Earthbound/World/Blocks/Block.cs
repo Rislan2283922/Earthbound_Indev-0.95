@@ -36,40 +36,31 @@ namespace EarthBound.World.Blocks
         // --- ГЕНЕРАЦИЯ ДЛЯ ПРЕДМЕТА (Рука / Дроп / GUI) ---
         public virtual void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
-            // Получаем слой текстуры (обычно передняя грань)
             int layer = GetTextureLayer(Faces.FRONT, 0);
 
-            // --- ИСПРАВЛЕННАЯ ЛОГИКА ---
             if (IsItem)
             {
-                // 1. ЭТО ПРЕДМЕТ (Меч, кирка, уголь и т.д.)
-                // Рисуем как плоскую картинку (plane), которая смотрит на игрока
+                // 1. ИНСТРУМЕНТЫ - ОДНА ПЛОСКОСТЬ
+                // Убрали вторую грань, чтобы не было артефактов в UI
                 float size = 0.5f;
                 AddItemQuad(verts, uvs, colors,
                     new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
                     new Vector3(size, size, 0), new Vector3(-size, size, 0), layer);
-                // Обратная сторона
-                AddItemQuad(verts, uvs, colors,
-                    new Vector3(size, -size, 0), new Vector3(-size, -size, 0),
-                    new Vector3(-size, size, 0), new Vector3(size, size, 0), layer);
             }
             else if (!IsSolid)
             {
-                // 2. ЭТО РАСТЕНИЕ (Цветок, гриб, саженец)
-                // Рисуем крестом (Cross)
+                // 2. РАСТЕНИЯ - КРЕСТ
                 float size = 0.5f;
-                // Крест (Diagonal 1)
                 AddItemQuad(verts, uvs, colors,
                     new Vector3(-size, -size, -size), new Vector3(size, -size, size),
                     new Vector3(size, size, size), new Vector3(-size, size, -size), layer);
-                // Крест (Diagonal 2)
                 AddItemQuad(verts, uvs, colors,
                     new Vector3(-size, -size, size), new Vector3(size, -size, -size),
                     new Vector3(size, size, -size), new Vector3(-size, size, size), layer);
             }
             else
             {
-                // 3. ОБЫЧНЫЙ БЛОК (Куб)
+                // 3. БЛОКИ - КУБ
                 AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
                 AddItemFace(Faces.BOTTOM, verts, uvs, colors, new Vector3(0, -1, 0));
                 AddItemFace(Faces.FRONT, verts, uvs, colors, new Vector3(0, 0, 1));
@@ -79,18 +70,16 @@ namespace EarthBound.World.Blocks
             }
         }
 
-        // Хелпер для рисования грани куба в инвентаре
+        // Хелпер: Грань КУБА (с затемнением)
         protected void AddItemFace(Faces face, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, Vector3 normal)
         {
             var rawVertices = FaceDataRaw.rawVertexData[face];
             int layer = GetTextureLayer(face, 0);
 
-            // Небольшое затенение для объема в инвентаре
             Vector3 color = Vector3.One;
             if (face == Faces.BOTTOM) color *= 0.5f;
             else if (face != Faces.TOP) color *= 0.8f;
 
-            // Тинт для травы/листвы (чтобы в инвентаре были зелеными)
             if (this.BlockID == 2 || this.BlockID == 6) color *= new Vector3(0.4f, 0.8f, 0.3f);
 
             foreach (var v in rawVertices) verts.Add(v);
@@ -101,6 +90,7 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) colors.Add(color);
         }
 
+        // Хелпер: ПЛОСКОСТЬ (без затемнения)
         protected void AddItemQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer)
         {
             v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
@@ -109,6 +99,19 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) c.Add(Vector3.One);
         }
 
+        // Хелпер: КАСТОМНАЯ ГРАНЬ (если вдруг понадобится для толстых предметов в будущем)
+        private void AddItemQuadCustom(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, Faces face, Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, int layer)
+        {
+            verts.Add(bl); verts.Add(br); verts.Add(tr); verts.Add(tl);
+            uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+            uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+            Vector3 col = Vector3.One;
+            if (face != Faces.FRONT && face != Faces.BACK) col = new Vector3(0.7f);
+            for (int i = 0; i < 4; i++) colors.Add(col);
+        }
+
+
+        // --- НОВАЯ СИСТЕМА КОЛЛИЗИЙ (Список коробок) ---
         public virtual List<AABB> GetBoundingBoxes(byte data)
         {
             List<AABB> boxes = new List<AABB>();

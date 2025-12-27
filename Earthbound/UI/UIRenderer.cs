@@ -97,6 +97,11 @@ namespace EarthBound.UI
         public void RenderQuadCustomVerts(float[] verts, Texture texture, Vector3 color, float alpha)
         {
             uiShader.Bind();
+
+            // ВАЖНО: Для 2D иконок меню (Texture2D) отключаем тест глубины
+            // Иначе они могут конфликтовать с фоном или исчезать
+            GL.Disable(EnableCap.DepthTest);
+
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0); // Use 2D
 
@@ -222,82 +227,82 @@ namespace EarthBound.UI
 
         public void RenderIcon3D(float x, float y, float size, BlockType type, TextureArray array)
         {
+            // Сбрасываем состояния перед отрисовкой
             Prepare();
+
+            // 1. Очищаем буфер глубины, чтобы иконка рисовалась ПОВЕРХ фона инвентаря
+            GL.Clear(ClearBufferMask.DepthBufferBit);
+
+            // 2. Включаем тест глубины, чтобы грани куба перекрывали друг друга правильно (Фикс "вывернутых" блоков)
+            GL.Enable(EnableCap.DepthTest);
+            GL.DepthFunc(DepthFunction.Lequal);
+
+            // 3. Отключаем CullFace, чтобы видеть плоские предметы с обеих сторон (цветы, стекло)
+            GL.Disable(EnableCap.CullFace);
 
             Block block = EarthBound.World.Blocks.BlocksManager.GetBlock(type);
 
-            // Генерируем геометрию предмета
             List<Vector3> verts = new List<Vector3>();
             List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
 
             block.GenerateItemVertices(verts, uvs, colors);
 
-            if (verts.Count == 0) return;
+            if (verts.Count == 0)
+            {
+                // Возвращаем настройки и выходим
+                GL.Disable(EnableCap.DepthTest);
+                return;
+            }
 
-            // Преобразуем List<Vector3> в формат float[] для RenderQuadCustomVertsArray
-            // Формат: X, Y, U, V, Layer
-            // Нам нужно спроецировать 3D вертексы в 2D пространство иконки
-
-            // Центр иконки
             float cx = x + size / 2.0f;
             float cy = y + size / 2.0f;
-            float scale = size * 0.45f; // Масштаб модели внутри слота
+            float scale = size * 0.45f;
 
-            // Для 3D вида блока мы имитируем изометрию (поворот)
-            // Но если это плоский предмет (инструмент), то поворота быть не должно (кроме легкого наклона если надо)
-
-            bool isFlat = block.IsItem || !block.IsSolid;
-
-            // Матрица трансформации для иконки
             Matrix4 rotation;
-            if (isFlat)
+            if (block.IsItem) // Инструменты
             {
-                // Плоские предметы просто масштабируем, без поворота (или чуть-чуть)
                 rotation = Matrix4.Identity;
-                scale = size * 0.8f; // Чуть крупнее
+                scale = size * 0.7f;
             }
-            else
+            else if (!block.IsSolid) // Цветы
             {
-                // Блоки (включая ступеньки) поворачиваем, чтобы было видно объем
+                rotation = Matrix4.Identity;
+                scale = size * 0.6f;
+            }
+            else // Блоки (рисуем под углом)
+            {
                 rotation = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(30)) *
                            Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
             }
 
-            // Собираем массив вершин для квадов
-            // В Block.cs вершины генерируются пачками по 4 (квады)
-            // RenderQuadCustomVertsArray рисует 2 треугольника (6 вершин) из 4 входных вершин (по индексам IBO в UIRenderer)
-            // НО! UIRenderer использует VBO фиксированного размера на 1 квад (4 вершины).
-            // Поэтому мы должны рисовать каждый квад отдельно.
-
+            // Рисуем каждый квад
             for (int i = 0; i < verts.Count; i += 4)
             {
-                float[] quadVerts = new float[4 * 5]; // 4 вертекса * 5 float
+                float[] quadVerts = new float[4 * 5];
 
                 for (int v = 0; v < 4; v++)
                 {
                     Vector3 pos3 = verts[i + v];
-
-                    // Вращаем
                     Vector3 rotPos = Vector3.TransformPosition(pos3, rotation);
 
-                    // Проецируем на экран (просто сдвигаем и масштабируем)
                     float screenX = cx + (rotPos.X * scale);
-                    float screenY = cy - (rotPos.Y * scale); // Y инвертирован в UI
+                    float screenY = cy - (rotPos.Y * scale);
 
                     quadVerts[v * 5 + 0] = screenX;
                     quadVerts[v * 5 + 1] = screenY;
                     quadVerts[v * 5 + 2] = uvs[i + v].X;
                     quadVerts[v * 5 + 3] = uvs[i + v].Y;
-                    quadVerts[v * 5 + 4] = uvs[i + v].Z; // Layer
+                    quadVerts[v * 5 + 4] = uvs[i + v].Z;
                 }
 
-                // Берем цвет из первой вершины квада
                 Vector3 tint = colors[i];
-
-                // Рисуем этот квад
                 RenderQuadCustomVertsArray(quadVerts, array, tint, 1.0f);
             }
+
+            // ВАЖНО: Выключаем DepthTest обратно!
+            // Иначе ТЕКСТ (количество предметов), который рисуется после, не будет виден.
+            GL.Disable(EnableCap.DepthTest);
         }
 
         public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH, TextureArray array)
