@@ -18,16 +18,19 @@ namespace EarthBound.World
         {
             RaycastResult result = new RaycastResult();
             result.Hit = false;
+            result.Distance = maxDistance;
 
             Vector3 dir = direction.Normalized();
             Vector3 pos = origin;
 
-            float step = 0.05f;
+            // Уменьшил шаг для точности (чтобы не проскакивать тонкие части ступенек)
+            float step = 0.01f;
 
             for (float d = 0; d < maxDistance; d += step)
             {
                 pos += dir * step;
 
+                // Получаем координату центра ближайшего блока
                 int bx = (int)MathF.Floor(pos.X + 0.5f);
                 int by = (int)MathF.Floor(pos.Y + 0.5f);
                 int bz = (int)MathF.Floor(pos.Z + 0.5f);
@@ -37,31 +40,44 @@ namespace EarthBound.World
                 if (type != BlockType.AIR)
                 {
                     byte data = world.GetBlockData(new Vector3(bx, by, bz));
+                    var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-                    // --- ЗАМЕНА BLOCKSTATS ---
-                    Block block = BlocksManager.GetBlock(type);
-                    AABB box = block.GetBoundingBox(data);
-                    // -------------------------
-
-                    if (box.Max == box.Min) continue;
+                    if (boxes.Count == 0) continue;
 
                     Vector3 blockCenter = new Vector3(bx, by, bz);
-                    Vector3 localPos = pos - blockCenter;
+                    Vector3 localPos = pos - blockCenter; // Позиция внутри блока (-0.5 до 0.5)
 
-                    if (localPos.X >= box.Min.X && localPos.X <= box.Max.X &&
-                        localPos.Y >= box.Min.Y && localPos.Y <= box.Max.Y &&
-                        localPos.Z >= box.Min.Z && localPos.Z <= box.Max.Z)
+                    foreach (var box in boxes)
                     {
-                        result.Hit = true;
-                        result.BlockPos = new Vector3i(bx, by, bz);
+                        // Проверяем, попал ли луч в эту часть блока
+                        if (localPos.X >= box.Min.X && localPos.X <= box.Max.X &&
+                            localPos.Y >= box.Min.Y && localPos.Y <= box.Max.Y &&
+                            localPos.Z >= box.Min.Z && localPos.Z <= box.Max.Z)
+                        {
+                            result.Hit = true;
+                            result.BlockPos = new Vector3i(bx, by, bz);
+                            result.Distance = d;
 
-                        Vector3 abs = new Vector3(MathF.Abs(localPos.X), MathF.Abs(localPos.Y), MathF.Abs(localPos.Z));
+                            // Определяем нормаль (в какую сторону смотрит грань, в которую попали)
+                            float dx1 = MathF.Abs(localPos.X - box.Min.X);
+                            float dx2 = MathF.Abs(localPos.X - box.Max.X);
+                            float dy1 = MathF.Abs(localPos.Y - box.Min.Y);
+                            float dy2 = MathF.Abs(localPos.Y - box.Max.Y);
+                            float dz1 = MathF.Abs(localPos.Z - box.Min.Z);
+                            float dz2 = MathF.Abs(localPos.Z - box.Max.Z);
 
-                        if (abs.X > abs.Y && abs.X > abs.Z) result.FaceNormal = new Vector3i(localPos.X > 0 ? 1 : -1, 0, 0);
-                        else if (abs.Y > abs.X && abs.Y > abs.Z) result.FaceNormal = new Vector3i(0, localPos.Y > 0 ? 1 : -1, 0);
-                        else result.FaceNormal = new Vector3i(0, 0, localPos.Z > 0 ? 1 : -1);
+                            float minD = MathUtils.Min(dx1, dx2, dy1, dy2);
+                            minD = Math.Min(minD, Math.Min(dz1, dz2));
 
-                        return result;
+                            if (MathF.Abs(minD - dx1) < 0.001f) result.FaceNormal = new Vector3i(-1, 0, 0);
+                            else if (MathF.Abs(minD - dx2) < 0.001f) result.FaceNormal = new Vector3i(1, 0, 0);
+                            else if (MathF.Abs(minD - dy1) < 0.001f) result.FaceNormal = new Vector3i(0, -1, 0);
+                            else if (MathF.Abs(minD - dy2) < 0.001f) result.FaceNormal = new Vector3i(0, 1, 0);
+                            else if (MathF.Abs(minD - dz1) < 0.001f) result.FaceNormal = new Vector3i(0, 0, -1);
+                            else result.FaceNormal = new Vector3i(0, 0, 1);
+
+                            return result;
+                        }
                     }
                 }
             }

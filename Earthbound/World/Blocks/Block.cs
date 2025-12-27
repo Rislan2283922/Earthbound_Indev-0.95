@@ -109,11 +109,15 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) c.Add(Vector3.One);
         }
 
-        // ... Остальной код (GenerateTerrainVertices, GetBoundingBox и т.д.) без изменений ...
-        public virtual AABB GetBoundingBox(byte data)
+        public virtual List<AABB> GetBoundingBoxes(byte data)
         {
-            if (!IsSolid) return new AABB(Vector3.Zero, Vector3.Zero);
-            return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f));
+            List<AABB> boxes = new List<AABB>();
+            if (IsSolid)
+            {
+                // Стандартный куб
+                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f)));
+            }
+            return boxes;
         }
 
         public virtual int GetTextureLayer(Faces face, byte data)

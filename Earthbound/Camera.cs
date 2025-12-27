@@ -415,13 +415,13 @@ namespace EarthBound
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
+            // Определяем диапазон блоков, которые может задеть игрок
             int minX = (int)MathF.Floor(pos.X - r + 0.5f);
             int maxX = (int)MathF.Floor(pos.X + r + 0.5f);
-            int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
-            int maxZ = (int)MathF.Floor(pos.Z + r + 0.5f);
-
             int minY = (int)MathF.Floor(pos.Y + 0.5f);
             int maxY = (int)MathF.Floor(pos.Y + h - 0.1f + 0.5f);
+            int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
+            int maxZ = (int)MathF.Floor(pos.Z + r + 0.5f);
 
             for (int x = minX; x <= maxX; x++)
             {
@@ -433,22 +433,23 @@ namespace EarthBound
                         if (type == BlockType.AIR) continue;
 
                         byte data = world.GetBlockData(new Vector3(x, y, z));
+                        var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-                        // --- ЗАМЕНА ---
-                        AABB box = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBox(data);
-                        // --------------
+                        Vector3 blockCenter = new Vector3(x, y, z);
 
-                        if (box.Max == box.Min) continue;
-
-                        Vector3 blockPos = new Vector3(x, y, z);
-                        Vector3 boxMin = blockPos + box.Min;
-                        Vector3 boxMax = blockPos + box.Max;
-
-                        if (pos.X + r > boxMin.X && pos.X - r < boxMax.X &&
-                            pos.Y + h > boxMin.Y && pos.Y < boxMax.Y &&
-                            pos.Z + r > boxMin.Z && pos.Z - r < boxMax.Z)
+                        foreach (var box in boxes)
                         {
-                            return true;
+                            // ИСПРАВЛЕНИЕ: Убрано +0.5f. Координата блока (x,y,z) — это уже его центр.
+                            // box.Min/Max — это смещение от центра (-0.5 до 0.5).
+                            Vector3 bMin = blockCenter + box.Min;
+                            Vector3 bMax = blockCenter + box.Max;
+
+                            if (pos.X + r > bMin.X && pos.X - r < bMax.X &&
+                                pos.Y + h > bMin.Y && pos.Y < bMax.Y &&
+                                pos.Z + r > bMin.Z && pos.Z - r < bMax.Z)
+                            {
+                                return true;
+                            }
                         }
                     }
                 }

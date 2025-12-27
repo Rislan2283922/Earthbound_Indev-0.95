@@ -1184,66 +1184,54 @@ namespace EarthBound
         {
             BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
             byte data = world.GetBlockData(pos);
+            var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-            // Default size
-            float minY = 0.0f;
-            float maxY = 1.0f;
-
-            // Adjust box height for Snow Layers
             if (type == BlockType.SNOW_LAYER)
             {
                 int layers = (data & 7) + 1;
-                maxY = layers * 0.125f;
+                boxes.Clear();
+                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f + (layers * 0.125f), 0.5f)));
             }
-            else if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
-         type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
-         type == BlockType.DEAD_BUSH)
+
+            if (boxes.Count == 0) return;
+
+            List<Vector3> verts = new List<Vector3>();
+            float expand = 0.002f;
+
+            foreach (var box in boxes)
             {
-                minY = 0.0f;
-                maxY = 0.6f; // Неполный блок
+                float x1 = pos.X + box.Min.X - expand;
+                float y1 = pos.Y + box.Min.Y - expand;
+                float z1 = pos.Z + box.Min.Z - expand;
+                float x2 = pos.X + box.Max.X + expand;
+                float y2 = pos.Y + box.Max.Y + expand;
+                float z2 = pos.Z + box.Max.Z + expand;
+
+                // Линии каркаса
+                Vector3 p1 = new Vector3(x1, y1, z1); Vector3 p2 = new Vector3(x2, y1, z1);
+                Vector3 p3 = new Vector3(x2, y1, z2); Vector3 p4 = new Vector3(x1, y1, z2);
+                Vector3 p5 = new Vector3(x1, y2, z1); Vector3 p6 = new Vector3(x2, y2, z1);
+                Vector3 p7 = new Vector3(x2, y2, z2); Vector3 p8 = new Vector3(x1, y2, z2);
+
+                verts.AddRange(new[] { p1, p2, p2, p3, p3, p4, p4, p1 }); // Низ
+                verts.AddRange(new[] { p5, p6, p6, p7, p7, p8, p8, p5 }); // Верх
+                verts.AddRange(new[] { p1, p5, p2, p6, p3, p7, p4, p8 }); // Стойки
             }
-    
-
-            float size = 1.005f;
-            float offset = (size - 1.0f) / 2.0f;
-
-            // Draw relative to block center-bottom usually, but here we calculate from corner
-            float x = pos.X - 0.5f - offset;
-            float y = pos.Y - 0.5f - offset;
-            float z = pos.Z - 0.5f - offset;
-            float w = size;
-
-            // Adjust Y height based on block shape
-            float h = (maxY - minY) + (offset * 2);
-
-            List<Vector3> verts = new List<Vector3>() {
-                // Bottom square
-                new Vector3(x, y, z), new Vector3(x+w, y, z),
-                new Vector3(x+w, y, z), new Vector3(x+w, y, z+w),
-                new Vector3(x+w, y, z+w), new Vector3(x, y, z+w),
-                new Vector3(x, y, z+w), new Vector3(x, y, z),
-                // Top square
-                new Vector3(x, y+h, z), new Vector3(x+w, y+h, z),
-                new Vector3(x+w, y+h, z), new Vector3(x+w, y+h, z+w),
-                new Vector3(x+w, y+h, z+w), new Vector3(x, y+h, z+w),
-                new Vector3(x, y+h, z+w), new Vector3(x, y+h, z),
-                // Pillars
-                new Vector3(x, y, z), new Vector3(x, y+h, z),
-                new Vector3(x+w, y, z), new Vector3(x+w, y+h, z),
-                new Vector3(x+w, y, z+w), new Vector3(x+w, y+h, z+w),
-                new Vector3(x, y, z+w), new Vector3(x, y+h, z+w)
-            };
 
             shader.Bind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 1));
+
             outlineVAO.Bind();
             GL.BindBuffer(BufferTarget.ArrayBuffer, outlineVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
+
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-            GL.LineWidth(2.0f);
+
+            GL.LineWidth(2.5f);
             GL.DrawArrays(PrimitiveType.Lines, 0, verts.Count);
             GL.LineWidth(1.0f);
+
             outlineVAO.Unbind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
         }
@@ -1801,98 +1789,76 @@ namespace EarthBound
 
         private void RenderBreakOverlay(Vector3i pos, int stage)
         {
-            // Проверка на валидность стадии
             if (stage < 0 || stage >= TextureData.BreakLayerIndices.Count) return;
-
-            // Получаем индекс слоя текстуры для текущей стадии (0-9)
             int layer = TextureData.BreakLayerIndices[stage];
 
-            float size = 0.503f; // Чуть больше блока, чтобы не мерцало
-            float x = pos.X;
-            float y = pos.Y;
-            float z = pos.Z;
+            BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+            byte data = world.GetBlockData(pos);
+            var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-            // Координаты вершин куба (Box)
-            List<Vector3> verts = new List<Vector3>() {
-                // Front
-                new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size),
-                new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
-                // Back
-                new Vector3(x + size, y - size, z - size), new Vector3(x - size, y - size, z - size),
-                new Vector3(x - size, y + size, z - size), new Vector3(x + size, y + size, z - size),
-                // Left
-                new Vector3(x - size, y - size, z - size), new Vector3(x - size, y - size, z + size),
-                new Vector3(x - size, y + size, z + size), new Vector3(x - size, y + size, z - size),
-                // Right
-                new Vector3(x + size, y - size, z + size), new Vector3(x + size, y - size, z - size),
-                new Vector3(x + size, y + size, z - size), new Vector3(x + size, y + size, z + size),
-                // Top
-                new Vector3(x - size, y + size, z + size), new Vector3(x + size, y + size, z + size),
-                new Vector3(x + size, y + size, z - size), new Vector3(x - size, y + size, z - size),
-                // Bottom
-                new Vector3(x - size, y - size, z - size), new Vector3(x + size, y - size, z - size),
-                new Vector3(x + size, y - size, z + size), new Vector3(x - size, y - size, z + size)
-            };
-
-            // UV координаты (U, V, Layer)
-            List<Vector3> allUVs = new List<Vector3>();
-            for (int i = 0; i < 6; i++) // 6 граней
+            if (type == BlockType.SNOW_LAYER)
             {
-                allUVs.Add(new Vector3(0, 0, layer));
-                allUVs.Add(new Vector3(1, 0, layer));
-                allUVs.Add(new Vector3(1, 1, layer));
-                allUVs.Add(new Vector3(0, 1, layer));
+                int layers = (data & 7) + 1;
+                boxes.Clear();
+                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f + (layers * 0.125f), 0.5f)));
             }
 
-            // Цвета (белый)
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
-            for (int i = 0; i < verts.Count; i++) colors.Add(Vector3.One);
+            List<Vector2> lights = new List<Vector2>();
 
-            // Биндим VAO и обновляем буферы
+            float expand = 0.003f;
+
+            foreach (var box in boxes)
+            {
+                float x1 = pos.X + box.Min.X - expand; float y1 = pos.Y + box.Min.Y - expand; float z1 = pos.Z + box.Min.Z - expand;
+                float x2 = pos.X + box.Max.X + expand; float y2 = pos.Y + box.Max.Y + expand; float z2 = pos.Z + box.Max.Z + expand;
+
+                // Добавляем 6 граней для каждой коробки
+                AddCrackFace(verts, uvs, x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2, layer); // Front
+                AddCrackFace(verts, uvs, x2, y1, z1, x1, y1, z1, x1, y2, z1, x2, y2, z1, layer); // Back
+                AddCrackFace(verts, uvs, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1, layer); // Left
+                AddCrackFace(verts, uvs, x2, y1, z2, x2, y1, z1, x2, y2, z1, x2, y2, z2, layer); // Right
+                AddCrackFace(verts, uvs, x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1, layer); // Top
+                AddCrackFace(verts, uvs, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, layer); // Bottom
+            }
+
+            for (int i = 0; i < verts.Count; i++) { colors.Add(Vector3.One); lights.Add(new Vector2(15, 15)); }
+
             crackVAO.Bind();
-
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
-
-            // ВАЖНО: crackUV должен быть VBO, принимающим Vector3. 
-            // Если в Game.cs при Init он был создан как VBO(List<Vector2>), это может вызвать проблемы.
-            // Но мы перезаписываем данные, так что главное - размер байт.
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector3.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
-
-            // Обновляем связь в VAO, так как размер данных изменился (с 2 float на 3 float)
-            // Локация 1 (TexCoord), размер 3 (vec3), stride 0 (плотно упаковано)
-            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 0, 0);
-            GL.EnableVertexAttribArray(1);
-
+            GL.BufferData(BufferTarget.ArrayBuffer, uvs.Count * Vector3.SizeInBytes, uvs.ToArray(), BufferUsageHint.StreamDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
-            // Fill dummy light data (full brightness 15)
-            List<Vector2> lightData = new List<Vector2>();
-            for (int i = 0; i < verts.Count; i++) lightData.Add(new Vector2(15, 15));
-
+            GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.StreamDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackLight.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, lightData.Count * Vector2.SizeInBytes, lightData.ToArray(), BufferUsageHint.DynamicDraw);
-            // Настройка шейдера
+            GL.BufferData(BufferTarget.ArrayBuffer, lights.Count * Vector2.SizeInBytes, lights.ToArray(), BufferUsageHint.StreamDraw);
+
             shader.Bind();
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-            // Биндим массив текстур
             globalTextureArray.Bind();
-
-            // Включаем режим рендера трещин (в шейдере)
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 1);
 
-            crackIBO.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, verts.Count);
 
             crackVAO.Unbind();
-
-            // Выключаем режим трещин
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
         }
-    
+
+        private void AddCrackFace(List<Vector3> v, List<Vector3> uv, float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3, float x4, float y4, float z4, int layer)
+        {
+            v.Add(new Vector3(x1, y1, z1)); uv.Add(new Vector3(0, 0, layer));
+            v.Add(new Vector3(x2, y2, z2)); uv.Add(new Vector3(1, 0, layer));
+            v.Add(new Vector3(x3, y3, z3)); uv.Add(new Vector3(1, 1, layer));
+
+            v.Add(new Vector3(x3, y3, z3)); uv.Add(new Vector3(1, 1, layer));
+            v.Add(new Vector3(x4, y4, z4)); uv.Add(new Vector3(0, 1, layer));
+            v.Add(new Vector3(x1, y1, z1)); uv.Add(new Vector3(0, 0, layer));
+        }
+
         private float GetMiningSpeed(BlockType tool, BlockType target)
         {
             // Temporary simple implementation to fix compilation

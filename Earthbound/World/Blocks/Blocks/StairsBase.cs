@@ -15,6 +15,15 @@ namespace EarthBound.World.Blocks
             AddBox(verts, uvs, colors, lights, chunk, localPos, worldPos, world, new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.0f, 0.5f));
             AddBox(verts, uvs, colors, lights, chunk, localPos, worldPos, world, new Vector3(-0.5f, 0.0f, 0.0f), new Vector3(0.5f, 0.5f, 0.5f));
         }
+        public override List<AABB> GetBoundingBoxes(byte data)
+        {
+            List<AABB> boxes = new List<AABB>();
+            // Нижняя плита
+            boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.0f, 0.5f)));
+            // Верхняя ступень
+            boxes.Add(new AABB(new Vector3(-0.5f, 0.0f, 0.0f), new Vector3(0.5f, 0.5f, 0.5f)));
+            return boxes;
+        }
 
         // --- НОВЫЙ МЕТОД: Генерация для ИНВЕНТАРЯ/ДРОПА ---
         public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
@@ -55,7 +64,6 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) colors.Add(col);
         }
 
-        // ... (Старый AddBox для мира оставляем без изменений) ...
         private void AddBox(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, Vector3i localPos, Vector3 worldPos, WorldClass world, Vector3 min, Vector3 max)
         {
             // (Полная копия того, что было в Generator.py, чтобы мир работал)

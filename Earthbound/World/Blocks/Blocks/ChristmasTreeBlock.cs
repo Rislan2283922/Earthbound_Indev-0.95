@@ -15,10 +15,13 @@ namespace EarthBound.World.Blocks
         public override float Hardness => 0.2f;
         public override int LightEmission => 15; // Светится как лампа
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Хитбокс
-            return new AABB(new Vector3(-0.4f, -0.5f, -0.4f), new Vector3(0.4f, 0.5f, 0.4f));
+            // Хитбокс елки
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.4f, -0.5f, -0.4f), new Vector3(0.4f, 0.5f, 0.4f))
+            };
         }
 
         // --- ГЕНЕРАЦИЯ ДЛЯ МИРА ---

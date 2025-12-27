@@ -15,9 +15,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 0;
         public override bool IsFlammable => true;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
