@@ -7,7 +7,8 @@ ALLOWED_EXTENSIONS = {".cs", ".json", ".txt"}
 SPECIAL_CSPROJ = "Earthbound.csproj"
 REPLACE_FILE = "FastNoiseLite.cs"
 
-IGNORE_DIRS = {"bin", "debug"}
+# --- игнор папок ---
+IGNORE_DIRS = {"bin", "debug", "obj"}
 IGNORE_FILES = {"Earthbound.AssemblyInfo.cs"}
 
 REPLACEMENT_TEXT = (

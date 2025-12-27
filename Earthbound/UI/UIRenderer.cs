@@ -49,8 +49,8 @@ namespace EarthBound.UI
             TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
-            TexSliderTrack = new Texture("UI/sliders/slider_track.png");
-            TexSliderHandle = new Texture("UI/sliders/slider_handle.png");
+            TexSliderTrack = new Texture("ui/sliders/slider_track.png");
+            TexSliderHandle = new Texture("ui/sliders/slider_handle.png");
 
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
@@ -393,15 +393,35 @@ namespace EarthBound.UI
                 }
             }
         }
-        public void RenderSlider(float x, float y, float w, float h, float value, float min, float max)
+        public void RenderSlider(float x, float y, float w, float h, float value, float min, float max, bool isHovered)
         {
             Prepare();
-            RenderQuad(x, y + (h / 2) - 10, w, 20, TexSliderTrack, new Vector3(1f), 1.0f, new Vector2(1, 1));
+
+            // 1. Рисуем ТРЕК (полоску)
+            // Центрируем её по вертикали внутри выделенной области h
+            float trackHeight = 16.0f;
+            float trackY = y + (h - trackHeight) / 2;
+
+            // Рисуем полоску. Используем белый цвет (Vector3.One), чтобы текстура была оригинальной
+            RenderQuad(x, trackY, w, trackHeight, TexSliderTrack, Vector3.One, 1.0f, new Vector2(1, 1));
+
+            // 2. Считаем позицию РУЧКИ
+            // t = прогресс от 0.0 до 1.0
             float t = (value - min) / (max - min);
-            float handleSize = 40.0f;
-            float handleX = x + (t * w) - (handleSize / 2);
-            float handleY = y + (h / 2) - (handleSize / 2);
-            RenderQuad(handleX, handleY, handleSize, handleSize, TexSliderHandle, new Vector3(1f), 1.0f, new Vector2(1, 1));
+
+            // Размер ручки (чуть больше трека)
+            float handleW = 20.0f; // Ширина ручки
+            float handleH = 40.0f; // Высота ручки
+
+            // Считаем X так, чтобы центр ручки был в точке значения
+            float handleX = x + (t * w) - (handleW / 2);
+            float handleY = y + (h - handleH) / 2;
+
+            // Цвет ручки: Если навели мышь - чуть светлее/ярче, если нет - обычный
+            Vector3 handleTint = isHovered ? new Vector3(1.2f, 1.2f, 1.2f) : Vector3.One;
+
+            // 3. Рисуем РУЧКУ
+            RenderQuad(handleX, handleY, handleW, handleH, TexSliderHandle, handleTint, 1.0f, new Vector2(1, 1));
         }
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr, TextureArray array)
         {

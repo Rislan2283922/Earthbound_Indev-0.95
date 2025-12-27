@@ -381,9 +381,8 @@ namespace EarthBound
                         // 1. Урон от падения
                         if (camera.PendingDamage > 0)
                         {
-                            playerHealth -= camera.PendingDamage;
+                            ApplyDamage(camera.PendingDamage);
                             camera.PendingDamage = 0;
-                            camera.TriggerDamageEffect();
 
                             if (playerHealth <= 0)
                             {
@@ -404,8 +403,7 @@ namespace EarthBound
                             burnTimer = 10.0f;
                             if (hitSoundTimer <= 0)
                             {
-                                playerHealth -= 4.0f;
-                                camera.TriggerDamageEffect();
+                                ApplyDamage(4.0f);
                                 hitSoundTimer = 0.5f;
                             }
                         }
@@ -421,11 +419,11 @@ namespace EarthBound
                             if (burnTimer <= 0) isBurning = false;
 
                             // Урон от горения раз в ~20 кадров (или привяжем к тикам позже)
-                            if (totalTicks % 20 == 0 && tickCounter == 0) // Раз в секунду примерно
+                            if (totalTicks % 20 == 0)
                             {
-                                playerHealth -= 1.0f;
-                                camera.TriggerDamageEffect();
+                                ApplyDamage(1.0f);
                             }
+
 
                             if (feetBlock == BlockType.WATER || legBlock == BlockType.WATER)
                             {
@@ -734,6 +732,8 @@ namespace EarthBound
 
                     break;
 
+
+
                 case GameState.Dead:
                     // Camera updates in Dead mode (Orbiting)
                     camera.Update(KeyboardState, MouseState, args, world, true);
@@ -767,7 +767,20 @@ namespace EarthBound
                     break;
             }
         }
+        private void ApplyDamage(float dmg)
+        {
+            if (playerHealth <= 0) return;
 
+            playerHealth -= dmg;
+            camera.TriggerDamageEffect();
+
+            if (playerHealth <= 0)
+            {
+                playerHealth = 0;
+                CurrentState = GameState.Dead;
+                CursorState = CursorState.Normal;
+            }
+        }
         private void HandleInventoryInput()
         {
             float scale = 3.0f;
@@ -1265,58 +1278,58 @@ namespace EarthBound
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
 
             // Заголовок
-            textRenderer.UpdateText("EARTHBOUND");
-            textRenderer.Render((Size.X / 2) - 200, 100, 1.5f, uiRenderer.GetProjection());
+            string title = "EARTHBOUND";
+            float titleWidth = textRenderer.UpdateText(title);
+            textRenderer.Render((Size.X - titleWidth) / 2, 100, 1.5f, uiRenderer.GetProjection());
 
             float cx = (Size.X - 400) / 2;
-            if (DrawButton("PLAY", cx, Size.Y / 2 - 50, 400, 50))
+            float startY = Size.Y / 2 - 50;
+
+            if (DrawButton("PLAY", cx, startY, 400, 50))
             {
                 CurrentState = GameState.WorldSelect;
                 savedWorlds = SaveManager.GetWorlds();
                 selectedWorldIndex = -1;
             }
-            if (DrawButton("SETTINGS", cx, Size.Y / 2 + 10, 400, 50))
+            if (DrawButton("SETTINGS", cx, startY + 60, 400, 50))
             {
-                previousState = GameState.MainMenu; // Remember we came from Main Menu
+                previousState = GameState.MainMenu;
                 CurrentState = GameState.Settings;
             }
-            if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
+            if (DrawButton("EXIT", cx, startY + 120, 400, 50))
             {
                 Close();
-                // Document / License Button (Top Right)
-                float docSize = 40;
-                // Move it significantly to the left and down to avoid window borders/controls
-                float docX = Size.X - docSize - 20;
-                float docY = 20;
+            }
 
-                // Draw Button Background
-                bool hoverDoc = MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
-                                MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize;
+            // --- КНОПКА ЛИЦЕНЗИЙ ---
+            float docSize = 50;
+            // СДВИНУЛ ЛЕВЕЕ: Было -20, стало -60
+            float docX = Size.X - docSize - 60;
+            float docY = 20;
 
-                uiRenderer.DrawButton(docX, docY, docSize, docSize, hoverDoc);
+            bool hoverDoc = MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                            MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize;
 
-                // Icon rendering
-                uiRenderer.RenderQuadCustomVerts(
+            uiRenderer.DrawButton(docX, docY, docSize, docSize, hoverDoc);
+
+            float iconPad = 10;
+            float iconSize = docSize - (iconPad * 2);
+            float ix = docX + iconPad;
+            float iy = docY + iconPad;
+
+            uiRenderer.RenderQuadCustomVerts(
                 new float[] {
-                    docX + 35, docY + 5, 1, 1, 0,
-                    docX + 35, docY + 35, 1, 0, 0,
-                    docX + 5, docY + 35, 0, 0, 0,
-                    docX + 5, docY + 5, 0, 1, 0 // Added 4th vertex for Quad consistency if logic changed, but standard 3 is fine for triangle fan style
+                    ix,            iy,             0, 1, 0,
+                    ix + iconSize, iy,             1, 1, 0,
+                    ix + iconSize, iy + iconSize,  1, 0, 0,
+                    ix,            iy + iconSize,  0, 0, 0
                 },
                 texBtnDocument, Vector3.One, 1.0f);
 
-
-
-                // Click logic
-                if (MouseState.IsButtonPressed(MouseButton.Left))
-                {
-                    if (MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
-                        MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize)
-                    {
-                        LoadLicenses();
-                        CurrentState = GameState.LicenseMenu;
-                    }
-                }
+            if (hoverDoc && MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                LoadLicenses();
+                CurrentState = GameState.LicenseMenu;
             }
         }
 
@@ -1345,38 +1358,35 @@ namespace EarthBound
 
             // --- RENDER DISTANCE SLIDER LOGIC ---
 
-            // 1. Draw Label (Убрали слово Chunks)
-            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance}");
-
-            // Центрируем текст над слайдером
-            // (Сдвигаем X чуть левее, так как текст стал короче, или оставляем cx)
-            textRenderer.Render(cx + 80, sliderY - 30, 0.5f, uiRenderer.GetProjection());
-
-
-            // 2. Draw and Interact with Slider
             float sliderW = 400;
             float sliderH = 50;
 
-            uiRenderer.RenderSlider(cx, sliderY, sliderW, sliderH, Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance);
+            // Проверяем, наведена ли мышь
+            float mx = MouseState.Position.X;
+            float my = MouseState.Position.Y;
 
-            // Interaction
-            if (MouseState.IsButtonDown(MouseButton.Left))
+            // Расширяем зону клика (hitbox) немного (+10 пикселей), чтобы удобнее было хватать
+            bool isHoverSlider = (mx >= cx - 20 && mx <= cx + sliderW + 20 && my >= sliderY && my <= sliderY + sliderH);
+
+            // 1. Рисуем текст
+            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance}");
+            textRenderer.Render(cx + 80, sliderY - 30, 0.5f, uiRenderer.GetProjection());
+
+            // 2. Логика изменения значения (если нажата ЛКМ и мышь над слайдером или мы уже тащим)
+            if (MouseState.IsButtonDown(MouseButton.Left) && isHoverSlider)
             {
-                float mx = MouseState.Position.X;
-                float my = MouseState.Position.Y;
+                // Считаем прогресс (от 0 до 1)
+                float t = (mx - cx) / sliderW;
+                t = Math.Clamp(t, 0.0f, 1.0f);
 
-                // Check if mouse is roughly over the slider area (with some padding for ease of use)
-                if (mx >= cx - 20 && mx <= cx + sliderW + 20 && my >= sliderY && my <= sliderY + sliderH)
-                {
-                    // Calculate percentage (0.0 to 1.0)
-                    float t = (mx - cx) / sliderW;
-                    t = Math.Clamp(t, 0.0f, 1.0f);
-
-                    // Map to Range
-                    int newVal = (int)(Settings.MinRenderDistance + (t * (Settings.MaxRenderDistance - Settings.MinRenderDistance)));
-                    Settings.RenderDistance = newVal;
-                }
+                // Превращаем в целое число (RenderDistance)
+                int newVal = (int)(Settings.MinRenderDistance + (t * (Settings.MaxRenderDistance - Settings.MinRenderDistance)));
+                Settings.RenderDistance = newVal;
             }
+
+            // 3. Рисуем сам слайдер (передаем isHoverSlider для подсветки ручки)
+            uiRenderer.RenderSlider(cx, sliderY, sliderW, sliderH, Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, isHoverSlider);
+
             // ------------------------------------
 
             if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
@@ -1496,16 +1506,19 @@ namespace EarthBound
 
             try
             {
-                // Find all .txt and license files
                 var files = Directory.GetFiles("assets", "*.*", SearchOption.AllDirectories)
                     .Where(s => s.EndsWith(".txt") || s.ToLower().Contains("license"));
 
                 foreach (var f in files)
                 {
                     string content = File.ReadAllText(f);
-                    // Simplify path for display
-                    string shortPath = Path.GetRelativePath(Directory.GetCurrentDirectory(), f);
-                    licenseFiles.Add(new LicenseFile { Name = Path.GetFileName(f), Path = shortPath, Content = content });
+
+                    // Делаем красивое имя: "footsteps / grass / license.txt"
+                    // Берем имя папки, в которой лежит файл, и имя файла
+                    DirectoryInfo parent = Directory.GetParent(f);
+                    string displayTitle = $"{parent.Name} / {Path.GetFileName(f)}";
+
+                    licenseFiles.Add(new LicenseFile { Name = displayTitle, Path = f, Content = content });
                 }
             }
             catch { }
@@ -1516,70 +1529,90 @@ namespace EarthBound
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
 
-            // Header
-            textRenderer.UpdateText("LICENSES & ASSETS");
-            textRenderer.Render((Size.X / 2) - 150, 30, 1.0f, uiRenderer.GetProjection());
+            // --- ЗАГОЛОВОК ---
+            string header = "LICENSES & ATTRIBUTION";
+            float headerWidth = textRenderer.UpdateText(header);
+            textRenderer.Render((Size.X - headerWidth) / 2, 30, 1.0f, uiRenderer.GetProjection());
 
-            // Scroll Logic
+            // --- КОНТЕЙНЕР (БОКС) ---
+            float boxMarginX = 100;
+            float boxTop = 100;
+            float boxBottom = 100;
+
+            float boxX = boxMarginX;
+            float boxY = boxTop;
+            float boxW = Size.X - (boxMarginX * 2);
+            float boxH = Size.Y - boxTop - boxBottom;
+
+            uiRenderer.DrawRect(boxX, boxY, boxW, boxH, new Vector3(0, 0, 0), 0.5f);
+
+            // --- СКРОЛЛ ---
             float scrollSpeed = 30f;
             licenseScroll += MouseState.ScrollDelta.Y * scrollSpeed;
             if (licenseScroll > 0) licenseScroll = 0;
 
-            float startY = 100 + licenseScroll;
-            float contentHeight = 0;
+            float contentY = boxY + 20 + licenseScroll;
+            float contentWidth = boxW - 40;
+            float startX = boxX + 20;
+            float totalHeight = 20;
 
-            // Clip Area (Virtual, just don't draw outside Y=80 to Y=Size.Y-80)
-            // Ideally use GL.Scissor, but for now just simple render
+            // --- SCISSOR TEST (ОБРЕЗКА) ---
+            GL.Enable(EnableCap.ScissorTest);
+            int sY = (int)(ClientSize.Y - (boxY + boxH)); // Исправленный расчет Y
+            GL.Scissor((int)boxX, sY, (int)boxW, (int)boxH);
 
             foreach (var file in licenseFiles)
             {
-                float y = startY + contentHeight;
+                string[] lines = file.Content.Split('\n');
+                float blockHeight = 40 + (lines.Length * 20) + 20;
 
-                // Only render if visible
-                if (y > -500 && y < Size.Y + 100)
+                // Рисуем только видимое
+                if (contentY + blockHeight > boxY && contentY < boxY + boxH)
                 {
-                    // File Name Box
-                    uiRenderer.DrawRect(50, y, Size.X - 100, 40, new Vector3(0.2f), 0.8f);
-                    textRenderer.UpdateText(file.Path);
-                    textRenderer.Render(60, y + 10, 0.4f, uiRenderer.GetProjection());
+                    // 1. ЗАГОЛОВОК
+                    uiRenderer.DrawRect(startX, contentY, contentWidth, 30, new Vector3(0.3f), 0.9f);
+                    textRenderer.UpdateText(file.Name);
+                    textRenderer.Render(startX + 10, contentY + 5, 0.4f, uiRenderer.GetProjection());
 
-                    // Content
-                    string[] lines = file.Content.Split('\n');
-                    float textY = y + 50;
+                    // 2. ФОН ТЕКСТА
+                    float bodyHeight = (lines.Length * 20) + 10;
+                    uiRenderer.DrawRect(startX, contentY + 30, contentWidth, bodyHeight, new Vector3(0.1f), 0.8f);
+
+                    // 3. ТЕКСТ
+                    float textY = contentY + 35;
                     foreach (var line in lines)
                     {
-                        // Simple check to not render thousands of lines offscreen
-                        if (textY > 0 && textY < Size.Y)
+                        if (textY > boxY - 20 && textY < boxY + boxH)
                         {
-                            // Very basic text wrapping/truncating would be needed for real app,
-                            // here we just render raw
-                            string safeLine = line.Length > 80 ? line.Substring(0, 80) + "..." : line;
-                            textRenderer.UpdateText(safeLine);
-                            textRenderer.Render(60, textY, 0.3f, uiRenderer.GetProjection());
+                            string fittedLine = FitTextToWidth(line, contentWidth - 20, 0.35f);
+                            textRenderer.UpdateText(fittedLine);
+                            textRenderer.Render(startX + 10, textY, 0.35f, uiRenderer.GetProjection());
                         }
                         textY += 20;
                     }
-                    contentHeight += 50 + (lines.Length * 20) + 30; // Box + Text + Margin
                 }
-                else
-                {
-                    // Calculate height without rendering
-                    string[] lines = file.Content.Split('\n');
-                    contentHeight += 50 + (lines.Length * 20) + 30;
-                }
+
+                contentY += blockHeight;
+                totalHeight += blockHeight;
             }
 
-            // Scroll limit bottom
-            float minScroll = -(contentHeight - (Size.Y - 150));
-            if (contentHeight < Size.Y - 150) minScroll = 0;
+            GL.Disable(EnableCap.ScissorTest);
+            // -----------------------------
+
+            // --- ОГРАНИЧЕНИЕ СКРОЛЛА (ВОЗВРАЩЕНО) ---
+            float minScroll = -(totalHeight - boxH + 20);
+            if (totalHeight < boxH) minScroll = 0;
             if (licenseScroll < minScroll) licenseScroll = minScroll;
 
-            // Back Button
-            if (DrawButton("Back", 20, Size.Y - 60, 100, 40))
+            // --- КНОПКА BACK (ВОЗВРАЩЕНА) ---
+            if (DrawButton("Back", (Size.X - 200) / 2, Size.Y - 100, 200, 50))
             {
                 CurrentState = GameState.MainMenu;
+                licenseScroll = 0;
             }
         }
+
+
         private void RenderCreateWorld()
         {
             uiRenderer.Prepare();
@@ -1876,5 +1909,21 @@ namespace EarthBound
             // Temporary simple implementation to fix compilation
             return 1.0f; 
         }
+        private string FitTextToWidth(string text, float maxWidth, float scale)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+
+            // Примерная ширина одного символа (зависит от шрифта TextRenderer)
+            // У нас моноширинный шрифт, базовая ширина ~14-15 пикселей.
+            float charWidth = 15.0f * scale;
+
+            int maxChars = (int)(maxWidth / charWidth);
+
+            if (text.Length <= maxChars) return text;
+
+            // Если текст длиннее, обрезаем и добавляем "..."
+            return text.Substring(0, Math.Max(0, maxChars - 3)) + "...";
+        }
     }
 }
+

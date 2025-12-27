@@ -42,24 +42,28 @@ namespace EarthBound.UI
         // Изменили void на float, чтобы возвращать ширину
         public float UpdateText(string text)
         {
-            int w = 1024; int h = 128;
+            int w = 2048; // Большой буфер для длинного текста
+            int h = 128;
             bmpW = w; bmpH = h;
             float measuredWidth = 0f;
+
+            if (string.IsNullOrEmpty(text)) return 0;
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
                 gfx.Clear(Color.Transparent);
-                gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                // Используем AntiAliasGridFit для более четкого текста
+                gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
                 {
-                    // Измеряем ширину
                     SizeF size = gfx.MeasureString(text, font);
                     measuredWidth = size.Width;
 
-                    // Рисуем
-                    gfx.DrawString(text, font, Brushes.Black, 2, 2);
+                    // Тень (сдвиг 1,1 вместо 2,2 чтобы не двоилось)
+                    gfx.DrawString(text, font, Brushes.Black, 1, 1);
+                    // Основной текст
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
@@ -67,17 +71,15 @@ namespace EarthBound.UI
                 GL.BindTexture(TextureTarget.Texture2D, textureId);
                 GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
                 GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
+
+                // Linear для мягкости, но можно попробовать Nearest если хочешь пиксельность
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+
                 bmp.UnlockBits(data);
             }
-
-            // === ФИКС ===
-            // Добавляем 50 пикселей "запаса", чтобы компенсировать отступы и неточность шрифта.
-            // Теперь игра будет думать, что текст длиннее, и сдвигать его сильнее влево.
-            return measuredWidth + 50.0f;
+            return measuredWidth;
         }
-
 
         public void Render(float x, float y, float scale, Matrix4 projection)
         {

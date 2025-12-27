@@ -418,13 +418,13 @@ namespace EarthBound
             float r = PLAYER_WIDTH / 2.0f;
             float h = PLAYER_HEIGHT;
 
+            // Определяем диапазон блоков, которые может задеть игрок
             int minX = (int)MathF.Floor(pos.X - r + 0.5f);
             int maxX = (int)MathF.Floor(pos.X + r + 0.5f);
-            int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
-            int maxZ = (int)MathF.Floor(pos.Z + r + 0.5f);
-
             int minY = (int)MathF.Floor(pos.Y + 0.5f);
             int maxY = (int)MathF.Floor(pos.Y + h - 0.1f + 0.5f);
+            int minZ = (int)MathF.Floor(pos.Z - r + 0.5f);
+            int maxZ = (int)MathF.Floor(pos.Z + r + 0.5f);
 
             for (int x = minX; x <= maxX; x++)
             {
@@ -436,22 +436,23 @@ namespace EarthBound
                         if (type == BlockType.AIR) continue;
 
                         byte data = world.GetBlockData(new Vector3(x, y, z));
+                        var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-                        // --- ЗАМЕНА ---
-                        AABB box = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBox(data);
-                        // --------------
+                        Vector3 blockCenter = new Vector3(x, y, z);
 
-                        if (box.Max == box.Min) continue;
-
-                        Vector3 blockPos = new Vector3(x, y, z);
-                        Vector3 boxMin = blockPos + box.Min;
-                        Vector3 boxMax = blockPos + box.Max;
-
-                        if (pos.X + r > boxMin.X && pos.X - r < boxMax.X &&
-                            pos.Y + h > boxMin.Y && pos.Y < boxMax.Y &&
-                            pos.Z + r > boxMin.Z && pos.Z - r < boxMax.Z)
+                        foreach (var box in boxes)
                         {
-                            return true;
+                            // ИСПРАВЛЕНИЕ: Убрано +0.5f. Координата блока (x,y,z) — это уже его центр.
+                            // box.Min/Max — это смещение от центра (-0.5 до 0.5).
+                            Vector3 bMin = blockCenter + box.Min;
+                            Vector3 bMax = blockCenter + box.Max;
+
+                            if (pos.X + r > bMin.X && pos.X - r < bMax.X &&
+                                pos.Y + h > bMin.Y && pos.Y < bMax.Y &&
+                                pos.Z + r > bMin.Z && pos.Z - r < bMax.Z)
+                            {
+                                return true;
+                            }
                         }
                     }
                 }
@@ -897,9 +898,8 @@ namespace EarthBound
                         // 1. Урон от падения
                         if (camera.PendingDamage > 0)
                         {
-                            playerHealth -= camera.PendingDamage;
+                            ApplyDamage(camera.PendingDamage);
                             camera.PendingDamage = 0;
-                            camera.TriggerDamageEffect();
 
                             if (playerHealth <= 0)
                             {
@@ -920,8 +920,7 @@ namespace EarthBound
                             burnTimer = 10.0f;
                             if (hitSoundTimer <= 0)
                             {
-                                playerHealth -= 4.0f;
-                                camera.TriggerDamageEffect();
+                                ApplyDamage(4.0f);
                                 hitSoundTimer = 0.5f;
                             }
                         }
@@ -937,11 +936,11 @@ namespace EarthBound
                             if (burnTimer <= 0) isBurning = false;
 
                             // Урон от горения раз в ~20 кадров (или привяжем к тикам позже)
-                            if (totalTicks % 20 == 0 && tickCounter == 0) // Раз в секунду примерно
+                            if (totalTicks % 20 == 0)
                             {
-                                playerHealth -= 1.0f;
-                                camera.TriggerDamageEffect();
+                                ApplyDamage(1.0f);
                             }
+
 
                             if (feetBlock == BlockType.WATER || legBlock == BlockType.WATER)
                             {
@@ -1250,6 +1249,8 @@ namespace EarthBound
 
                     break;
 
+
+
                 case GameState.Dead:
                     // Camera updates in Dead mode (Orbiting)
                     camera.Update(KeyboardState, MouseState, args, world, true);
@@ -1283,7 +1284,20 @@ namespace EarthBound
                     break;
             }
         }
+        private void ApplyDamage(float dmg)
+        {
+            if (playerHealth <= 0) return;
 
+            playerHealth -= dmg;
+            camera.TriggerDamageEffect();
+
+            if (playerHealth <= 0)
+            {
+                playerHealth = 0;
+                CurrentState = GameState.Dead;
+                CursorState = CursorState.Normal;
+            }
+        }
         private void HandleInventoryInput()
         {
             float scale = 3.0f;
@@ -1618,32 +1632,40 @@ namespace EarthBound
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
             if (held != null && CurrentState == GameState.Playing)
             {
-                GL.Clear(ClearBufferMask.DepthBufferBit);
-                // Угол обзора для руки (60 градусов)
+                GL.Clear(ClearBufferMask.DepthBufferBit); // Очищаем глубину, чтобы рука была поверх мира
+
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
                 Matrix4 handModel;
 
-                bool isFlat = BlocksManager.GetBlock(held.Type).IsItem ||
-                              held.Type == BlockType.FLOWER_RED || held.Type == BlockType.FLOWER_YELLOW ||
-                              held.Type == BlockType.MUSHROOM_RED || held.Type == BlockType.MUSHROOM_BROWN ||
-                              held.Type == BlockType.DEAD_BUSH || held.Type == BlockType.FIRE;
+                // Получаем блок
+                Block b = BlocksManager.GetBlock(held.Type);
+                bool isItem = b.IsItem;
+                bool isPlant = !b.IsSolid && !isItem;
 
-                if (isFlat)
+                if (isItem)
                 {
-                    // --- ФИКС ПОЗИЦИИ ---
-                    // Scale(0.85f) -> Сделали покрупнее (было 0.6)
-                    // Translate(0.5f, -0.4f, -1.0f) -> Подняли выше (Y=-0.4) и подвинули ближе к центру (X=0.5)
+                    // ПРЕДМЕТ (ПЛОСКИЙ)
+                    // Scale(0.85) -> Размер
+                    // RotationY(180) -> Разворачиваем "лицом" к игроку, чтобы не было видно ребро
+                    // Translate -> Позиция в углу экрана
                     handModel = Matrix4.CreateScale(0.85f) *
-                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(90)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(50) + swingAngle) *
-                                Matrix4.CreateTranslation(0.5f, -0.4f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(10) + swingAngle) *
+                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
+                }
+                else if (isPlant)
+                {
+                    // РАСТЕНИЕ
+                    handModel = Matrix4.CreateScale(0.85f) *
+                               Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                               Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
                 }
                 else
                 {
-                    // Блоки
+                    // БЛОК
                     handModel = Matrix4.CreateRotationZ(swingAngle) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
                                 Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
@@ -1700,66 +1722,54 @@ namespace EarthBound
         {
             BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
             byte data = world.GetBlockData(pos);
+            var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-            // Default size
-            float minY = 0.0f;
-            float maxY = 1.0f;
-
-            // Adjust box height for Snow Layers
             if (type == BlockType.SNOW_LAYER)
             {
                 int layers = (data & 7) + 1;
-                maxY = layers * 0.125f;
+                boxes.Clear();
+                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f + (layers * 0.125f), 0.5f)));
             }
-            else if (type == BlockType.FLOWER_RED || type == BlockType.FLOWER_YELLOW ||
-         type == BlockType.MUSHROOM_RED || type == BlockType.MUSHROOM_BROWN ||
-         type == BlockType.DEAD_BUSH)
+
+            if (boxes.Count == 0) return;
+
+            List<Vector3> verts = new List<Vector3>();
+            float expand = 0.002f;
+
+            foreach (var box in boxes)
             {
-                minY = 0.0f;
-                maxY = 0.6f; // Неполный блок
+                float x1 = pos.X + box.Min.X - expand;
+                float y1 = pos.Y + box.Min.Y - expand;
+                float z1 = pos.Z + box.Min.Z - expand;
+                float x2 = pos.X + box.Max.X + expand;
+                float y2 = pos.Y + box.Max.Y + expand;
+                float z2 = pos.Z + box.Max.Z + expand;
+
+                // Линии каркаса
+                Vector3 p1 = new Vector3(x1, y1, z1); Vector3 p2 = new Vector3(x2, y1, z1);
+                Vector3 p3 = new Vector3(x2, y1, z2); Vector3 p4 = new Vector3(x1, y1, z2);
+                Vector3 p5 = new Vector3(x1, y2, z1); Vector3 p6 = new Vector3(x2, y2, z1);
+                Vector3 p7 = new Vector3(x2, y2, z2); Vector3 p8 = new Vector3(x1, y2, z2);
+
+                verts.AddRange(new[] { p1, p2, p2, p3, p3, p4, p4, p1 }); // Низ
+                verts.AddRange(new[] { p5, p6, p6, p7, p7, p8, p8, p5 }); // Верх
+                verts.AddRange(new[] { p1, p5, p2, p6, p3, p7, p4, p8 }); // Стойки
             }
-    
-
-            float size = 1.005f;
-            float offset = (size - 1.0f) / 2.0f;
-
-            // Draw relative to block center-bottom usually, but here we calculate from corner
-            float x = pos.X - 0.5f - offset;
-            float y = pos.Y - 0.5f - offset;
-            float z = pos.Z - 0.5f - offset;
-            float w = size;
-
-            // Adjust Y height based on block shape
-            float h = (maxY - minY) + (offset * 2);
-
-            List<Vector3> verts = new List<Vector3>() {
-                // Bottom square
-                new Vector3(x, y, z), new Vector3(x+w, y, z),
-                new Vector3(x+w, y, z), new Vector3(x+w, y, z+w),
-                new Vector3(x+w, y, z+w), new Vector3(x, y, z+w),
-                new Vector3(x, y, z+w), new Vector3(x, y, z),
-                // Top square
-                new Vector3(x, y+h, z), new Vector3(x+w, y+h, z),
-                new Vector3(x+w, y+h, z), new Vector3(x+w, y+h, z+w),
-                new Vector3(x+w, y+h, z+w), new Vector3(x, y+h, z+w),
-                new Vector3(x, y+h, z+w), new Vector3(x, y+h, z),
-                // Pillars
-                new Vector3(x, y, z), new Vector3(x, y+h, z),
-                new Vector3(x+w, y, z), new Vector3(x+w, y+h, z),
-                new Vector3(x+w, y, z+w), new Vector3(x+w, y+h, z+w),
-                new Vector3(x, y, z+w), new Vector3(x, y+h, z+w)
-            };
 
             shader.Bind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 1));
+
             outlineVAO.Bind();
             GL.BindBuffer(BufferTarget.ArrayBuffer, outlineVBO.ID);
             GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
+
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-            GL.LineWidth(2.0f);
+
+            GL.LineWidth(2.5f);
             GL.DrawArrays(PrimitiveType.Lines, 0, verts.Count);
             GL.LineWidth(1.0f);
+
             outlineVAO.Unbind();
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
         }
@@ -1785,58 +1795,58 @@ namespace EarthBound
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
 
             // Заголовок
-            textRenderer.UpdateText("EARTHBOUND");
-            textRenderer.Render((Size.X / 2) - 200, 100, 1.5f, uiRenderer.GetProjection());
+            string title = "EARTHBOUND";
+            float titleWidth = textRenderer.UpdateText(title);
+            textRenderer.Render((Size.X - titleWidth) / 2, 100, 1.5f, uiRenderer.GetProjection());
 
             float cx = (Size.X - 400) / 2;
-            if (DrawButton("PLAY", cx, Size.Y / 2 - 50, 400, 50))
+            float startY = Size.Y / 2 - 50;
+
+            if (DrawButton("PLAY", cx, startY, 400, 50))
             {
                 CurrentState = GameState.WorldSelect;
                 savedWorlds = SaveManager.GetWorlds();
                 selectedWorldIndex = -1;
             }
-            if (DrawButton("SETTINGS", cx, Size.Y / 2 + 10, 400, 50))
+            if (DrawButton("SETTINGS", cx, startY + 60, 400, 50))
             {
-                previousState = GameState.MainMenu; // Remember we came from Main Menu
+                previousState = GameState.MainMenu;
                 CurrentState = GameState.Settings;
             }
-            if (DrawButton("EXIT", cx, Size.Y / 2 + 70, 400, 50))
+            if (DrawButton("EXIT", cx, startY + 120, 400, 50))
             {
                 Close();
-                // Document / License Button (Top Right)
-                float docSize = 40;
-                // Move it significantly to the left and down to avoid window borders/controls
-                float docX = Size.X - docSize - 20;
-                float docY = 20;
+            }
 
-                // Draw Button Background
-                bool hoverDoc = MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
-                                MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize;
+            // --- КНОПКА ЛИЦЕНЗИЙ ---
+            float docSize = 50;
+            // СДВИНУЛ ЛЕВЕЕ: Было -20, стало -60
+            float docX = Size.X - docSize - 60;
+            float docY = 20;
 
-                uiRenderer.DrawButton(docX, docY, docSize, docSize, hoverDoc);
+            bool hoverDoc = MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
+                            MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize;
 
-                // Icon rendering
-                uiRenderer.RenderQuadCustomVerts(
+            uiRenderer.DrawButton(docX, docY, docSize, docSize, hoverDoc);
+
+            float iconPad = 10;
+            float iconSize = docSize - (iconPad * 2);
+            float ix = docX + iconPad;
+            float iy = docY + iconPad;
+
+            uiRenderer.RenderQuadCustomVerts(
                 new float[] {
-                    docX + 35, docY + 5, 1, 1, 0,
-                    docX + 35, docY + 35, 1, 0, 0,
-                    docX + 5, docY + 35, 0, 0, 0,
-                    docX + 5, docY + 5, 0, 1, 0 // Added 4th vertex for Quad consistency if logic changed, but standard 3 is fine for triangle fan style
+                    ix,            iy,             0, 1, 0,
+                    ix + iconSize, iy,             1, 1, 0,
+                    ix + iconSize, iy + iconSize,  1, 0, 0,
+                    ix,            iy + iconSize,  0, 0, 0
                 },
                 texBtnDocument, Vector3.One, 1.0f);
 
-
-
-                // Click logic
-                if (MouseState.IsButtonPressed(MouseButton.Left))
-                {
-                    if (MouseState.Position.X >= docX && MouseState.Position.X <= docX + docSize &&
-                        MouseState.Position.Y >= docY && MouseState.Position.Y <= docY + docSize)
-                    {
-                        LoadLicenses();
-                        CurrentState = GameState.LicenseMenu;
-                    }
-                }
+            if (hoverDoc && MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                LoadLicenses();
+                CurrentState = GameState.LicenseMenu;
             }
         }
 
@@ -1930,14 +1940,18 @@ namespace EarthBound
 
                 uiRenderer.DrawRect(lx, y, lw, 80, sel ? new Vector3(0.6f, 0.6f, 0.6f) : new Vector3(0.3f, 0.3f, 0.3f), 1.0f);
 
-                // Рисуем иконку (используем тот самый метод, который сделали public)
-                // Using RenderQuadCustomVerts for standard 2D texture (world icon)
+                // --- ИСПРАВЛЕНИЕ: 4 точки вместо 3 ---
+                // Координаты: X, Y, U, V, Layer(0)
                 float[] iconVerts = {
-                lx + 5, y + 5, 0, 1, 0,
-                lx + 75, y + 5, 1, 1, 0,
-                lx + 5, y + 75, 0, 0, 0
-   };
+                    lx + 5,  y + 5,   0, 1, 0, // Top Left
+                    lx + 75, y + 5,   1, 1, 0, // Top Right
+                    lx + 75, y + 75,  1, 0, 0, // Bottom Right (ЭТОЙ НЕ БЫЛО)
+                    lx + 5,  y + 75,  0, 0, 0  // Bottom Left
+                };
+
+                // Рисуем иконку
                 uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
+                
 
 
                 // --- ФИКС ДЛИННОГО ИМЕНИ ---
@@ -2012,16 +2026,19 @@ namespace EarthBound
 
             try
             {
-                // Find all .txt and license files
                 var files = Directory.GetFiles("assets", "*.*", SearchOption.AllDirectories)
                     .Where(s => s.EndsWith(".txt") || s.ToLower().Contains("license"));
 
                 foreach (var f in files)
                 {
                     string content = File.ReadAllText(f);
-                    // Simplify path for display
-                    string shortPath = Path.GetRelativePath(Directory.GetCurrentDirectory(), f);
-                    licenseFiles.Add(new LicenseFile { Name = Path.GetFileName(f), Path = shortPath, Content = content });
+
+                    // Делаем красивое имя: "footsteps / grass / license.txt"
+                    // Берем имя папки, в которой лежит файл, и имя файла
+                    DirectoryInfo parent = Directory.GetParent(f);
+                    string displayTitle = $"{parent.Name} / {Path.GetFileName(f)}";
+
+                    licenseFiles.Add(new LicenseFile { Name = displayTitle, Path = f, Content = content });
                 }
             }
             catch { }
@@ -2032,70 +2049,93 @@ namespace EarthBound
             uiRenderer.Prepare();
             uiRenderer.DrawTiledBackground(Size.X, Size.Y);
 
-            // Header
-            textRenderer.UpdateText("LICENSES & ASSETS");
-            textRenderer.Render((Size.X / 2) - 150, 30, 1.0f, uiRenderer.GetProjection());
+            // --- ЗАГОЛОВОК ---
+            string header = "LICENSES & ATTRIBUTION";
+            float headerWidth = textRenderer.UpdateText(header);
+            textRenderer.Render((Size.X - headerWidth) / 2, 30, 1.0f, uiRenderer.GetProjection());
 
-            // Scroll Logic
+            // --- КОНТЕЙНЕР (БОКС) ---
+            float boxMarginX = 100; // Отступы слева и справа
+            float boxTop = 100;     // Отступ сверху
+            float boxBottom = 100;  // Отступ снизу
+
+            float boxX = boxMarginX;
+            float boxY = boxTop;
+            float boxW = Size.X - (boxMarginX * 2);
+            float boxH = Size.Y - boxTop - boxBottom;
+
+            // Рисуем фон контейнера (полупрозрачный черный)
+            uiRenderer.DrawRect(boxX, boxY, boxW, boxH, new Vector3(0, 0, 0), 0.5f);
+
+            // --- ЛОГИКА СКРОЛЛА ---
             float scrollSpeed = 30f;
             licenseScroll += MouseState.ScrollDelta.Y * scrollSpeed;
             if (licenseScroll > 0) licenseScroll = 0;
 
-            float startY = 100 + licenseScroll;
-            float contentHeight = 0;
+            float contentY = boxY + 20 + licenseScroll; // +20 отступ внутри бокса
+            float contentWidth = boxW - 40;             // Ширина контента (с отступами)
+            float startX = boxX + 20;
+            float totalHeight = 20; // Начальный отступ
 
-            // Clip Area (Virtual, just don't draw outside Y=80 to Y=Size.Y-80)
-            // Ideally use GL.Scissor, but for now just simple render
+            // --- SCISSOR TEST (ОБРЕЗКА) ---
+            // OpenGL Scissor работает от ЛЕВОГО НИЖНЕГО угла. Нужно пересчитать Y.
+            GL.Enable(EnableCap.ScissorTest);
+            GL.Scissor((int)boxX, (int)(Size.Y - (boxY + boxH)), (int)boxW, (int)boxH);
 
             foreach (var file in licenseFiles)
             {
-                float y = startY + contentHeight;
+                string[] lines = file.Content.Split('\n');
 
-                // Only render if visible
-                if (y > -500 && y < Size.Y + 100)
+                // Высота заголовка (40) + Высота текста (кол-во строк * 20) + Отступ снизу (20)
+                float blockHeight = 40 + (lines.Length * 20) + 20;
+
+                // Рисуем только то, что видно (оптимизация)
+                if (contentY + blockHeight > boxY && contentY < boxY + boxH)
                 {
-                    // File Name Box
-                    uiRenderer.DrawRect(50, y, Size.X - 100, 40, new Vector3(0.2f), 0.8f);
-                    textRenderer.UpdateText(file.Path);
-                    textRenderer.Render(60, y + 10, 0.4f, uiRenderer.GetProjection());
+                    // 1. ЗАГОЛОВОК (Серый фон)
+                    uiRenderer.DrawRect(startX, contentY, contentWidth, 30, new Vector3(0.3f), 0.9f);
+                    textRenderer.UpdateText(file.Name);
+                    textRenderer.Render(startX + 10, contentY + 5, 0.4f, uiRenderer.GetProjection());
 
-                    // Content
-                    string[] lines = file.Content.Split('\n');
-                    float textY = y + 50;
+                    // 2. ФОН СОДЕРЖАНИЯ (Темный фон)
+                    float bodyHeight = (lines.Length * 20) + 10;
+                    uiRenderer.DrawRect(startX, contentY + 30, contentWidth, bodyHeight, new Vector3(0.1f), 0.8f);
+
+                    // 3. ТЕКСТ СОДЕРЖАНИЯ
+                    float textY = contentY + 35;
                     foreach (var line in lines)
                     {
-                        // Simple check to not render thousands of lines offscreen
-                        if (textY > 0 && textY < Size.Y)
+                        if (textY > boxY - 20 && textY < boxY + boxH)
                         {
-                            // Very basic text wrapping/truncating would be needed for real app,
-                            // here we just render raw
-                            string safeLine = line.Length > 80 ? line.Substring(0, 80) + "..." : line;
-                            textRenderer.UpdateText(safeLine);
-                            textRenderer.Render(60, textY, 0.3f, uiRenderer.GetProjection());
+                            // Умная обрезка текста под ширину
+                            string fittedLine = FitTextToWidth(line, contentWidth - 20, 0.35f);
+
+                            textRenderer.UpdateText(fittedLine);
+                            textRenderer.Render(startX + 10, textY, 0.35f, uiRenderer.GetProjection());
                         }
                         textY += 20;
                     }
-                    contentHeight += 50 + (lines.Length * 20) + 30; // Box + Text + Margin
                 }
-                else
-                {
-                    // Calculate height without rendering
-                    string[] lines = file.Content.Split('\n');
-                    contentHeight += 50 + (lines.Length * 20) + 30;
-                }
+
+                contentY += blockHeight;
+                totalHeight += blockHeight;
             }
 
-            // Scroll limit bottom
-            float minScroll = -(contentHeight - (Size.Y - 150));
-            if (contentHeight < Size.Y - 150) minScroll = 0;
+            GL.Disable(EnableCap.ScissorTest);
+
+            // Ограничение скролла снизу
+            float minScroll = -(totalHeight - boxH + 20); // +20 запас снизу
+            if (totalHeight < boxH) minScroll = 0;
             if (licenseScroll < minScroll) licenseScroll = minScroll;
 
-            // Back Button
-            if (DrawButton("Back", 20, Size.Y - 60, 100, 40))
+            // --- КНОПКА BACK ---
+            if (DrawButton("Back", (Size.X - 200) / 2, Size.Y - 100, 200, 50))
             {
                 CurrentState = GameState.MainMenu;
+                licenseScroll = 0;
             }
         }
+
         private void RenderCreateWorld()
         {
             uiRenderer.Prepare();
@@ -2317,105 +2357,99 @@ namespace EarthBound
 
         private void RenderBreakOverlay(Vector3i pos, int stage)
         {
-            // Проверка на валидность стадии
             if (stage < 0 || stage >= TextureData.BreakLayerIndices.Count) return;
-
-            // Получаем индекс слоя текстуры для текущей стадии (0-9)
             int layer = TextureData.BreakLayerIndices[stage];
 
-            float size = 0.503f; // Чуть больше блока, чтобы не мерцало
-            float x = pos.X;
-            float y = pos.Y;
-            float z = pos.Z;
+            BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+            byte data = world.GetBlockData(pos);
+            var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-            // Координаты вершин куба (Box)
-            List<Vector3> verts = new List<Vector3>() {
-                // Front
-                new Vector3(x - size, y - size, z + size), new Vector3(x + size, y - size, z + size),
-                new Vector3(x + size, y + size, z + size), new Vector3(x - size, y + size, z + size),
-                // Back
-                new Vector3(x + size, y - size, z - size), new Vector3(x - size, y - size, z - size),
-                new Vector3(x - size, y + size, z - size), new Vector3(x + size, y + size, z - size),
-                // Left
-                new Vector3(x - size, y - size, z - size), new Vector3(x - size, y - size, z + size),
-                new Vector3(x - size, y + size, z + size), new Vector3(x - size, y + size, z - size),
-                // Right
-                new Vector3(x + size, y - size, z + size), new Vector3(x + size, y - size, z - size),
-                new Vector3(x + size, y + size, z - size), new Vector3(x + size, y + size, z + size),
-                // Top
-                new Vector3(x - size, y + size, z + size), new Vector3(x + size, y + size, z + size),
-                new Vector3(x + size, y + size, z - size), new Vector3(x - size, y + size, z - size),
-                // Bottom
-                new Vector3(x - size, y - size, z - size), new Vector3(x + size, y - size, z - size),
-                new Vector3(x + size, y - size, z + size), new Vector3(x - size, y - size, z + size)
-            };
-
-            // UV координаты (U, V, Layer)
-            List<Vector3> allUVs = new List<Vector3>();
-            for (int i = 0; i < 6; i++) // 6 граней
+            if (type == BlockType.SNOW_LAYER)
             {
-                allUVs.Add(new Vector3(0, 0, layer));
-                allUVs.Add(new Vector3(1, 0, layer));
-                allUVs.Add(new Vector3(1, 1, layer));
-                allUVs.Add(new Vector3(0, 1, layer));
+                int layers = (data & 7) + 1;
+                boxes.Clear();
+                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f + (layers * 0.125f), 0.5f)));
             }
 
-            // Цвета (белый)
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
-            for (int i = 0; i < verts.Count; i++) colors.Add(Vector3.One);
+            List<Vector2> lights = new List<Vector2>();
 
-            // Биндим VAO и обновляем буферы
+            float expand = 0.003f;
+
+            foreach (var box in boxes)
+            {
+                float x1 = pos.X + box.Min.X - expand; float y1 = pos.Y + box.Min.Y - expand; float z1 = pos.Z + box.Min.Z - expand;
+                float x2 = pos.X + box.Max.X + expand; float y2 = pos.Y + box.Max.Y + expand; float z2 = pos.Z + box.Max.Z + expand;
+
+                // Добавляем 6 граней для каждой коробки
+                AddCrackFace(verts, uvs, x1, y1, z2, x2, y1, z2, x2, y2, z2, x1, y2, z2, layer); // Front
+                AddCrackFace(verts, uvs, x2, y1, z1, x1, y1, z1, x1, y2, z1, x2, y2, z1, layer); // Back
+                AddCrackFace(verts, uvs, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1, layer); // Left
+                AddCrackFace(verts, uvs, x2, y1, z2, x2, y1, z1, x2, y2, z1, x2, y2, z2, layer); // Right
+                AddCrackFace(verts, uvs, x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1, layer); // Top
+                AddCrackFace(verts, uvs, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, layer); // Bottom
+            }
+
+            for (int i = 0; i < verts.Count; i++) { colors.Add(Vector3.One); lights.Add(new Vector2(15, 15)); }
+
             crackVAO.Bind();
-
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackVBO.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.DynamicDraw);
-
-            // ВАЖНО: crackUV должен быть VBO, принимающим Vector3. 
-            // Если в Game.cs при Init он был создан как VBO(List<Vector2>), это может вызвать проблемы.
-            // Но мы перезаписываем данные, так что главное - размер байт.
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackUV.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, allUVs.Count * Vector3.SizeInBytes, allUVs.ToArray(), BufferUsageHint.DynamicDraw);
-
-            // Обновляем связь в VAO, так как размер данных изменился (с 2 float на 3 float)
-            // Локация 1 (TexCoord), размер 3 (vec3), stride 0 (плотно упаковано)
-            GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 0, 0);
-            GL.EnableVertexAttribArray(1);
-
+            GL.BufferData(BufferTarget.ArrayBuffer, uvs.Count * Vector3.SizeInBytes, uvs.ToArray(), BufferUsageHint.StreamDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackColor.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.DynamicDraw);
-            // Fill dummy light data (full brightness 15)
-            List<Vector2> lightData = new List<Vector2>();
-            for (int i = 0; i < verts.Count; i++) lightData.Add(new Vector2(15, 15));
-
+            GL.BufferData(BufferTarget.ArrayBuffer, colors.Count * Vector3.SizeInBytes, colors.ToArray(), BufferUsageHint.StreamDraw);
             GL.BindBuffer(BufferTarget.ArrayBuffer, crackLight.ID);
-            GL.BufferData(BufferTarget.ArrayBuffer, lightData.Count * Vector2.SizeInBytes, lightData.ToArray(), BufferUsageHint.DynamicDraw);
-            // Настройка шейдера
+            GL.BufferData(BufferTarget.ArrayBuffer, lights.Count * Vector2.SizeInBytes, lights.ToArray(), BufferUsageHint.StreamDraw);
+
             shader.Bind();
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-            // Биндим массив текстур
             globalTextureArray.Bind();
-
-            // Включаем режим рендера трещин (в шейдере)
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 1);
 
-            crackIBO.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, 36, DrawElementsType.UnsignedInt, 0);
+            GL.DrawArrays(PrimitiveType.Triangles, 0, verts.Count);
 
             crackVAO.Unbind();
-
-            // Выключаем режим трещин
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
         }
-    
+
+        private void AddCrackFace(List<Vector3> v, List<Vector3> uv, float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3, float x4, float y4, float z4, int layer)
+        {
+            v.Add(new Vector3(x1, y1, z1)); uv.Add(new Vector3(0, 0, layer));
+            v.Add(new Vector3(x2, y2, z2)); uv.Add(new Vector3(1, 0, layer));
+            v.Add(new Vector3(x3, y3, z3)); uv.Add(new Vector3(1, 1, layer));
+
+            v.Add(new Vector3(x3, y3, z3)); uv.Add(new Vector3(1, 1, layer));
+            v.Add(new Vector3(x4, y4, z4)); uv.Add(new Vector3(0, 1, layer));
+            v.Add(new Vector3(x1, y1, z1)); uv.Add(new Vector3(0, 0, layer));
+        }
+
         private float GetMiningSpeed(BlockType tool, BlockType target)
         {
             // Temporary simple implementation to fix compilation
             return 1.0f; 
         }
+        private string FitTextToWidth(string text, float maxWidth, float scale)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+
+            // Примерная ширина одного символа (зависит от шрифта TextRenderer)
+            // У нас моноширинный шрифт, базовая ширина ~14-15 пикселей.
+            float charWidth = 15.0f * scale;
+
+            int maxChars = (int)(maxWidth / charWidth);
+
+            if (text.Length <= maxChars) return text;
+
+            // Если текст длиннее, обрезаем и добавляем "..."
+            return text.Substring(0, Math.Max(0, maxChars - 3)) + "...";
+        }
     }
 }
+
 
 "
 
@@ -3909,1091 +3943,6 @@ namespace EarthBound.Graphics
 }
 "
 
-START OF FILE "Earthbound.csproj.nuget.dgspec.json"
-obj\Earthbound.csproj.nuget.dgspec.json
-"
-{
-  "format": 1,
-  "restore": {
-    "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj": {}
-  },
-  "projects": {
-    "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj": {
-      "version": "1.0.0",
-      "restore": {
-        "projectUniqueName": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
-        "projectName": "Earthbound",
-        "projectPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
-        "packagesPath": "C:\\Users\\Rb\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\obj\\",
-        "projectStyle": "PackageReference",
-        "fallbackFolders": [
-          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
-        ],
-        "configFilePaths": [
-          "C:\\Users\\Rb\\AppData\\Roaming\\NuGet\\NuGet.Config",
-          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
-          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
-        ],
-        "originalTargetFrameworks": [
-          "net8.0"
-        ],
-        "sources": {
-          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
-          "https://api.nuget.org/v3/index.json": {}
-        },
-        "frameworks": {
-          "net8.0": {
-            "targetAlias": "net8.0",
-            "projectReferences": {}
-          }
-        },
-        "warningProperties": {
-          "warnAsError": [
-            "NU1605"
-          ]
-        },
-        "restoreAuditProperties": {
-          "enableAudit": "true",
-          "auditLevel": "low",
-          "auditMode": "direct"
-        },
-        "SdkAnalysisLevel": "9.0.300"
-      },
-      "frameworks": {
-        "net8.0": {
-          "targetAlias": "net8.0",
-          "dependencies": {
-            "NVorbis": {
-              "target": "Package",
-              "version": "[0.10.5, )"
-            },
-            "OpenAL.NETCore": {
-              "target": "Package",
-              "version": "[1.0.3, )"
-            },
-            "OpenTK": {
-              "target": "Package",
-              "version": "[4.9.4, )"
-            },
-            "StbImageSharp": {
-              "target": "Package",
-              "version": "[2.30.15, )"
-            },
-            "System.Drawing.Common": {
-              "target": "Package",
-              "version": "[8.0.0, )"
-            }
-          },
-          "imports": [
-            "net461",
-            "net462",
-            "net47",
-            "net471",
-            "net472",
-            "net48",
-            "net481"
-          ],
-          "assetTargetFallback": true,
-          "warn": true,
-          "frameworkReferences": {
-            "Microsoft.NETCore.App": {
-              "privateAssets": "all"
-            }
-          },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.304/PortableRuntimeIdentifierGraph.json"
-        }
-      }
-    }
-  }
-}
-"
-
-START OF FILE "project.assets.json"
-obj\project.assets.json
-"
-{
-  "version": 3,
-  "targets": {
-    "net8.0": {
-      "Microsoft.Win32.SystemEvents/8.0.0": {
-        "type": "package",
-        "compile": {
-          "lib/net8.0/Microsoft.Win32.SystemEvents.dll": {
-            "related": ".xml"
-          }
-        },
-        "runtime": {
-          "lib/net8.0/Microsoft.Win32.SystemEvents.dll": {
-            "related": ".xml"
-          }
-        },
-        "build": {
-          "buildTransitive/net6.0/_._": {}
-        },
-        "runtimeTargets": {
-          "runtimes/win/lib/net8.0/Microsoft.Win32.SystemEvents.dll": {
-            "assetType": "runtime",
-            "rid": "win"
-          }
-        }
-      },
-      "NVorbis/0.10.5": {
-        "type": "package",
-        "dependencies": {
-          "System.Memory": "4.5.3",
-          "System.ValueTuple": "4.5.0"
-        },
-        "compile": {
-          "lib/netstandard2.0/NVorbis.dll": {
-            "related": ".xml"
-          }
-        },
-        "runtime": {
-          "lib/netstandard2.0/NVorbis.dll": {
-            "related": ".xml"
-          }
-        }
-      },
-      "OpenAL.NETCore/1.0.3": {
-        "type": "package",
-        "compile": {
-          "lib/netcoreapp3.1/OpenAL.NETCore.dll": {}
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenAL.NETCore.dll": {}
-        }
-      },
-      "OpenTK/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "OpenTK.Audio.OpenAL": "4.9.4",
-          "OpenTK.Compute": "4.9.4",
-          "OpenTK.Core": "4.9.4",
-          "OpenTK.Graphics": "4.9.4",
-          "OpenTK.Input": "4.9.4",
-          "OpenTK.Mathematics": "4.9.4",
-          "OpenTK.Windowing.Common": "4.9.4",
-          "OpenTK.Windowing.Desktop": "4.9.4",
-          "OpenTK.Windowing.GraphicsLibraryFramework": "4.9.4"
-        }
-      },
-      "OpenTK.Audio.OpenAL/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "OpenTK.Core": "[4.9.4, 4.10.0)",
-          "OpenTK.Mathematics": "[4.9.4, 4.10.0)"
-        },
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Compute/4.9.4": {
-        "type": "package",
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Compute.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Compute.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Core/4.9.4": {
-        "type": "package",
-        "compile": {
-          "lib/netstandard2.1/OpenTK.Core.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netstandard2.1/OpenTK.Core.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Graphics/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "OpenTK.Core": "[4.9.4, 4.10.0)",
-          "OpenTK.Mathematics": "[4.9.4, 4.10.0)"
-        },
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Graphics.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Graphics.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Input/4.9.4": {
-        "type": "package",
-        "compile": {
-          "lib/netstandard2.0/OpenTK.Input.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netstandard2.0/OpenTK.Input.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Mathematics/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "System.Runtime.CompilerServices.Unsafe": "6.0.0"
-        },
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Mathematics.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Mathematics.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.redist.glfw/3.4.0.44": {
-        "type": "package",
-        "compile": {
-          "lib/netstandard2.0/_._": {}
-        },
-        "runtime": {
-          "lib/netstandard2.0/_._": {}
-        },
-        "runtimeTargets": {
-          "runtimes/linux-x64/native/libglfw.so.3": {
-            "assetType": "native",
-            "rid": "linux-x64"
-          },
-          "runtimes/osx-arm64/native/libglfw.3.dylib": {
-            "assetType": "native",
-            "rid": "osx-arm64"
-          },
-          "runtimes/osx-x64/native/libglfw.3.dylib": {
-            "assetType": "native",
-            "rid": "osx-x64"
-          },
-          "runtimes/win-x64/native/glfw3.dll": {
-            "assetType": "native",
-            "rid": "win-x64"
-          },
-          "runtimes/win-x86/native/glfw3.dll": {
-            "assetType": "native",
-            "rid": "win-x86"
-          }
-        }
-      },
-      "OpenTK.Windowing.Common/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "OpenTK.Core": "[4.9.4, 4.10.0)",
-          "OpenTK.Mathematics": "[4.9.4, 4.10.0)"
-        },
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Windowing.Common.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Windowing.Common.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Windowing.Desktop/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "OpenTK.Core": "[4.9.4, 4.10.0)",
-          "OpenTK.Mathematics": "[4.9.4, 4.10.0)",
-          "OpenTK.Windowing.Common": "[4.9.4, 4.10.0)",
-          "OpenTK.Windowing.GraphicsLibraryFramework": "[4.9.4, 4.10.0)"
-        },
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "OpenTK.Windowing.GraphicsLibraryFramework/4.9.4": {
-        "type": "package",
-        "dependencies": {
-          "OpenTK.Core": "[4.9.4, 4.10.0)",
-          "OpenTK.redist.glfw": "3.4.0.44"
-        },
-        "compile": {
-          "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.dll": {
-            "related": ".pdb;.xml"
-          }
-        }
-      },
-      "StbImageSharp/2.30.15": {
-        "type": "package",
-        "compile": {
-          "lib/netstandard2.0/StbImageSharp.dll": {}
-        },
-        "runtime": {
-          "lib/netstandard2.0/StbImageSharp.dll": {}
-        }
-      },
-      "System.Drawing.Common/8.0.0": {
-        "type": "package",
-        "dependencies": {
-          "Microsoft.Win32.SystemEvents": "8.0.0"
-        },
-        "compile": {
-          "lib/net8.0/System.Drawing.Common.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "runtime": {
-          "lib/net8.0/System.Drawing.Common.dll": {
-            "related": ".pdb;.xml"
-          }
-        },
-        "build": {
-          "buildTransitive/net6.0/_._": {}
-        }
-      },
-      "System.Memory/4.5.3": {
-        "type": "package",
-        "compile": {
-          "ref/netcoreapp2.1/_._": {}
-        },
-        "runtime": {
-          "lib/netcoreapp2.1/_._": {}
-        }
-      },
-      "System.Runtime.CompilerServices.Unsafe/6.0.0": {
-        "type": "package",
-        "compile": {
-          "lib/net6.0/System.Runtime.CompilerServices.Unsafe.dll": {
-            "related": ".xml"
-          }
-        },
-        "runtime": {
-          "lib/net6.0/System.Runtime.CompilerServices.Unsafe.dll": {
-            "related": ".xml"
-          }
-        },
-        "build": {
-          "buildTransitive/netcoreapp3.1/_._": {}
-        }
-      },
-      "System.ValueTuple/4.5.0": {
-        "type": "package",
-        "compile": {
-          "ref/netcoreapp2.0/_._": {}
-        },
-        "runtime": {
-          "lib/netcoreapp2.0/_._": {}
-        }
-      }
-    }
-  },
-  "libraries": {
-    "Microsoft.Win32.SystemEvents/8.0.0": {
-      "sha512": "9opKRyOKMCi2xJ7Bj7kxtZ1r9vbzosMvRrdEhVhDz8j8MoBGgB+WmC94yH839NPH+BclAjtQ/pyagvi/8gDLkw==",
-      "type": "package",
-      "path": "microsoft.win32.systemevents/8.0.0",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "Icon.png",
-        "LICENSE.TXT",
-        "THIRD-PARTY-NOTICES.TXT",
-        "buildTransitive/net461/Microsoft.Win32.SystemEvents.targets",
-        "buildTransitive/net462/_._",
-        "buildTransitive/net6.0/_._",
-        "buildTransitive/netcoreapp2.0/Microsoft.Win32.SystemEvents.targets",
-        "lib/net462/Microsoft.Win32.SystemEvents.dll",
-        "lib/net462/Microsoft.Win32.SystemEvents.xml",
-        "lib/net6.0/Microsoft.Win32.SystemEvents.dll",
-        "lib/net6.0/Microsoft.Win32.SystemEvents.xml",
-        "lib/net7.0/Microsoft.Win32.SystemEvents.dll",
-        "lib/net7.0/Microsoft.Win32.SystemEvents.xml",
-        "lib/net8.0/Microsoft.Win32.SystemEvents.dll",
-        "lib/net8.0/Microsoft.Win32.SystemEvents.xml",
-        "lib/netstandard2.0/Microsoft.Win32.SystemEvents.dll",
-        "lib/netstandard2.0/Microsoft.Win32.SystemEvents.xml",
-        "microsoft.win32.systemevents.8.0.0.nupkg.sha512",
-        "microsoft.win32.systemevents.nuspec",
-        "runtimes/win/lib/net6.0/Microsoft.Win32.SystemEvents.dll",
-        "runtimes/win/lib/net6.0/Microsoft.Win32.SystemEvents.xml",
-        "runtimes/win/lib/net7.0/Microsoft.Win32.SystemEvents.dll",
-        "runtimes/win/lib/net7.0/Microsoft.Win32.SystemEvents.xml",
-        "runtimes/win/lib/net8.0/Microsoft.Win32.SystemEvents.dll",
-        "runtimes/win/lib/net8.0/Microsoft.Win32.SystemEvents.xml",
-        "useSharedDesignerContext.txt"
-      ]
-    },
-    "NVorbis/0.10.5": {
-      "sha512": "o+IptCG4Avze39HrGeztC+xIp6fOOwGVAwkoa1J++4Ji1WmZ+KIKlFl5wsgxsXqBkmdpfs/vFSUproiLKYa2bw==",
-      "type": "package",
-      "path": "nvorbis/0.10.5",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "LICENSE",
-        "lib/net45/NVorbis.dll",
-        "lib/net45/NVorbis.xml",
-        "lib/netstandard2.0/NVorbis.dll",
-        "lib/netstandard2.0/NVorbis.xml",
-        "nvorbis.0.10.5.nupkg.sha512",
-        "nvorbis.nuspec"
-      ]
-    },
-    "OpenAL.NETCore/1.0.3": {
-      "sha512": "XDNvSddXmszWLhcxRZC2MXbVDxBKMcNYrcvN8aQ7qUzoW1dMTQUWtkCvp8BcRmWaKtkIDXysjFoYMcbuTdR5ZQ==",
-      "type": "package",
-      "path": "openal.netcore/1.0.3",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "lib/netcoreapp3.1/OpenAL.NETCore.dll",
-        "openal.netcore.1.0.3.nupkg.sha512",
-        "openal.netcore.nuspec"
-      ]
-    },
-    "OpenTK/4.9.4": {
-      "sha512": "fp9ZI6akO4ZuIGzuUE0QRU5zRJhXbSXa5racehFoTdvodhRDecXCOcH68mRsZaMwnxLO9ECnf2LGM9BmiJKvhw==",
-      "type": "package",
-      "path": "opentk/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "opentk.4.9.4.nupkg.sha512",
-        "opentk.nuspec"
-      ]
-    },
-    "OpenTK.Audio.OpenAL/4.9.4": {
-      "sha512": "N/SCeFrLJ3ckUbshyfsonbtjmDxh55urGiR+Fe1iPkTWyEW5OKfQRoIOZyjEva/4eRqOXdt3bV2ka4IJ2+JvZw==",
-      "type": "package",
-      "path": "opentk.audio.openal/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.dll",
-        "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.pdb",
-        "lib/netcoreapp3.1/OpenTK.Audio.OpenAL.xml",
-        "opentk.audio.openal.4.9.4.nupkg.sha512",
-        "opentk.audio.openal.nuspec"
-      ]
-    },
-    "OpenTK.Compute/4.9.4": {
-      "sha512": "30G+/9mtrUJwX5xcRyz2qcujQ2s+wDm+C7qg6jDsLyGWUdND3j/vD+nlQ6tuKuAow51zWduFVujPkaS8VrBinQ==",
-      "type": "package",
-      "path": "opentk.compute/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Compute.dll",
-        "lib/netcoreapp3.1/OpenTK.Compute.pdb",
-        "lib/netcoreapp3.1/OpenTK.Compute.xml",
-        "opentk.compute.4.9.4.nupkg.sha512",
-        "opentk.compute.nuspec"
-      ]
-    },
-    "OpenTK.Core/4.9.4": {
-      "sha512": "/4Mn3ABf1xNfHMzDFUapVY2K4PG3oP/oWTQJlK0JacT20HwsNe/HPIAhnAJWz27EM3ukOJDtqyQRukvQKqkcLw==",
-      "type": "package",
-      "path": "opentk.core/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netstandard2.1/OpenTK.Core.dll",
-        "lib/netstandard2.1/OpenTK.Core.pdb",
-        "lib/netstandard2.1/OpenTK.Core.xml",
-        "opentk.core.4.9.4.nupkg.sha512",
-        "opentk.core.nuspec"
-      ]
-    },
-    "OpenTK.Graphics/4.9.4": {
-      "sha512": "yZeq5swIsRnNzifVA9fLtl+qMAQvmYiF1b7U/XQLARmmU4PYQ23lPNahqAdD22XzA21ew7eG3yDyPLkYw+hDBA==",
-      "type": "package",
-      "path": "opentk.graphics/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Graphics.dll",
-        "lib/netcoreapp3.1/OpenTK.Graphics.pdb",
-        "lib/netcoreapp3.1/OpenTK.Graphics.xml",
-        "lib/netstandard2.1/OpenTK.Graphics.dll",
-        "lib/netstandard2.1/OpenTK.Graphics.pdb",
-        "lib/netstandard2.1/OpenTK.Graphics.xml",
-        "opentk.graphics.4.9.4.nupkg.sha512",
-        "opentk.graphics.nuspec"
-      ]
-    },
-    "OpenTK.Input/4.9.4": {
-      "sha512": "njbC7fySQEK30rjOQ1uRjlycEkLw+UVoPT3nRQ8uBPNLotDgr47NEcPEjmJyX1ll+pm/wmtcvJIYHBRi1HbOqg==",
-      "type": "package",
-      "path": "opentk.input/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netstandard2.0/OpenTK.Input.dll",
-        "lib/netstandard2.0/OpenTK.Input.pdb",
-        "lib/netstandard2.0/OpenTK.Input.xml",
-        "opentk.input.4.9.4.nupkg.sha512",
-        "opentk.input.nuspec"
-      ]
-    },
-    "OpenTK.Mathematics/4.9.4": {
-      "sha512": "2ucF25RVJzdSLXUHgjAgB058gVfSgerrR5pLCn9J+Bnyqi45NrBfPu9wyTT35ZCjYwLJCu/HJMnzKFLjq+uFIA==",
-      "type": "package",
-      "path": "opentk.mathematics/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Mathematics.dll",
-        "lib/netcoreapp3.1/OpenTK.Mathematics.pdb",
-        "lib/netcoreapp3.1/OpenTK.Mathematics.xml",
-        "lib/netstandard2.1/OpenTK.Mathematics.dll",
-        "lib/netstandard2.1/OpenTK.Mathematics.pdb",
-        "lib/netstandard2.1/OpenTK.Mathematics.xml",
-        "opentk.mathematics.4.9.4.nupkg.sha512",
-        "opentk.mathematics.nuspec"
-      ]
-    },
-    "OpenTK.redist.glfw/3.4.0.44": {
-      "sha512": "HEjbdk0wWxSRrXHl3DSmrA8trecndgJpAHHloJJ1vPseNfeu/ynmrH/LturU1KguRn4r3IzZ81UIp5xRjnyahg==",
-      "type": "package",
-      "path": "opentk.redist.glfw/3.4.0.44",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "COPYING.md",
-        "lib/netstandard2.0/_._",
-        "opentk.png",
-        "opentk.redist.glfw.3.4.0.44.nupkg.sha512",
-        "opentk.redist.glfw.nuspec",
-        "runtimes/linux-x64/native/libglfw.so.3",
-        "runtimes/osx-arm64/native/libglfw.3.dylib",
-        "runtimes/osx-x64/native/libglfw.3.dylib",
-        "runtimes/win-x64/native/glfw3.dll",
-        "runtimes/win-x86/native/glfw3.dll"
-      ]
-    },
-    "OpenTK.Windowing.Common/4.9.4": {
-      "sha512": "xNjvKjoptAh6w5/YYIx/9sNv3/A2VVlTahlekTlLP+qfNyig+0jBuLHO4bWELWZ7Ta3Y1m/2Pvk0Z1KCG8VZOA==",
-      "type": "package",
-      "path": "opentk.windowing.common/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Windowing.Common.dll",
-        "lib/netcoreapp3.1/OpenTK.Windowing.Common.pdb",
-        "lib/netcoreapp3.1/OpenTK.Windowing.Common.xml",
-        "lib/netstandard2.1/OpenTK.Windowing.Common.dll",
-        "lib/netstandard2.1/OpenTK.Windowing.Common.pdb",
-        "lib/netstandard2.1/OpenTK.Windowing.Common.xml",
-        "opentk.windowing.common.4.9.4.nupkg.sha512",
-        "opentk.windowing.common.nuspec"
-      ]
-    },
-    "OpenTK.Windowing.Desktop/4.9.4": {
-      "sha512": "LBX4jwCneISIBST2vWYLI8cdR8tLwHNcswK1decElbTAXMB+H6uFIoF41ld+af4q3TsHpjR5fyP2ilbTK3T0rA==",
-      "type": "package",
-      "path": "opentk.windowing.desktop/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.dll",
-        "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.pdb",
-        "lib/netcoreapp3.1/OpenTK.Windowing.Desktop.xml",
-        "opentk.windowing.desktop.4.9.4.nupkg.sha512",
-        "opentk.windowing.desktop.nuspec"
-      ]
-    },
-    "OpenTK.Windowing.GraphicsLibraryFramework/4.9.4": {
-      "sha512": "wNlxnPrD7veMV8EGTTi/sCDeg5V8w/18vC0aw0Ao69eNneD7YSq9Ad+C389rVA957eHNR6Xieu/5qzHQeEOyxQ==",
-      "type": "package",
-      "path": "opentk.windowing.graphicslibraryframework/4.9.4",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "docs/README.md",
-        "images/opentk-blue-hexagon.png",
-        "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.dll",
-        "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.pdb",
-        "lib/netcoreapp3.1/OpenTK.Windowing.GraphicsLibraryFramework.xml",
-        "opentk.windowing.graphicslibraryframework.4.9.4.nupkg.sha512",
-        "opentk.windowing.graphicslibraryframework.nuspec"
-      ]
-    },
-    "StbImageSharp/2.30.15": {
-      "sha512": "7QqbupVhz2kcFUPTgMw4iHR9rYDHGundzzee19Mwmd1typ2Lnv8EVJcLJxlkeBM2+4ex0NwsMtdbGSJctp1XCQ==",
-      "type": "package",
-      "path": "stbimagesharp/2.30.15",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "lib/net471/StbImageSharp.dll",
-        "lib/netstandard2.0/StbImageSharp.dll",
-        "stbimagesharp.2.30.15.nupkg.sha512",
-        "stbimagesharp.nuspec"
-      ]
-    },
-    "System.Drawing.Common/8.0.0": {
-      "sha512": "JkbHJjtI/dWc5dfmEdJlbe3VwgZqCkZRtfuWFh5GOv0f+gGCfBtzMpIVkmdkj2AObO9y+oiOi81UGwH3aBYuqA==",
-      "type": "package",
-      "path": "system.drawing.common/8.0.0",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "Icon.png",
-        "LICENSE.TXT",
-        "THIRD-PARTY-NOTICES.TXT",
-        "buildTransitive/net461/System.Drawing.Common.targets",
-        "buildTransitive/net462/_._",
-        "buildTransitive/net6.0/_._",
-        "buildTransitive/netcoreapp2.0/System.Drawing.Common.targets",
-        "lib/MonoAndroid10/_._",
-        "lib/MonoTouch10/_._",
-        "lib/net462/System.Drawing.Common.dll",
-        "lib/net462/System.Drawing.Common.pdb",
-        "lib/net462/System.Drawing.Common.xml",
-        "lib/net6.0/System.Drawing.Common.dll",
-        "lib/net6.0/System.Drawing.Common.pdb",
-        "lib/net6.0/System.Drawing.Common.xml",
-        "lib/net7.0/System.Drawing.Common.dll",
-        "lib/net7.0/System.Drawing.Common.pdb",
-        "lib/net7.0/System.Drawing.Common.xml",
-        "lib/net8.0/System.Drawing.Common.dll",
-        "lib/net8.0/System.Drawing.Common.pdb",
-        "lib/net8.0/System.Drawing.Common.xml",
-        "lib/netstandard2.0/System.Drawing.Common.dll",
-        "lib/netstandard2.0/System.Drawing.Common.pdb",
-        "lib/netstandard2.0/System.Drawing.Common.xml",
-        "lib/xamarinios10/_._",
-        "lib/xamarinmac20/_._",
-        "lib/xamarintvos10/_._",
-        "lib/xamarinwatchos10/_._",
-        "system.drawing.common.8.0.0.nupkg.sha512",
-        "system.drawing.common.nuspec",
-        "useSharedDesignerContext.txt"
-      ]
-    },
-    "System.Memory/4.5.3": {
-      "sha512": "3oDzvc/zzetpTKWMShs1AADwZjQ/36HnsufHRPcOjyRAAMLDlu2iD33MBI2opxnezcVUtXyqDXXjoFMOU9c7SA==",
-      "type": "package",
-      "path": "system.memory/4.5.3",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "LICENSE.TXT",
-        "THIRD-PARTY-NOTICES.TXT",
-        "lib/netcoreapp2.1/_._",
-        "lib/netstandard1.1/System.Memory.dll",
-        "lib/netstandard1.1/System.Memory.xml",
-        "lib/netstandard2.0/System.Memory.dll",
-        "lib/netstandard2.0/System.Memory.xml",
-        "ref/netcoreapp2.1/_._",
-        "system.memory.4.5.3.nupkg.sha512",
-        "system.memory.nuspec",
-        "useSharedDesignerContext.txt",
-        "version.txt"
-      ]
-    },
-    "System.Runtime.CompilerServices.Unsafe/6.0.0": {
-      "sha512": "/iUeP3tq1S0XdNNoMz5C9twLSrM/TH+qElHkXWaPvuNOt+99G75NrV0OS2EqHx5wMN7popYjpc8oTjC1y16DLg==",
-      "type": "package",
-      "path": "system.runtime.compilerservices.unsafe/6.0.0",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "Icon.png",
-        "LICENSE.TXT",
-        "THIRD-PARTY-NOTICES.TXT",
-        "buildTransitive/netcoreapp2.0/System.Runtime.CompilerServices.Unsafe.targets",
-        "buildTransitive/netcoreapp3.1/_._",
-        "lib/net461/System.Runtime.CompilerServices.Unsafe.dll",
-        "lib/net461/System.Runtime.CompilerServices.Unsafe.xml",
-        "lib/net6.0/System.Runtime.CompilerServices.Unsafe.dll",
-        "lib/net6.0/System.Runtime.CompilerServices.Unsafe.xml",
-        "lib/netcoreapp3.1/System.Runtime.CompilerServices.Unsafe.dll",
-        "lib/netcoreapp3.1/System.Runtime.CompilerServices.Unsafe.xml",
-        "lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.dll",
-        "lib/netstandard2.0/System.Runtime.CompilerServices.Unsafe.xml",
-        "system.runtime.compilerservices.unsafe.6.0.0.nupkg.sha512",
-        "system.runtime.compilerservices.unsafe.nuspec",
-        "useSharedDesignerContext.txt"
-      ]
-    },
-    "System.ValueTuple/4.5.0": {
-      "sha512": "okurQJO6NRE/apDIP23ajJ0hpiNmJ+f0BwOlB/cSqTLQlw5upkf+5+96+iG2Jw40G1fCVCyPz/FhIABUjMR+RQ==",
-      "type": "package",
-      "path": "system.valuetuple/4.5.0",
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "LICENSE.TXT",
-        "THIRD-PARTY-NOTICES.TXT",
-        "lib/MonoAndroid10/_._",
-        "lib/MonoTouch10/_._",
-        "lib/net461/System.ValueTuple.dll",
-        "lib/net461/System.ValueTuple.xml",
-        "lib/net47/System.ValueTuple.dll",
-        "lib/net47/System.ValueTuple.xml",
-        "lib/netcoreapp2.0/_._",
-        "lib/netstandard1.0/System.ValueTuple.dll",
-        "lib/netstandard1.0/System.ValueTuple.xml",
-        "lib/netstandard2.0/_._",
-        "lib/portable-net40+sl4+win8+wp8/System.ValueTuple.dll",
-        "lib/portable-net40+sl4+win8+wp8/System.ValueTuple.xml",
-        "lib/uap10.0.16299/_._",
-        "lib/xamarinios10/_._",
-        "lib/xamarinmac20/_._",
-        "lib/xamarintvos10/_._",
-        "lib/xamarinwatchos10/_._",
-        "ref/MonoAndroid10/_._",
-        "ref/MonoTouch10/_._",
-        "ref/net461/System.ValueTuple.dll",
-        "ref/net47/System.ValueTuple.dll",
-        "ref/netcoreapp2.0/_._",
-        "ref/netstandard2.0/_._",
-        "ref/portable-net40+sl4+win8+wp8/System.ValueTuple.dll",
-        "ref/uap10.0.16299/_._",
-        "ref/xamarinios10/_._",
-        "ref/xamarinmac20/_._",
-        "ref/xamarintvos10/_._",
-        "ref/xamarinwatchos10/_._",
-        "system.valuetuple.4.5.0.nupkg.sha512",
-        "system.valuetuple.nuspec",
-        "useSharedDesignerContext.txt",
-        "version.txt"
-      ]
-    }
-  },
-  "projectFileDependencyGroups": {
-    "net8.0": [
-      "NVorbis >= 0.10.5",
-      "OpenAL.NETCore >= 1.0.3",
-      "OpenTK >= 4.9.4",
-      "StbImageSharp >= 2.30.15",
-      "System.Drawing.Common >= 8.0.0"
-    ]
-  },
-  "packageFolders": {
-    "C:\\Users\\Rb\\.nuget\\packages\\": {},
-    "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages": {}
-  },
-  "project": {
-    "version": "1.0.0",
-    "restore": {
-      "projectUniqueName": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
-      "projectName": "Earthbound",
-      "projectPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\Earthbound.csproj",
-      "packagesPath": "C:\\Users\\Rb\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\Rb\\source\\repos\\Earthbound\\Earthbound\\obj\\",
-      "projectStyle": "PackageReference",
-      "fallbackFolders": [
-        "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
-      ],
-      "configFilePaths": [
-        "C:\\Users\\Rb\\AppData\\Roaming\\NuGet\\NuGet.Config",
-        "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
-        "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
-      ],
-      "originalTargetFrameworks": [
-        "net8.0"
-      ],
-      "sources": {
-        "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
-        "https://api.nuget.org/v3/index.json": {}
-      },
-      "frameworks": {
-        "net8.0": {
-          "targetAlias": "net8.0",
-          "projectReferences": {}
-        }
-      },
-      "warningProperties": {
-        "warnAsError": [
-          "NU1605"
-        ]
-      },
-      "restoreAuditProperties": {
-        "enableAudit": "true",
-        "auditLevel": "low",
-        "auditMode": "direct"
-      },
-      "SdkAnalysisLevel": "9.0.300"
-    },
-    "frameworks": {
-      "net8.0": {
-        "targetAlias": "net8.0",
-        "dependencies": {
-          "NVorbis": {
-            "target": "Package",
-            "version": "[0.10.5, )"
-          },
-          "OpenAL.NETCore": {
-            "target": "Package",
-            "version": "[1.0.3, )"
-          },
-          "OpenTK": {
-            "target": "Package",
-            "version": "[4.9.4, )"
-          },
-          "StbImageSharp": {
-            "target": "Package",
-            "version": "[2.30.15, )"
-          },
-          "System.Drawing.Common": {
-            "target": "Package",
-            "version": "[8.0.0, )"
-          }
-        },
-        "imports": [
-          "net461",
-          "net462",
-          "net47",
-          "net471",
-          "net472",
-          "net48",
-          "net481"
-        ],
-        "assetTargetFallback": true,
-        "warn": true,
-        "frameworkReferences": {
-          "Microsoft.NETCore.App": {
-            "privateAssets": "all"
-          }
-        },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.304/PortableRuntimeIdentifierGraph.json"
-      }
-    }
-  }
-}
-"
-
-START OF FILE ".NETCoreApp,Version=v8.0.AssemblyAttributes.cs"
-obj\Release\net8.0\.NETCoreApp,Version=v8.0.AssemblyAttributes.cs
-"
-// <autogenerated />
-using System;
-using System.Reflection;
-[assembly: global::System.Runtime.Versioning.TargetFrameworkAttribute(".NETCoreApp,Version=v8.0", FrameworkDisplayName = ".NET 8.0")]
-
-"
-
-START OF FILE "Earthbound.csproj.FileListAbsolute.txt"
-obj\Release\net8.0\Earthbound.csproj.FileListAbsolute.txt
-"
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.exe
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\HUD\inventory\hotbar.png
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\HUD\inventory\inventory_grid_8x6.png
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.deps.json
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.runtimeconfig.json
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Earthbound.pdb
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\Microsoft.Win32.SystemEvents.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Audio.OpenAL.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Compute.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Core.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Graphics.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Input.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Mathematics.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Windowing.Common.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Windowing.Desktop.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenTK.Windowing.GraphicsLibraryFramework.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\StbImageSharp.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\System.Drawing.Common.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\win\lib\net8.0\Microsoft.Win32.SystemEvents.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\linux-x64\native\libglfw.so.3
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\osx-arm64\native\libglfw.3.dylib
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\osx-x64\native\libglfw.3.dylib
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\win-x64\native\glfw3.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\runtimes\win-x86\native\glfw3.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.csproj.AssemblyReference.cache
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.GeneratedMSBuildEditorConfig.editorconfig
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.AssemblyInfoInputs.cache
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.AssemblyInfo.cs
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.csproj.CoreCompileInputs.cache
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.sourcelink.json
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.csproj.Up2Date
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\refint\Earthbound.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.pdb
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\Earthbound.genruntimeconfig.cache
-C:\Users\Rb\source\repos\Earthbound\Earthbound\obj\Release\net8.0\ref\Earthbound.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\earthbound.ico
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\blocks\block_place.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\8.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\9.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\bones\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\8.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\boots\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\dog\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\8.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\grass\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\8.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\9.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\gravel\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\mech\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\mech\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\metal\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\8.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\tile\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\water\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\0.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\6.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\7.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\8.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\wood\license.txt
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\Buttons\document.png
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\UI\HUD\inventory\slot.png
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\NVorbis.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\OpenAL.NETCore.dll
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\ice\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\sand\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\snow\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\1.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\2.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\3.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\4.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\5.ogg
-C:\Users\Rb\source\repos\Earthbound\Earthbound\bin\Release\net8.0\assets\audio\footsteps\stone\6.ogg
-
-"
-
-START OF FILE "Earthbound.GlobalUsings.g.cs"
-obj\Release\net8.0\Earthbound.GlobalUsings.g.cs
-"
-// <auto-generated/>
-global using global::System;
-global using global::System.Collections.Generic;
-global using global::System.IO;
-global using global::System.Linq;
-global using global::System.Net.Http;
-global using global::System.Threading;
-global using global::System.Threading.Tasks;
-
-"
-
-START OF FILE "Earthbound.sourcelink.json"
-obj\Release\net8.0\Earthbound.sourcelink.json
-"
-{"documents":{"C:\\Users\\Rb\\source\\repos\\Earthbound\\*":"https://raw.githubusercontent.com/Rislan2283922/Earthbound/aef22e4d9b84449f4b647c6d35b9f97515c206ce/*"}}
-"
-
 START OF FILE "TextRenderer.cs"
 UI\TextRenderer.cs
 "
@@ -5041,24 +3990,28 @@ namespace EarthBound.UI
         // Изменили void на float, чтобы возвращать ширину
         public float UpdateText(string text)
         {
-            int w = 1024; int h = 128;
+            int w = 2048; // Большой буфер для длинного текста
+            int h = 128;
             bmpW = w; bmpH = h;
             float measuredWidth = 0f;
+
+            if (string.IsNullOrEmpty(text)) return 0;
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
                 gfx.Clear(Color.Transparent);
-                gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                // Используем AntiAliasGridFit для более четкого текста
+                gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
                 {
-                    // Измеряем ширину
                     SizeF size = gfx.MeasureString(text, font);
                     measuredWidth = size.Width;
 
-                    // Рисуем
-                    gfx.DrawString(text, font, Brushes.Black, 2, 2);
+                    // Тень (сдвиг 1,1 вместо 2,2 чтобы не двоилось)
+                    gfx.DrawString(text, font, Brushes.Black, 1, 1);
+                    // Основной текст
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
@@ -5066,17 +4019,15 @@ namespace EarthBound.UI
                 GL.BindTexture(TextureTarget.Texture2D, textureId);
                 GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
                 GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
+
+                // Linear для мягкости, но можно попробовать Nearest если хочешь пиксельность
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+
                 bmp.UnlockBits(data);
             }
-
-            // === ФИКС ===
-            // Добавляем 50 пикселей "запаса", чтобы компенсировать отступы и неточность шрифта.
-            // Теперь игра будет думать, что текст длиннее, и сдвигать его сильнее влево.
-            return measuredWidth + 50.0f;
+            return measuredWidth;
         }
-
 
         public void Render(float x, float y, float scale, Matrix4 projection)
         {
@@ -5222,6 +4173,11 @@ namespace EarthBound.UI
         public void RenderQuadCustomVerts(float[] verts, Texture texture, Vector3 color, float alpha)
         {
             uiShader.Bind();
+
+            // ВАЖНО: Для 2D иконок меню (Texture2D) отключаем тест глубины
+            // Иначе они могут конфликтовать с фоном или исчезать
+            GL.Disable(EnableCap.DepthTest);
+
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
             GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0); // Use 2D
 
@@ -5347,82 +4303,82 @@ namespace EarthBound.UI
 
         public void RenderIcon3D(float x, float y, float size, BlockType type, TextureArray array)
         {
+            // Сбрасываем состояния перед отрисовкой
             Prepare();
+
+            // 1. Очищаем буфер глубины, чтобы иконка рисовалась ПОВЕРХ фона инвентаря
+            GL.Clear(ClearBufferMask.DepthBufferBit);
+
+            // 2. Включаем тест глубины, чтобы грани куба перекрывали друг друга правильно (Фикс "вывернутых" блоков)
+            GL.Enable(EnableCap.DepthTest);
+            GL.DepthFunc(DepthFunction.Lequal);
+
+            // 3. Отключаем CullFace, чтобы видеть плоские предметы с обеих сторон (цветы, стекло)
+            GL.Disable(EnableCap.CullFace);
 
             Block block = EarthBound.World.Blocks.BlocksManager.GetBlock(type);
 
-            // Генерируем геометрию предмета
             List<Vector3> verts = new List<Vector3>();
             List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
 
             block.GenerateItemVertices(verts, uvs, colors);
 
-            if (verts.Count == 0) return;
+            if (verts.Count == 0)
+            {
+                // Возвращаем настройки и выходим
+                GL.Disable(EnableCap.DepthTest);
+                return;
+            }
 
-            // Преобразуем List<Vector3> в формат float[] для RenderQuadCustomVertsArray
-            // Формат: X, Y, U, V, Layer
-            // Нам нужно спроецировать 3D вертексы в 2D пространство иконки
-
-            // Центр иконки
             float cx = x + size / 2.0f;
             float cy = y + size / 2.0f;
-            float scale = size * 0.45f; // Масштаб модели внутри слота
+            float scale = size * 0.45f;
 
-            // Для 3D вида блока мы имитируем изометрию (поворот)
-            // Но если это плоский предмет (инструмент), то поворота быть не должно (кроме легкого наклона если надо)
-
-            bool isFlat = block.IsItem || !block.IsSolid;
-
-            // Матрица трансформации для иконки
             Matrix4 rotation;
-            if (isFlat)
+            if (block.IsItem) // Инструменты
             {
-                // Плоские предметы просто масштабируем, без поворота (или чуть-чуть)
                 rotation = Matrix4.Identity;
-                scale = size * 0.8f; // Чуть крупнее
+                scale = size * 0.7f;
             }
-            else
+            else if (!block.IsSolid) // Цветы
             {
-                // Блоки (включая ступеньки) поворачиваем, чтобы было видно объем
+                rotation = Matrix4.Identity;
+                scale = size * 0.6f;
+            }
+            else // Блоки (рисуем под углом)
+            {
                 rotation = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(30)) *
                            Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
             }
 
-            // Собираем массив вершин для квадов
-            // В Block.cs вершины генерируются пачками по 4 (квады)
-            // RenderQuadCustomVertsArray рисует 2 треугольника (6 вершин) из 4 входных вершин (по индексам IBO в UIRenderer)
-            // НО! UIRenderer использует VBO фиксированного размера на 1 квад (4 вершины).
-            // Поэтому мы должны рисовать каждый квад отдельно.
-
+            // Рисуем каждый квад
             for (int i = 0; i < verts.Count; i += 4)
             {
-                float[] quadVerts = new float[4 * 5]; // 4 вертекса * 5 float
+                float[] quadVerts = new float[4 * 5];
 
                 for (int v = 0; v < 4; v++)
                 {
                     Vector3 pos3 = verts[i + v];
-
-                    // Вращаем
                     Vector3 rotPos = Vector3.TransformPosition(pos3, rotation);
 
-                    // Проецируем на экран (просто сдвигаем и масштабируем)
                     float screenX = cx + (rotPos.X * scale);
-                    float screenY = cy - (rotPos.Y * scale); // Y инвертирован в UI
+                    float screenY = cy - (rotPos.Y * scale);
 
                     quadVerts[v * 5 + 0] = screenX;
                     quadVerts[v * 5 + 1] = screenY;
                     quadVerts[v * 5 + 2] = uvs[i + v].X;
                     quadVerts[v * 5 + 3] = uvs[i + v].Y;
-                    quadVerts[v * 5 + 4] = uvs[i + v].Z; // Layer
+                    quadVerts[v * 5 + 4] = uvs[i + v].Z;
                 }
 
-                // Берем цвет из первой вершины квада
                 Vector3 tint = colors[i];
-
-                // Рисуем этот квад
                 RenderQuadCustomVertsArray(quadVerts, array, tint, 1.0f);
             }
+
+            // ВАЖНО: Выключаем DepthTest обратно!
+            // Иначе ТЕКСТ (количество предметов), который рисуется после, не будет виден.
+            GL.Disable(EnableCap.DepthTest);
         }
 
         public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH, TextureArray array)
@@ -6551,16 +5507,19 @@ namespace EarthBound.World
         {
             RaycastResult result = new RaycastResult();
             result.Hit = false;
+            result.Distance = maxDistance;
 
             Vector3 dir = direction.Normalized();
             Vector3 pos = origin;
 
-            float step = 0.05f;
+            // Уменьшил шаг для точности (чтобы не проскакивать тонкие части ступенек)
+            float step = 0.01f;
 
             for (float d = 0; d < maxDistance; d += step)
             {
                 pos += dir * step;
 
+                // Получаем координату центра ближайшего блока
                 int bx = (int)MathF.Floor(pos.X + 0.5f);
                 int by = (int)MathF.Floor(pos.Y + 0.5f);
                 int bz = (int)MathF.Floor(pos.Z + 0.5f);
@@ -6570,31 +5529,44 @@ namespace EarthBound.World
                 if (type != BlockType.AIR)
                 {
                     byte data = world.GetBlockData(new Vector3(bx, by, bz));
+                    var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
 
-                    // --- ЗАМЕНА BLOCKSTATS ---
-                    Block block = BlocksManager.GetBlock(type);
-                    AABB box = block.GetBoundingBox(data);
-                    // -------------------------
-
-                    if (box.Max == box.Min) continue;
+                    if (boxes.Count == 0) continue;
 
                     Vector3 blockCenter = new Vector3(bx, by, bz);
-                    Vector3 localPos = pos - blockCenter;
+                    Vector3 localPos = pos - blockCenter; // Позиция внутри блока (-0.5 до 0.5)
 
-                    if (localPos.X >= box.Min.X && localPos.X <= box.Max.X &&
-                        localPos.Y >= box.Min.Y && localPos.Y <= box.Max.Y &&
-                        localPos.Z >= box.Min.Z && localPos.Z <= box.Max.Z)
+                    foreach (var box in boxes)
                     {
-                        result.Hit = true;
-                        result.BlockPos = new Vector3i(bx, by, bz);
+                        // Проверяем, попал ли луч в эту часть блока
+                        if (localPos.X >= box.Min.X && localPos.X <= box.Max.X &&
+                            localPos.Y >= box.Min.Y && localPos.Y <= box.Max.Y &&
+                            localPos.Z >= box.Min.Z && localPos.Z <= box.Max.Z)
+                        {
+                            result.Hit = true;
+                            result.BlockPos = new Vector3i(bx, by, bz);
+                            result.Distance = d;
 
-                        Vector3 abs = new Vector3(MathF.Abs(localPos.X), MathF.Abs(localPos.Y), MathF.Abs(localPos.Z));
+                            // Определяем нормаль (в какую сторону смотрит грань, в которую попали)
+                            float dx1 = MathF.Abs(localPos.X - box.Min.X);
+                            float dx2 = MathF.Abs(localPos.X - box.Max.X);
+                            float dy1 = MathF.Abs(localPos.Y - box.Min.Y);
+                            float dy2 = MathF.Abs(localPos.Y - box.Max.Y);
+                            float dz1 = MathF.Abs(localPos.Z - box.Min.Z);
+                            float dz2 = MathF.Abs(localPos.Z - box.Max.Z);
 
-                        if (abs.X > abs.Y && abs.X > abs.Z) result.FaceNormal = new Vector3i(localPos.X > 0 ? 1 : -1, 0, 0);
-                        else if (abs.Y > abs.X && abs.Y > abs.Z) result.FaceNormal = new Vector3i(0, localPos.Y > 0 ? 1 : -1, 0);
-                        else result.FaceNormal = new Vector3i(0, 0, localPos.Z > 0 ? 1 : -1);
+                            float minD = MathUtils.Min(dx1, dx2, dy1, dy2);
+                            minD = Math.Min(minD, Math.Min(dz1, dz2));
 
-                        return result;
+                            if (MathF.Abs(minD - dx1) < 0.001f) result.FaceNormal = new Vector3i(-1, 0, 0);
+                            else if (MathF.Abs(minD - dx2) < 0.001f) result.FaceNormal = new Vector3i(1, 0, 0);
+                            else if (MathF.Abs(minD - dy1) < 0.001f) result.FaceNormal = new Vector3i(0, -1, 0);
+                            else if (MathF.Abs(minD - dy2) < 0.001f) result.FaceNormal = new Vector3i(0, 1, 0);
+                            else if (MathF.Abs(minD - dz1) < 0.001f) result.FaceNormal = new Vector3i(0, 0, -1);
+                            else result.FaceNormal = new Vector3i(0, 0, 1);
+
+                            return result;
+                        }
                     }
                 }
             }
@@ -7026,23 +5998,55 @@ namespace EarthBound.World
             {
                 string path = Path.Combine(SavesPath, worldFolder, "icon.png");
 
-                Bitmap bmp = new Bitmap(width, height);
-                BitmapData data = bmp.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                // 1. Определяем размер квадрата захвата (по меньшей стороне экрана)
+                // Чтобы иконка не была сплющенной, нам нужен квадрат 1:1.
+                int size = Math.Min(width, height);
 
-                GL.ReadPixels(0, 0, width, height, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.UnsignedByte, data.Scan0);
+                // 2. Вычисляем смещение, чтобы взять центр экрана
+                int x = (width - size) / 2;
+                int y = (height - size) / 2;
 
-                bmp.UnlockBits(data);
-                bmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
+                using (Bitmap rawBmp = new Bitmap(size, size))
+                {
+                    BitmapData data = rawBmp.LockBits(
+                        new Rectangle(0, 0, size, size),
+                        ImageLockMode.WriteOnly,
+                        System.Drawing.Imaging.PixelFormat.Format24bppRgb
+                    );
 
-                Bitmap icon = new Bitmap(bmp, new Size(64, 64));
-                icon.Save(path, ImageFormat.Png);
+                    // ВАЖНО: Устанавливаем выравнивание байтов в 1, иначе картинка поедет или появятся черные полосы
+                    GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
 
-                bmp.Dispose();
-                icon.Dispose();
+                    // Читаем только КВАДРАТНУЮ область по центру
+                    GL.ReadPixels(x, y, size, size, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.UnsignedByte, data.Scan0);
+
+                    // Возвращаем дефолтное выравнивание
+                    GL.PixelStore(PixelStoreParameter.PackAlignment, 4);
+
+                    rawBmp.UnlockBits(data);
+
+                    // OpenGL отдает изображение перевернутым по Y -> Флипаем
+                    rawBmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
+
+                    // 3. Качественно уменьшаем до 64x64
+                    using (Bitmap icon = new Bitmap(64, 64))
+                    using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(icon))
+                    {
+                        // Настройки максимального качества
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+                        g.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
+
+                        g.DrawImage(rawBmp, 0, 0, 64, 64);
+
+                        icon.Save(path, ImageFormat.Png);
+                    }
+                }
             }
             catch (Exception e)
             {
-                Console.WriteLine($"[ERROR] Failed to capture icon: {e.Message}");
+                Console.WriteLine($"[ICON ERROR] Failed to capture icon: {e.Message}");
             }
         }
     }
@@ -8425,40 +7429,31 @@ namespace EarthBound.World.Blocks
         // --- ГЕНЕРАЦИЯ ДЛЯ ПРЕДМЕТА (Рука / Дроп / GUI) ---
         public virtual void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
-            // Получаем слой текстуры (обычно передняя грань)
             int layer = GetTextureLayer(Faces.FRONT, 0);
 
-            // --- ИСПРАВЛЕННАЯ ЛОГИКА ---
             if (IsItem)
             {
-                // 1. ЭТО ПРЕДМЕТ (Меч, кирка, уголь и т.д.)
-                // Рисуем как плоскую картинку (plane), которая смотрит на игрока
+                // 1. ИНСТРУМЕНТЫ - ОДНА ПЛОСКОСТЬ
+                // Убрали вторую грань, чтобы не было артефактов в UI
                 float size = 0.5f;
                 AddItemQuad(verts, uvs, colors,
                     new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
                     new Vector3(size, size, 0), new Vector3(-size, size, 0), layer);
-                // Обратная сторона
-                AddItemQuad(verts, uvs, colors,
-                    new Vector3(size, -size, 0), new Vector3(-size, -size, 0),
-                    new Vector3(-size, size, 0), new Vector3(size, size, 0), layer);
             }
             else if (!IsSolid)
             {
-                // 2. ЭТО РАСТЕНИЕ (Цветок, гриб, саженец)
-                // Рисуем крестом (Cross)
+                // 2. РАСТЕНИЯ - КРЕСТ
                 float size = 0.5f;
-                // Крест (Diagonal 1)
                 AddItemQuad(verts, uvs, colors,
                     new Vector3(-size, -size, -size), new Vector3(size, -size, size),
                     new Vector3(size, size, size), new Vector3(-size, size, -size), layer);
-                // Крест (Diagonal 2)
                 AddItemQuad(verts, uvs, colors,
                     new Vector3(-size, -size, size), new Vector3(size, -size, -size),
                     new Vector3(size, size, -size), new Vector3(-size, size, size), layer);
             }
             else
             {
-                // 3. ОБЫЧНЫЙ БЛОК (Куб)
+                // 3. БЛОКИ - КУБ
                 AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
                 AddItemFace(Faces.BOTTOM, verts, uvs, colors, new Vector3(0, -1, 0));
                 AddItemFace(Faces.FRONT, verts, uvs, colors, new Vector3(0, 0, 1));
@@ -8468,18 +7463,16 @@ namespace EarthBound.World.Blocks
             }
         }
 
-        // Хелпер для рисования грани куба в инвентаре
+        // Хелпер: Грань КУБА (с затемнением)
         protected void AddItemFace(Faces face, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, Vector3 normal)
         {
             var rawVertices = FaceDataRaw.rawVertexData[face];
             int layer = GetTextureLayer(face, 0);
 
-            // Небольшое затенение для объема в инвентаре
             Vector3 color = Vector3.One;
             if (face == Faces.BOTTOM) color *= 0.5f;
             else if (face != Faces.TOP) color *= 0.8f;
 
-            // Тинт для травы/листвы (чтобы в инвентаре были зелеными)
             if (this.BlockID == 2 || this.BlockID == 6) color *= new Vector3(0.4f, 0.8f, 0.3f);
 
             foreach (var v in rawVertices) verts.Add(v);
@@ -8490,6 +7483,7 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) colors.Add(color);
         }
 
+        // Хелпер: ПЛОСКОСТЬ (без затемнения)
         protected void AddItemQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer)
         {
             v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
@@ -8498,11 +7492,28 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) c.Add(Vector3.One);
         }
 
-        // ... Остальной код (GenerateTerrainVertices, GetBoundingBox и т.д.) без изменений ...
-        public virtual AABB GetBoundingBox(byte data)
+        // Хелпер: КАСТОМНАЯ ГРАНЬ (если вдруг понадобится для толстых предметов в будущем)
+        private void AddItemQuadCustom(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, Faces face, Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, int layer)
         {
-            if (!IsSolid) return new AABB(Vector3.Zero, Vector3.Zero);
-            return new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f));
+            verts.Add(bl); verts.Add(br); verts.Add(tr); verts.Add(tl);
+            uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+            uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+            Vector3 col = Vector3.One;
+            if (face != Faces.FRONT && face != Faces.BACK) col = new Vector3(0.7f);
+            for (int i = 0; i < 4; i++) colors.Add(col);
+        }
+
+
+        // --- НОВАЯ СИСТЕМА КОЛЛИЗИЙ (Список коробок) ---
+        public virtual List<AABB> GetBoundingBoxes(byte data)
+        {
+            List<AABB> boxes = new List<AABB>();
+            if (IsSolid)
+            {
+                // Стандартный куб
+                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f)));
+            }
+            return boxes;
         }
 
         public virtual int GetTextureLayer(Faces face, byte data)
@@ -8752,10 +7763,13 @@ namespace EarthBound.World.Blocks
         public override float Hardness => 0.2f;
         public override int LightEmission => 15; // Светится как лампа
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Хитбокс
-            return new AABB(new Vector3(-0.4f, -0.5f, -0.4f), new Vector3(0.4f, 0.5f, 0.4f));
+            // Хитбокс елки
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.4f, -0.5f, -0.4f), new Vector3(0.4f, 0.5f, 0.4f))
+            };
         }
 
         // --- ГЕНЕРАЦИЯ ДЛЯ МИРА ---
@@ -8919,9 +7933,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 0;
         public override bool IsFlammable => true;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
@@ -9027,9 +8044,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 15;
         public override bool IsFlammable => false;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
@@ -9087,9 +8107,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 0;
         public override bool IsFlammable => true;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
@@ -9147,9 +8170,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 0;
         public override bool IsFlammable => true;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
@@ -9535,9 +8561,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 0;
         public override bool IsFlammable => true;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
@@ -9595,9 +8624,12 @@ namespace EarthBound.World.Blocks
         public override int LightEmission => 0;
         public override bool IsFlammable => true;
 
-        public override AABB GetBoundingBox(byte data)
+        public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f));
+            return new List<AABB>
+            {
+                new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.1f, 0.2f))
+            };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
@@ -9822,6 +8854,15 @@ namespace EarthBound.World.Blocks
             AddBox(verts, uvs, colors, lights, chunk, localPos, worldPos, world, new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.0f, 0.5f));
             AddBox(verts, uvs, colors, lights, chunk, localPos, worldPos, world, new Vector3(-0.5f, 0.0f, 0.0f), new Vector3(0.5f, 0.5f, 0.5f));
         }
+        public override List<AABB> GetBoundingBoxes(byte data)
+        {
+            List<AABB> boxes = new List<AABB>();
+            // Нижняя плита
+            boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.0f, 0.5f)));
+            // Верхняя ступень
+            boxes.Add(new AABB(new Vector3(-0.5f, 0.0f, 0.0f), new Vector3(0.5f, 0.5f, 0.5f)));
+            return boxes;
+        }
 
         // --- НОВЫЙ МЕТОД: Генерация для ИНВЕНТАРЯ/ДРОПА ---
         public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
@@ -9862,7 +8903,6 @@ namespace EarthBound.World.Blocks
             for (int i = 0; i < 4; i++) colors.Add(col);
         }
 
-        // ... (Старый AddBox для мира оставляем без изменений) ...
         private void AddBox(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, Vector3i localPos, Vector3 worldPos, WorldClass world, Vector3 min, Vector3 max)
         {
             // (Полная копия того, что было в Generator.py, чтобы мир работал)
