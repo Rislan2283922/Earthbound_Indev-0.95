@@ -66,22 +66,17 @@ namespace EarthBound.World
         // Возвращает высоту поверхности в данной точке (ПЛАВНАЯ ВЕРСИЯ)
         public float GetTerrainHeight(float x, float z, out BiomeType biome)
         {
-            // 1. Используем CalculateBaseHeight (который мы только что сделали public)
-            float height = Generator.CalculateBaseHeight(x, z);
-
-            // 2. Используем GetTemperature (возвращает float 0.0-1.0)
+            float height = Generator.CalculateHeight(x, z);
             float temp = Generator.GetTemperature(x, z);
 
-            // Простая логика биома для спавна
             biome = BiomeType.PLAINS;
             if (temp < 0.3f) biome = BiomeType.SNOWY_PLAINS;
             if (temp > 0.7f) biome = BiomeType.DESERT;
-
-            // TerrainGenerator.OceanLevel теперь константа, обращаемся через имя класса
             if (height < TerrainGenerator.OceanLevel) biome = BiomeType.OCEAN;
 
             return height;
         }
+
 
         public Vector3 GetBiomeColor(float x, float z)
         {
