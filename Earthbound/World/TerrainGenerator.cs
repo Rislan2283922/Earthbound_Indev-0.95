@@ -43,18 +43,22 @@ namespace EarthBound.World
         // === ГЛАВНЫЙ МЕТОД ЗАПОЛНЕНИЯ ===
         public void FillChunk(Chunk chunk)
         {
-            // 1. Генерируем ландшафт методом Density Grid (SC Style)
+            // 1. Генерируем ландшафт методом Density Grid
             GenerateTerrainDensity(chunk);
 
-            // 2. Пещеры-черви (отдельный проход, чтобы не было цунами)
+            // 2. Пещеры (Улучшенные)
             CarveCaves(chunk);
 
             // 3. Биомы и поверхность
             GenerateSurface(chunk);
 
-            // 4. Деревья и растения
+            // 4. Руды и Гравий (НОВОЕ)
+            GenerateOres(chunk);
+
+            // 5. Деревья и растения
             DecorateChunk(chunk);
         }
+
 
         // --- 1. DENSITY GRID (СУРВАЙВАЛКРАФТ ЯДРО) ---
         private void GenerateTerrainDensity(Chunk chunk)
@@ -169,27 +173,69 @@ namespace EarthBound.World
                     int wx = chunkX + x;
                     int wz = chunkZ + z;
 
-                    for (int y = 5; y < Chunk.HEIGHT; y++)
+                    // Узнаем высоту поверхности
+                    float surfaceHeight = CalculateHeightSC(wx, wz);
+
+                    // Копаем снизу вверх
+                    for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
+                        // --- 1. ЖЕСТКАЯ ЗАЩИТА ПОВЕРХНОСТИ ---
+                        // Сколько блоков породы над головой?
+                        float depth = surfaceHeight - y;
+
+                        // Если мы НАД поверхностью (глюк) или слишком близко к траве
+                        // Увеличили буфер до 8 блоков, чтобы горы не рвались
+                        if (depth < 8) continue;
+
+                        // Если мы под водой, защита должна быть толще (20 блоков),
+                        // чтобы не пробить дно и не получить висящую воду.
+                        if (surfaceHeight < OceanLevel && depth < 20) continue;
+
+                        // Пропускаем воздух и воду (оптимизация)
                         BlockType current = chunk.GetBlockType(x, y, z);
-                        if (current != BlockType.STONE) continue;
+                        if (current != BlockType.STONE && current != BlockType.DIRT && current != BlockType.GRAVEL) continue;
 
-                        float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.02f, 1);
-                        float n2 = GetNoise3D(wx + 123, y * 1.5f, wz + 456, 0.02f, 1);
+                        // --- 2. ШУМЫ ---
+                        // Шум 1: Комнаты (основные пещеры)
+                        float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.015f, 2);
 
-                        float threshold = 0.82f;
-                        if (y > 60) threshold = 0.9f;
+                        // Шум 2: Тоннели (черви)
+                        float n2 = GetNoise3D(wx + 123, y, wz + 456, 0.035f, 1);
 
-                        if (n1 > threshold && n2 > threshold)
+                        // --- 3. ДИНАМИЧЕСКИЙ ПОРОГ (ГЛАВНЫЙ ФИКС) ---
+                        // Чем глубже, тем легче появиться пещере.
+                        // Чем ближе к поверхности, тем выше порог (пещеры сужаются и исчезают).
+
+                        // Базовый порог для глубины (0.55 = широкие пещеры)
+                        float baseThreshold = 0.55f;
+
+                        // Коэффициент глубины (0.0 на поверхности, 1.0 на глубине 40 блоков)
+                        float depthFactor = MathUtils.Clamp(depth / 40.0f, 0f, 1f);
+
+                        // Интерполяция: На поверхности порог 0.95 (почти невозможно), на глубине 0.55
+                        float dynamicThreshold = MathUtils.Lerp(0.95f, baseThreshold, depthFactor);
+
+                        // --- 4. ПРИМЕНЕНИЕ ---
+
+                        // Проверка для больших пещер
+                        bool isBigCave = n1 > dynamicThreshold;
+
+                        // Проверка для тоннелей (они должны быть тоньше)
+                        // Тоннели тоже "зажимаем" у поверхности
+                        float wormThickness = 0.03f * depthFactor; // Тоннель сужается к верху
+                        bool isTunnel = (n2 > 0.7f - wormThickness && n2 < 0.7f + wormThickness);
+
+                        if (isBigCave || isTunnel)
                         {
                             chunk.SetBlock(x, y, z, BlockType.AIR);
-                            if (y < 12) chunk.SetBlock(x, y, z, BlockType.LAVA);
+
+                            // Лавовые озера только глубоко внизу
+                            if (y < 9) chunk.SetBlock(x, y, z, BlockType.LAVA);
                         }
                     }
                 }
             }
         }
-
         // --- 3. ПОВЕРХНОСТЬ (БИОМЫ) ---
         private void GenerateSurface(Chunk chunk)
         {
@@ -447,6 +493,72 @@ namespace EarthBound.World
             m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
             m_noise.SetFractalOctaves(octaves);
             return (m_noise.GetNoise(x, y, z) + 1f) * 0.5f;
+        }
+    
+    // --- ГЕНЕРАЦИЯ РУД ---
+        private void GenerateOres(Chunk chunk)
+        {
+            Random rnd = new Random(m_seed + chunk.Coord.GetHashCode());
+
+            // 1. УГОЛЬ (Часто, везде)
+            // 20 жил на чанк, размер 8, высота 0-128
+            GenerateOreVeins(chunk, rnd, BlockType.COAL_ORE, 20, 8, 0, 128);
+
+            // 2. ЖЕЛЕЗО (Средне, ниже 64)
+            // 20 жил, размер 6, высота 0-64
+            GenerateOreVeins(chunk, rnd, BlockType.IRON_ORE, 20, 6, 0, 64);
+
+            // 3. ЗОЛОТО (Редко, ниже 32)
+            // 4 жилы, размер 5, высота 0-32
+            GenerateOreVeins(chunk, rnd, BlockType.GOLD_ORE, 4, 5, 0, 32);
+
+            // 4. АЛМАЗЫ (Очень редко, ниже 16)
+            // 1 жила, размер 4, высота 0-16
+            GenerateOreVeins(chunk, rnd, BlockType.DIAMOND_ORE, 1, 4, 0, 16);
+
+            // 5. ГРАВИЙ (Пятна под землей, как руда)
+            // 10 жил, размер 12 (большие пятна), высота 0-128
+            GenerateOreVeins(chunk, rnd, BlockType.GRAVEL, 10, 12, 0, 128);
+
+            // 6. ЗЕМЛЯ (Пятна под землей)
+            GenerateOreVeins(chunk, rnd, BlockType.DIRT, 10, 14, 0, 128);
+        }
+
+        private void GenerateOreVeins(Chunk chunk, Random rnd, BlockType ore, int attempts, int size, int minY, int maxY)
+        {
+            for (int i = 0; i < attempts; i++)
+            {
+                int x = rnd.Next(Chunk.SIZE);
+                int z = rnd.Next(Chunk.SIZE);
+                int y = rnd.Next(minY, maxY);
+
+                // Запускаем "червяка" руды
+                GenerateVein(chunk, rnd, x, y, z, ore, size);
+            }
+        }
+
+        private void GenerateVein(Chunk chunk, Random rnd, int startX, int startY, int startZ, BlockType ore, int size)
+        {
+            // Простая генерация пятна (сфера-подобная)
+            for (int k = 0; k < size; k++)
+            {
+                // Случайное смещение от центра жилы
+                int x = startX + rnd.Next(-1, 2);
+                int y = startY + rnd.Next(-1, 2);
+                int z = startZ + rnd.Next(-1, 2);
+
+                // Корректируем центр для следующего блока (чтобы жила была связной)
+                startX = x; startY = y; startZ = z;
+
+                if (x >= 0 && x < Chunk.SIZE && z >= 0 && z < Chunk.SIZE && y >= 0 && y < Chunk.HEIGHT)
+                {
+                    // Руды замещают ТОЛЬКО камень
+                    if (chunk.GetBlockType(x, y, z) == BlockType.STONE)
+                    {
+                        chunk.SetBlock(x, y, z, ore);
+                    }
+                }
+            }
         }
     }
 }

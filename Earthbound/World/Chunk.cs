@@ -12,7 +12,7 @@ namespace EarthBound.World
     public class Chunk // <--- Changed to PUBLIC
     {
         public const int SIZE = 16;
-        public const int HEIGHT = 128;
+        public const int HEIGHT = 256;
         public const int SEA_LEVEL = 64;
 
         public Vector2i Coord;

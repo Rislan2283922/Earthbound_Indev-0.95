@@ -137,6 +137,7 @@ namespace EarthBound.World
             if (!Chunks.ContainsKey(coord))
             {
                 Chunk c = new Chunk(coord);
+                // Генерация блоков (ландшафт, руды, пещеры)
                 c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
                 justCreated = true;
@@ -144,18 +145,89 @@ namespace EarthBound.World
             }
             else
             {
+                // Если чанк загружен с диска, проверяем, есть ли там свет
                 if (Chunks[coord].GetSunLight(0, Chunk.HEIGHT - 1, 0) == 0)
                     needsLightCalc = true;
             }
 
+            // 1. Рассчитываем вертикальный солнечный свет внутри чанка
             if (needsLightCalc) lighting.InitializeSunlight(Chunks[coord]);
+
+            // 2. ФИКС ЧЕРНЫХ ДЫР:
+            // После генерации принудительно обновляем свет на границах с соседями.
+            // Мы просто говорим движку света: "Эй, пересчитай свет на стыке этих чанков".
+            if (justCreated)
+            {
+                UpdateBorderLight(coord, new Vector2i(1, 0));  // X+
+                UpdateBorderLight(coord, new Vector2i(-1, 0)); // X-
+                UpdateBorderLight(coord, new Vector2i(0, 1));  // Z+
+                UpdateBorderLight(coord, new Vector2i(0, -1)); // Z-
+            }
 
             if (justCreated || needsLightCalc)
             {
+                // Обновляем меши (визуал) соседей, так как крайние блоки могли измениться
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X - 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X, coord.Y + 1));
                 QueueUpdate(new Vector2i(coord.X, coord.Y - 1));
+            }
+        }
+
+        // Хелпер для обновления света на границах
+        // Оптимизированный метод "сшивания" света
+        private void UpdateBorderLight(Vector2i center, Vector2i dir)
+        {
+            Vector2i neighborCoord = center + dir;
+            if (!Chunks.ContainsKey(neighborCoord)) return;
+
+            // Определяем координаты границы
+            int xStart = (dir.X == 1) ? 15 : 0;
+            if (dir.X == -1) xStart = 0;
+
+            int zStart = (dir.Y == 1) ? 15 : 0;
+            if (dir.Y == -1) zStart = 0;
+
+            // Если идем по X, меняется Z (от 0 до 15). Если по Z, меняется X.
+            bool varyZ = (dir.X != 0);
+
+            for (int i = 0; i < Chunk.SIZE; i++)
+            {
+                // Вычисляем координаты внутри текущего чанка
+                int lx = varyZ ? xStart : i;
+                int lz = varyZ ? i : zStart;
+
+                for (int y = 0; y < Chunk.HEIGHT; y++)
+                {
+                    // Получаем данные блока НА ГРАНИЦЕ (мой блок)
+                    BlockType myType = Chunks[center].GetBlockType(lx, y, lz);
+                    if (BlocksManager.GetBlock(myType).IsSolid && !BlocksManager.GetBlock(myType).IsTransparent) continue;
+
+                    // Получаем данные блока У СОСЕДА
+                    // (Сдвигаем координату на 1 в сторону соседа)
+                    int nx = lx + dir.X;
+                    int nz = lz + dir.Y;
+
+                    // Если вышли за пределы массива 0..15, значит мы уже в соседнем чанке
+                    // Но проще взять глобальные координаты для надежности
+                    Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
+                    Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
+
+                    // --- ОПТИМИЗАЦИЯ: ПРОВЕРКА НА ЧЕРНЫЕ ДЫРЫ ---
+                    // Проверяем свет. 
+                    // Баг "черной стены" - это когда с одной стороны свет есть (>0), а с другой полная тьма (0).
+                    // Если с обоих сторон 0 или с обоих сторон светло - ничего не делаем.
+
+                    int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
+                    int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
+
+                    // Если есть резкий перепад "Свет -> Тьма" или "Тьма -> Свет"
+                    if ((myL > 0 && nL == 0) || (myL == 0 && nL > 0))
+                    {
+                        // Только тогда вызываем обновление!
+                        lighting.UpdateLightAt(myPos);
+                    }
+                }
             }
         }
 

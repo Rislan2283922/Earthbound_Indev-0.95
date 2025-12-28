@@ -1551,22 +1551,21 @@ namespace EarthBound
             float y = 150;
             float gap = 80;
 
-            // 1. Render Distance (INT)
-            DrawSettingSlider("Render Distance", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
+            // 1. Render Distance (ФИКС: Добавлена переменная в строку)
+            DrawSettingSlider($"Render Distance: {Settings.RenderDistance}", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
 
-            // 2. Sensitivity (FLOAT)
+            // 2. Sensitivity
             DrawSettingSlider($"Sensitivity: {Settings.Sensitivity:0.0}", Settings.Sensitivity, 0.1f, 2.0f, cx, y + gap, false, (v) => Settings.Sensitivity = v);
 
-            // 3. Music Volume (FLOAT %)
+            // 3. Music Volume
             DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
-            
-            // 4. Sound Volume (FLOAT %)
+
+            // 4. Sound Volume (ФИКС: Оставляем на своем месте gap * 3)
             DrawSettingSlider($"Sound Volume: {(int)(Settings.SoundVolume * 100)}%", Settings.SoundVolume, 0.0f, 1.0f, cx, y + gap * 3, false, (v) => Settings.SoundVolume = v);
 
-
-            // 4. Fullscreen (BUTTON)
+            // 5. Fullscreen (ФИКС: Сдвинули ниже на gap * 4)
             string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
-            if (DrawButton(fsText, cx, y + gap * 3, 400, 50))
+            if (DrawButton(fsText, cx, y + gap * 4, 400, 50))
             {
                 Settings.IsFullscreen = !Settings.IsFullscreen;
                 WindowState = Settings.IsFullscreen ? WindowState.Fullscreen : WindowState.Normal;
