@@ -236,6 +236,7 @@ namespace EarthBound.World
                 }
             }
         }
+
         // --- 3. ПОВЕРХНОСТЬ (БИОМЫ) ---
         private void GenerateSurface(Chunk chunk)
         {

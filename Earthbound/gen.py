@@ -1,24 +1,51 @@
-from PIL import Image
 import os
+from PIL import Image, ImageDraw
 
-# Путь к файлу
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-IMG_PATH = os.path.join(
-    BASE_DIR,
-    "assets", "blocks", "nature", "dead_bush.png"
-)
 
-img = Image.open(IMG_PATH).convert("RGBA")
-pixels = img.load()
+def ensure_dir(file_path):
+    directory = os.path.dirname(file_path)
+    if directory and not os.path.exists(directory):
+        os.makedirs(directory)
 
-width, height = img.size
 
-# Цвет верхнего левого пикселя
-target_color = pixels[0, 0]
+def generate_pig_texture():
+    # Standard 64x32 texture size
+    width, height = 64, 32
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
 
-for y in range(height):
-    for x in range(width):
-        if pixels[x, y] == target_color:
-            pixels[x, y] = (0, 0, 0, 0)
+    # Colors
+    pink_skin = (240, 160, 160, 255)
+    dark_pink = (200, 120, 120, 255)
+    eye_white = (255, 255, 255, 255)
+    eye_black = (0, 0, 0, 255)
+    hoof_color = (140, 80, 80, 255)
 
-img.save(IMG_PATH)
+    # --- HEAD ---
+    draw.rectangle([0, 0, 32, 16], fill=pink_skin)
+
+    # Eyes
+    draw.rectangle([10, 10, 11, 11], fill=eye_white)
+    draw.rectangle([11, 10, 12, 11], fill=eye_black)
+    draw.rectangle([15, 10, 16, 11], fill=eye_white)
+    draw.rectangle([16, 10, 17, 11], fill=eye_black)
+
+    # Snout
+    draw.rectangle([12, 12, 15, 14], fill=dark_pink)
+
+    # --- BODY ---
+    draw.rectangle([28, 16, 64, 32], fill=pink_skin)
+
+    # --- LEGS ---
+    draw.rectangle([0, 16, 16, 32], fill=pink_skin)
+    draw.rectangle([0, 28, 16, 32], fill=hoof_color)
+
+    output_path = "assets/textures/entity/pig/pig.png"
+    ensure_dir(output_path)
+    img.save(output_path)
+
+    print(f"[OK] Generated pig texture at {output_path}")
+
+
+if __name__ == "__main__":
+    generate_pig_texture()

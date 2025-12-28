@@ -586,6 +586,7 @@ namespace EarthBound
         string inputSeed = "";
         bool isTypingName = false;
         bool isTypingSeed = false;
+        public bool Transformed = false; // Чтобы гравий превращался только один раз
 
         double lastClickTime = 0;
         string currentWorldFolder = "";
@@ -607,7 +608,6 @@ namespace EarthBound
         bool isBreaking = false;
         float breakingTimer = 0.0f;
         Vector3i breakingTarget;
-
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
         float handSwing = 0.0f;
@@ -1109,25 +1109,40 @@ namespace EarthBound
                                     if (targetType == BlockType.CHRISTMAS_TREE)
                                     {
                                         byte data = world.GetBlockData(hit.BlockPos);
-                                        // Если ломаем низ (Data=0), удаляем и верх
-                                        if (data == 0)
-                                        {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
-                                        }
-                                        // Если ломаем верх (Data=1), удаляем и низ
-                                        else if (data == 1)
-                                        {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
-                                        }
+                                        if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
+                                        else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
                                     }
-                                    // -----------------------------------
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
-                                    // Спавним предмет (только если это не верхняя часть елки, чтобы не дюпать)
-                                    // Но так как мы ломаем тот блок, на который смотрим, спавним из него.
-                                    // Единственный нюанс: если сломали верх, выпадет елка. Если низ — тоже. 
-                                    world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+                                    // --- НОВАЯ ЛОГИКА ДРОПА ---
+                                    BlockType dropType = targetType;
+                                    int dropCount = 1;
+
+                                    if (targetType == BlockType.COAL_ORE) dropType = BlockType.COAL;
+                                    else if (targetType == BlockType.DIAMOND_ORE) dropType = BlockType.DIAMOND;
+                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT; // Сразу плавим
+                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT; // Сразу плавим
+                                    else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
+                                    else if (targetType == BlockType.GRASS) dropType = BlockType.DIRT;
+                                    else if (targetType == BlockType.LEAVES) 
+                                    {
+                                        // Шанс выпасть саженцу (пока просто палка или ничего)
+                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
+                                        else dropType = BlockType.AIR; // Листва обычно не выпадает без ножниц
+                                    }
+                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR; // Стекло бьется
+                                    else if (targetType == BlockType.GRAVEL)
+                                    {
+                                        // При добыче гравия есть малый шанс кремня (10%)
+                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
+                                    }
+
+                                    if (dropType != BlockType.AIR)
+                                    {
+                                        world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
+                                    }
+                                    // ---------------------------
 
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
                                     audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
@@ -2053,22 +2068,21 @@ namespace EarthBound
             float y = 150;
             float gap = 80;
 
-            // 1. Render Distance (INT)
-            DrawSettingSlider("Render Distance", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
+            // 1. Render Distance (ФИКС: Добавлена переменная в строку)
+            DrawSettingSlider($"Render Distance: {Settings.RenderDistance}", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
 
-            // 2. Sensitivity (FLOAT)
+            // 2. Sensitivity
             DrawSettingSlider($"Sensitivity: {Settings.Sensitivity:0.0}", Settings.Sensitivity, 0.1f, 2.0f, cx, y + gap, false, (v) => Settings.Sensitivity = v);
 
-            // 3. Music Volume (FLOAT %)
+            // 3. Music Volume
             DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
-            
-            // 4. Sound Volume (FLOAT %)
+
+            // 4. Sound Volume (ФИКС: Оставляем на своем месте gap * 3)
             DrawSettingSlider($"Sound Volume: {(int)(Settings.SoundVolume * 100)}%", Settings.SoundVolume, 0.0f, 1.0f, cx, y + gap * 3, false, (v) => Settings.SoundVolume = v);
 
-
-            // 4. Fullscreen (BUTTON)
+            // 5. Fullscreen (ФИКС: Сдвинули ниже на gap * 4)
             string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
-            if (DrawButton(fsText, cx, y + gap * 3, 400, 50))
+            if (DrawButton(fsText, cx, y + gap * 4, 400, 50))
             {
                 Settings.IsFullscreen = !Settings.IsFullscreen;
                 WindowState = Settings.IsFullscreen ? WindowState.Fullscreen : WindowState.Normal;
@@ -5040,12 +5054,20 @@ namespace EarthBound.World
         STICK = 35, WOOD_SWORD = 36, WOOD_PICKAXE = 37, WOOD_SHOVEL = 38, WOOD_AXE = 39,
         FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42,
 
-        // --- НОВЫЕ БЛОКИ (ID из генератора) ---
+        // --- НОВЫЕ БЛОКИ ---
         STONE_STAIRS = 50,
         PLANKS_STAIRS = 51,
-        CHRISTMAS_TREE = 52
+        CHRISTMAS_TREE = 52,
 
+        // --- НОВЫЕ ПРЕДМЕТЫ И МАТЕРИАЛЫ ---
+        TORCH = 60,
+        COAL = 61,
+        DIAMOND = 62,
+        IRON_INGOT = 63,
+        GOLD_INGOT = 64,
+        FLINT = 65
     }
+
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 
@@ -5088,7 +5110,7 @@ namespace EarthBound.World
     public class Chunk // <--- Changed to PUBLIC
     {
         public const int SIZE = 16;
-        public const int HEIGHT = 128;
+        public const int HEIGHT = 256;
         public const int SEA_LEVEL = 64;
 
         public Vector2i Coord;
@@ -5446,38 +5468,101 @@ namespace EarthBound.World
 
         static CraftingSystem()
         {
-            // --- РЕЦЕПТЫ ---
+            // --- БАЗОВЫЕ РЕЦЕПТЫ ---
 
-            // 1. Log -> 4 Planks (Any Log) - Shapeless logic usually, but here 1x1
+            // Log -> 4 Planks
             recipes.Add(new CraftingRecipe(1, 1, new BlockType[] { BlockType.LOG }, new ItemStack(BlockType.PLANKS, 4)));
 
-            // 2. 2 Planks (Vertical) -> 4 Sticks
+            // 2 Planks -> 4 Sticks
             recipes.Add(new CraftingRecipe(1, 2, new BlockType[] { BlockType.PLANKS, BlockType.PLANKS }, new ItemStack(BlockType.STICK, 4)));
 
-            // 3. 4 Planks (2x2) -> Workbench
+            // 4 Planks -> Workbench
             recipes.Add(new CraftingRecipe(2, 2, new BlockType[] {
                 BlockType.PLANKS, BlockType.PLANKS,
                 BlockType.PLANKS, BlockType.PLANKS
             }, new ItemStack(BlockType.WORKBENCH, 1)));
 
-            // 4. Workbench (Item) -> Workbench (Block) ? No, item places block directly.
-            // Add more recipes here (e.g. Tools)
+            // --- НОВЫЕ КРАФТЫ (Креативные и Классические) ---
 
-            // Pickaxe
+            // ЗАЖИГАЛКА: Кремень (слева) + Железный слиток (справа)
+            recipes.Add(new CraftingRecipe(2, 1, new BlockType[] {
+                BlockType.FLINT, BlockType.IRON_INGOT
+            }, new ItemStack(BlockType.LIGHTER, 1)));
+
+            // ФАКЕЛ: Уголь над Палкой (4 шт)
+            recipes.Add(new CraftingRecipe(1, 2, new BlockType[] {
+                BlockType.COAL,
+                BlockType.STICK
+            }, new ItemStack(BlockType.TORCH, 4)));
+
+            // TNT: Песок + Порох (За неимением пороха используем Уголь) - Шахматный порядок
+            // C S C
+            // S C S
+            // C S C
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.COAL, BlockType.SAND, BlockType.COAL,
+                BlockType.SAND, BlockType.COAL, BlockType.SAND,
+                BlockType.COAL, BlockType.SAND, BlockType.COAL
+            }, new ItemStack(BlockType.TNT, 1)));
+
+            // Печка: 8 булыжников по кругу
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.COBBLESTONE,
+                BlockType.COBBLESTONE, BlockType.AIR,         BlockType.COBBLESTONE,
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.COBBLESTONE
+            }, new ItemStack(BlockType.FURNACE, 1)));
+
+            // Кирпичи: 4 Камня (Камень -> Кирпич, типа обтесали)
+            recipes.Add(new CraftingRecipe(2, 2, new BlockType[] {
+                BlockType.STONE, BlockType.STONE,
+                BlockType.STONE, BlockType.STONE
+            }, new ItemStack(BlockType.BRICKS, 4)));
+
+            // Книжная полка: Доски сверху/снизу, Книги (За неимением книг - Бумага/Дерево? Пусть будет Доски + Листва типа бумага)
             recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
                 BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS,
-                BlockType.AIR, BlockType.STICK, BlockType.AIR,
-                BlockType.AIR, BlockType.STICK, BlockType.AIR
+                BlockType.LEAVES, BlockType.LEAVES, BlockType.LEAVES,
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS
+            }, new ItemStack(BlockType.BOOKSHELF, 1)));
+
+            // Ступеньки (Каменные): Классическая лесенка
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.COBBLESTONE, BlockType.AIR,         BlockType.AIR,
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.AIR,
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.COBBLESTONE
+            }, new ItemStack(BlockType.STONE_STAIRS, 4)));
+
+            // Ступеньки (Деревянные)
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.PLANKS, BlockType.AIR,    BlockType.AIR,
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.AIR,
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS
+            }, new ItemStack(BlockType.PLANKS_STAIRS, 4)));
+
+            // --- ИНСТРУМЕНТЫ (Пример меча и кирки, остальные по аналогии) ---
+
+            // Деревянная кирка
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS,
+                BlockType.AIR,    BlockType.STICK,  BlockType.AIR,
+                BlockType.AIR,    BlockType.STICK,  BlockType.AIR
             }, new ItemStack(BlockType.WOOD_PICKAXE, 1)));
 
-            // Sword
+            // Деревянный меч
             recipes.Add(new CraftingRecipe(1, 3, new BlockType[] {
                 BlockType.PLANKS,
                 BlockType.PLANKS,
                 BlockType.STICK
             }, new ItemStack(BlockType.WOOD_SWORD, 1)));
-        }
 
+            // Дополнительные крафты (обратная конвертация слитков в блоки - пока нет блоков золота/железа, так что пропустим)
+
+            // Елка (Прикол): Листва + Бревно
+            recipes.Add(new CraftingRecipe(1, 2, new BlockType[] {
+                BlockType.LEAVES,
+                BlockType.LOG
+            }, new ItemStack(BlockType.CHRISTMAS_TREE, 1)));
+        }
         public static ItemStack CheckRecipe(ItemStack[] grid, int gridWidth)
         {
             // Grid size is either 2 (for 2x2) or 3 (for 3x3)
@@ -5675,6 +5760,7 @@ using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
+
 namespace EarthBound.World
 {
     public class ItemEntity
@@ -5686,6 +5772,11 @@ namespace EarthBound.World
         public float Age = 0;
         public bool IsDead = false;
         public float MergeTimer = 0.0f;
+
+        // --- ВОТ ЭТО ПОЛЕ, КОТОРОГО НЕ ХВАТАЛО ---
+        public bool Transformed = false;
+        // ------------------------------------------
+
         private float rotationY = 0;
         private const float GRAVITY = 18.0f;
 
@@ -5736,25 +5827,17 @@ namespace EarthBound.World
             List<Vector2> lights = new List<Vector2>();
             List<uint> indices = new List<uint>();
 
-            // === ГЛАВНОЕ ИЗМЕНЕНИЕ ===
-            // Вместо огромного if/else мы просим сам блок дать нам свою геометрию предмета.
-            // Это позволяет ступенькам быть L-образными, а мечу — плоским.
             block.GenerateItemVertices(verts, uvs, colors);
-            // =========================
 
             if (verts.Count == 0) return;
 
-            // Генерируем индексы и свет (так как GenerateItemVertices дает только сырые вершины)
-            // Проходимся по всем сгенерированным вершинам квадами (по 4 штуки)
             for (int i = 0; i < verts.Count; i += 4)
             {
-                // Заполняем свет (полная яркость 15,15 для дропа)
                 for (int k = 0; k < 4; k++)
                 {
                     lights.Add(new Vector2(15, 15));
                 }
 
-                // Заполняем индексы (2 треугольника на 4 вершины)
                 uint idx = (uint)i;
                 indices.Add(idx);
                 indices.Add(idx + 1);
@@ -5764,8 +5847,6 @@ namespace EarthBound.World
                 indices.Add(idx + 0);
             }
 
-            // Масштабирование
-            // Блоки уменьшаем до 0.25 (чтобы не были гигантскими), плоские предметы оставляем 0.5
             float scale = isFlatItem ? 0.5f : 0.25f;
 
             for (int i = 0; i < verts.Count; i++)
@@ -5775,7 +5856,6 @@ namespace EarthBound.World
 
             indexCount = indices.Count;
 
-            // Загрузка в OpenGL (код идентичен оригиналу)
             vao = new VAO();
             vao.Bind();
 
@@ -5794,28 +5874,6 @@ namespace EarthBound.World
             ibo = new IBO(indices);
 
             vao.Unbind();
-        }
-
-        private void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
-            Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, int layer)
-        {
-            float s = 0.5f;
-            v.Add(bl * s); v.Add(br * s); v.Add(tr * s); v.Add(tl * s);
-
-            uv.Add(new Vector3(0, 0, layer));
-            uv.Add(new Vector3(1, 0, layer));
-            uv.Add(new Vector3(1, 1, layer));
-            uv.Add(new Vector3(0, 1, layer));
-
-            for (int k = 0; k < 4; k++)
-            {
-                c.Add(Vector3.One);
-                l.Add(new Vector2(15, 15));
-            }
-
-            i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
-            i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
-            idx += 4;
         }
 
         public void Update(float dt, WorldClass world)
@@ -5865,37 +5923,23 @@ namespace EarthBound.World
         public void Render(ShaderProgram shader, TextureArray array)
         {
             if (vao == null) return;
-
-            // Вращение и анимация подпрыгивания
             Matrix4 model = Matrix4.CreateRotationY(rotationY) *
                             Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
-
             RenderWithModel(shader, model, array);
         }
 
         public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix, TextureArray array)
         {
             if (vao == null) return;
-
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
-
-            // Если предмет плоский, отключаем отсечение задних граней, чтобы видеть его с обеих сторон
-            if (isFlatItem)
-            {
-                GL.Disable(EnableCap.CullFace);
-            }
-
+            if (isFlatItem) GL.Disable(EnableCap.CullFace);
             vao.Bind();
             ibo.Bind();
             GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
-
-            // Включаем обратно, чтобы не ломать рендер мира
-            if (isFlatItem)
-            {
-                GL.Enable(EnableCap.CullFace);
-            }
+            if (isFlatItem) GL.Enable(EnableCap.CullFace);
         }
+
         public void Delete()
         {
             if (vao != null) { vao.Delete(); vao = null; }
@@ -6783,18 +6827,22 @@ namespace EarthBound.World
         // === ГЛАВНЫЙ МЕТОД ЗАПОЛНЕНИЯ ===
         public void FillChunk(Chunk chunk)
         {
-            // 1. Генерируем ландшафт методом Density Grid (SC Style)
+            // 1. Генерируем ландшафт методом Density Grid
             GenerateTerrainDensity(chunk);
 
-            // 2. Пещеры-черви (отдельный проход, чтобы не было цунами)
+            // 2. Пещеры (Улучшенные)
             CarveCaves(chunk);
 
             // 3. Биомы и поверхность
             GenerateSurface(chunk);
 
-            // 4. Деревья и растения
+            // 4. Руды и Гравий (НОВОЕ)
+            GenerateOres(chunk);
+
+            // 5. Деревья и растения
             DecorateChunk(chunk);
         }
+
 
         // --- 1. DENSITY GRID (СУРВАЙВАЛКРАФТ ЯДРО) ---
         private void GenerateTerrainDensity(Chunk chunk)
@@ -6909,27 +6957,69 @@ namespace EarthBound.World
                     int wx = chunkX + x;
                     int wz = chunkZ + z;
 
-                    for (int y = 5; y < Chunk.HEIGHT; y++)
+                    // Узнаем высоту поверхности
+                    float surfaceHeight = CalculateHeightSC(wx, wz);
+
+                    // Копаем снизу вверх
+                    for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
+                        // --- 1. ЖЕСТКАЯ ЗАЩИТА ПОВЕРХНОСТИ ---
+                        // Сколько блоков породы над головой?
+                        float depth = surfaceHeight - y;
+
+                        // Если мы НАД поверхностью (глюк) или слишком близко к траве
+                        // Увеличили буфер до 8 блоков, чтобы горы не рвались
+                        if (depth < 8) continue;
+
+                        // Если мы под водой, защита должна быть толще (20 блоков),
+                        // чтобы не пробить дно и не получить висящую воду.
+                        if (surfaceHeight < OceanLevel && depth < 20) continue;
+
+                        // Пропускаем воздух и воду (оптимизация)
                         BlockType current = chunk.GetBlockType(x, y, z);
-                        if (current != BlockType.STONE) continue;
+                        if (current != BlockType.STONE && current != BlockType.DIRT && current != BlockType.GRAVEL) continue;
 
-                        float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.02f, 1);
-                        float n2 = GetNoise3D(wx + 123, y * 1.5f, wz + 456, 0.02f, 1);
+                        // --- 2. ШУМЫ ---
+                        // Шум 1: Комнаты (основные пещеры)
+                        float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.015f, 2);
 
-                        float threshold = 0.82f;
-                        if (y > 60) threshold = 0.9f;
+                        // Шум 2: Тоннели (черви)
+                        float n2 = GetNoise3D(wx + 123, y, wz + 456, 0.035f, 1);
 
-                        if (n1 > threshold && n2 > threshold)
+                        // --- 3. ДИНАМИЧЕСКИЙ ПОРОГ (ГЛАВНЫЙ ФИКС) ---
+                        // Чем глубже, тем легче появиться пещере.
+                        // Чем ближе к поверхности, тем выше порог (пещеры сужаются и исчезают).
+
+                        // Базовый порог для глубины (0.55 = широкие пещеры)
+                        float baseThreshold = 0.55f;
+
+                        // Коэффициент глубины (0.0 на поверхности, 1.0 на глубине 40 блоков)
+                        float depthFactor = MathUtils.Clamp(depth / 40.0f, 0f, 1f);
+
+                        // Интерполяция: На поверхности порог 0.95 (почти невозможно), на глубине 0.55
+                        float dynamicThreshold = MathUtils.Lerp(0.95f, baseThreshold, depthFactor);
+
+                        // --- 4. ПРИМЕНЕНИЕ ---
+
+                        // Проверка для больших пещер
+                        bool isBigCave = n1 > dynamicThreshold;
+
+                        // Проверка для тоннелей (они должны быть тоньше)
+                        // Тоннели тоже "зажимаем" у поверхности
+                        float wormThickness = 0.03f * depthFactor; // Тоннель сужается к верху
+                        bool isTunnel = (n2 > 0.7f - wormThickness && n2 < 0.7f + wormThickness);
+
+                        if (isBigCave || isTunnel)
                         {
                             chunk.SetBlock(x, y, z, BlockType.AIR);
-                            if (y < 12) chunk.SetBlock(x, y, z, BlockType.LAVA);
+
+                            // Лавовые озера только глубоко внизу
+                            if (y < 9) chunk.SetBlock(x, y, z, BlockType.LAVA);
                         }
                     }
                 }
             }
         }
-
         // --- 3. ПОВЕРХНОСТЬ (БИОМЫ) ---
         private void GenerateSurface(Chunk chunk)
         {
@@ -7188,6 +7278,72 @@ namespace EarthBound.World
             m_noise.SetFractalOctaves(octaves);
             return (m_noise.GetNoise(x, y, z) + 1f) * 0.5f;
         }
+    
+    // --- ГЕНЕРАЦИЯ РУД ---
+        private void GenerateOres(Chunk chunk)
+        {
+            Random rnd = new Random(m_seed + chunk.Coord.GetHashCode());
+
+            // 1. УГОЛЬ (Часто, везде)
+            // 20 жил на чанк, размер 8, высота 0-128
+            GenerateOreVeins(chunk, rnd, BlockType.COAL_ORE, 20, 8, 0, 128);
+
+            // 2. ЖЕЛЕЗО (Средне, ниже 64)
+            // 20 жил, размер 6, высота 0-64
+            GenerateOreVeins(chunk, rnd, BlockType.IRON_ORE, 20, 6, 0, 64);
+
+            // 3. ЗОЛОТО (Редко, ниже 32)
+            // 4 жилы, размер 5, высота 0-32
+            GenerateOreVeins(chunk, rnd, BlockType.GOLD_ORE, 4, 5, 0, 32);
+
+            // 4. АЛМАЗЫ (Очень редко, ниже 16)
+            // 1 жила, размер 4, высота 0-16
+            GenerateOreVeins(chunk, rnd, BlockType.DIAMOND_ORE, 1, 4, 0, 16);
+
+            // 5. ГРАВИЙ (Пятна под землей, как руда)
+            // 10 жил, размер 12 (большие пятна), высота 0-128
+            GenerateOreVeins(chunk, rnd, BlockType.GRAVEL, 10, 12, 0, 128);
+
+            // 6. ЗЕМЛЯ (Пятна под землей)
+            GenerateOreVeins(chunk, rnd, BlockType.DIRT, 10, 14, 0, 128);
+        }
+
+        private void GenerateOreVeins(Chunk chunk, Random rnd, BlockType ore, int attempts, int size, int minY, int maxY)
+        {
+            for (int i = 0; i < attempts; i++)
+            {
+                int x = rnd.Next(Chunk.SIZE);
+                int z = rnd.Next(Chunk.SIZE);
+                int y = rnd.Next(minY, maxY);
+
+                // Запускаем "червяка" руды
+                GenerateVein(chunk, rnd, x, y, z, ore, size);
+            }
+        }
+
+        private void GenerateVein(Chunk chunk, Random rnd, int startX, int startY, int startZ, BlockType ore, int size)
+        {
+            // Простая генерация пятна (сфера-подобная)
+            for (int k = 0; k < size; k++)
+            {
+                // Случайное смещение от центра жилы
+                int x = startX + rnd.Next(-1, 2);
+                int y = startY + rnd.Next(-1, 2);
+                int z = startZ + rnd.Next(-1, 2);
+
+                // Корректируем центр для следующего блока (чтобы жила была связной)
+                startX = x; startY = y; startZ = z;
+
+                if (x >= 0 && x < Chunk.SIZE && z >= 0 && z < Chunk.SIZE && y >= 0 && y < Chunk.HEIGHT)
+                {
+                    // Руды замещают ТОЛЬКО камень
+                    if (chunk.GetBlockType(x, y, z) == BlockType.STONE)
+                    {
+                        chunk.SetBlock(x, y, z, ore);
+                    }
+                }
+            }
+        }
     }
 }
 "
@@ -7224,6 +7380,13 @@ namespace EarthBound.World
             AssignAll(BlockType.OBSIDIAN, "blocks/stone/stone.png");
             AssignAll(BlockType.SPONGE, "blocks/nature/sponge.png");
             AssignAll(BlockType.SANDSTONE, "blocks/stone/sand.png");
+            // --- НОВЫЕ ПРЕДМЕТЫ ---
+            AssignAll(BlockType.TORCH, "blocks/fire/torch.png");
+            AssignAll(BlockType.COAL, "items/materials/coal.png");
+            AssignAll(BlockType.DIAMOND, "items/materials/diamond.png");
+            AssignAll(BlockType.IRON_INGOT, "items/materials/iron_ingot.png");
+            AssignAll(BlockType.GOLD_INGOT, "items/materials/gold_ingot.png");
+            AssignAll(BlockType.FLINT, "items/materials/flint.png");
 
             // --- SNOW & ICE ---
             AssignAll(BlockType.SNOW, "blocks/nature/snow.png");
@@ -7492,6 +7655,7 @@ namespace EarthBound.World
             if (!Chunks.ContainsKey(coord))
             {
                 Chunk c = new Chunk(coord);
+                // Генерация блоков (ландшафт, руды, пещеры)
                 c.GenerateBlocks(this);
                 Chunks.Add(coord, c);
                 justCreated = true;
@@ -7499,18 +7663,89 @@ namespace EarthBound.World
             }
             else
             {
+                // Если чанк загружен с диска, проверяем, есть ли там свет
                 if (Chunks[coord].GetSunLight(0, Chunk.HEIGHT - 1, 0) == 0)
                     needsLightCalc = true;
             }
 
+            // 1. Рассчитываем вертикальный солнечный свет внутри чанка
             if (needsLightCalc) lighting.InitializeSunlight(Chunks[coord]);
+
+            // 2. ФИКС ЧЕРНЫХ ДЫР:
+            // После генерации принудительно обновляем свет на границах с соседями.
+            // Мы просто говорим движку света: "Эй, пересчитай свет на стыке этих чанков".
+            if (justCreated)
+            {
+                UpdateBorderLight(coord, new Vector2i(1, 0));  // X+
+                UpdateBorderLight(coord, new Vector2i(-1, 0)); // X-
+                UpdateBorderLight(coord, new Vector2i(0, 1));  // Z+
+                UpdateBorderLight(coord, new Vector2i(0, -1)); // Z-
+            }
 
             if (justCreated || needsLightCalc)
             {
+                // Обновляем меши (визуал) соседей, так как крайние блоки могли измениться
                 QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X - 1, coord.Y));
                 QueueUpdate(new Vector2i(coord.X, coord.Y + 1));
                 QueueUpdate(new Vector2i(coord.X, coord.Y - 1));
+            }
+        }
+
+        // Хелпер для обновления света на границах
+        // Оптимизированный метод "сшивания" света
+        private void UpdateBorderLight(Vector2i center, Vector2i dir)
+        {
+            Vector2i neighborCoord = center + dir;
+            if (!Chunks.ContainsKey(neighborCoord)) return;
+
+            // Определяем координаты границы
+            int xStart = (dir.X == 1) ? 15 : 0;
+            if (dir.X == -1) xStart = 0;
+
+            int zStart = (dir.Y == 1) ? 15 : 0;
+            if (dir.Y == -1) zStart = 0;
+
+            // Если идем по X, меняется Z (от 0 до 15). Если по Z, меняется X.
+            bool varyZ = (dir.X != 0);
+
+            for (int i = 0; i < Chunk.SIZE; i++)
+            {
+                // Вычисляем координаты внутри текущего чанка
+                int lx = varyZ ? xStart : i;
+                int lz = varyZ ? i : zStart;
+
+                for (int y = 0; y < Chunk.HEIGHT; y++)
+                {
+                    // Получаем данные блока НА ГРАНИЦЕ (мой блок)
+                    BlockType myType = Chunks[center].GetBlockType(lx, y, lz);
+                    if (BlocksManager.GetBlock(myType).IsSolid && !BlocksManager.GetBlock(myType).IsTransparent) continue;
+
+                    // Получаем данные блока У СОСЕДА
+                    // (Сдвигаем координату на 1 в сторону соседа)
+                    int nx = lx + dir.X;
+                    int nz = lz + dir.Y;
+
+                    // Если вышли за пределы массива 0..15, значит мы уже в соседнем чанке
+                    // Но проще взять глобальные координаты для надежности
+                    Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
+                    Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
+
+                    // --- ОПТИМИЗАЦИЯ: ПРОВЕРКА НА ЧЕРНЫЕ ДЫРЫ ---
+                    // Проверяем свет. 
+                    // Баг "черной стены" - это когда с одной стороны свет есть (>0), а с другой полная тьма (0).
+                    // Если с обоих сторон 0 или с обоих сторон светло - ничего не делаем.
+
+                    int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
+                    int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
+
+                    // Если есть резкий перепад "Свет -> Тьма" или "Тьма -> Свет"
+                    if ((myL > 0 && nL == 0) || (myL == 0 && nL > 0))
+                    {
+                        // Только тогда вызываем обновление!
+                        lighting.UpdateLightAt(myPos);
+                    }
+                }
             }
         }
 
@@ -7859,10 +8094,11 @@ namespace EarthBound.World
                     }
         }
 
-        public void SpawnItem(Vector3 pos, BlockType type)
+        public void SpawnItem(Vector3 pos, BlockType type, int count = 1)
         {
-            ItemEntities.Add(new ItemEntity(pos, type, 1));
+            ItemEntities.Add(new ItemEntity(pos, type, count));
         }
+
 
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
@@ -7871,6 +8107,22 @@ namespace EarthBound.World
             {
                 var ent = ItemEntities[i];
                 ent.Update(dt, this);
+                // --- ГРАВИЙ В ВОДЕ -> КРЕМЕНЬ (25%) ---
+                if (ent.Type == BlockType.GRAVEL && !ent.Transformed && !ent.IsDead)
+                {
+                    // Проверяем, находится ли центр предмета в воде
+                    if (IsWater(ent.Position.X, ent.Position.Y, ent.Position.Z))
+                    {
+                        ent.Transformed = true; // Помечаем, что попытка была
+                        // Шанс 25%
+                        if (new Random().NextDouble() < 0.25)
+                        {
+                            ent.SetType(BlockType.FLINT);
+                            // Можно добавить звук "пшик" или всплеск
+                        }
+                    }
+                }
+                // ---------------------------------------
                 if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {
                     if (inventory.AddItem(ent.Type, ent.Count)) ent.IsDead = true;
@@ -9685,6 +9937,60 @@ namespace EarthBound.World.Blocks
 
 "
 
+START OF FILE "TorchBlock.cs"
+World\Blocks\Blocks\TorchBlock.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class TorchBlock : Block
+    {
+        public const int Index = 60;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override string DisplayName => "Torch";
+        public override string SoundCategory => "wood";
+        public override float Hardness => 0.0f;
+        public override int LightEmission => 14;
+
+        public override List<AABB> GetBoundingBoxes(byte data)
+        {
+            return new List<AABB> { new AABB(new Vector3(-0.1f, -0.5f, -0.1f), new Vector3(0.1f, 0.2f, 0.1f)) };
+        }
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
+        {
+            int layer = GetTextureLayer(Faces.FRONT, 0);
+            Vector3 center = worldPos;
+            float off = 0.15f;
+            Vector2 lightVec = new Vector2(15, 15);
+
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(-off, -0.5f, -off), center + new Vector3(off, -0.5f, off),
+                center + new Vector3(off, 0.4f, off), center + new Vector3(-off, 0.4f, -off),
+                layer, Vector3.One, lightVec);
+
+            AddQuad(verts, uvs, colors, lights,
+                 center + new Vector3(-off, -0.5f, off), center + new Vector3(off, -0.5f, -off),
+                 center + new Vector3(off, 0.4f, -off), center + new Vector3(-off, 0.4f, off),
+                 layer, Vector3.One, lightVec);
+        }
+
+        private void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer, Vector3 col, Vector2 light)
+        {
+            v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
+            uv.Add(new Vector3(0, 0, layer)); uv.Add(new Vector3(1, 0, layer)); uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(0, 1, layer));
+            for (int i = 0; i < 4; i++) { c.Add(col); l.Add(light); }
+            v.Add(p4); v.Add(p3); v.Add(p2); v.Add(p1);
+            uv.Add(new Vector3(0, 1, layer)); uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(1, 0, layer)); uv.Add(new Vector3(0, 0, layer));
+            for (int i = 0; i < 4; i++) { c.Add(col); l.Add(light); }
+        }
+    }
+}
+"
+
 START OF FILE "WaterBlock.cs"
 World\Blocks\Blocks\WaterBlock.cs
 "
@@ -9784,6 +10090,106 @@ namespace EarthBound.World.Blocks
     }
 }
 
+"
+
+START OF FILE "CoalItem.cs"
+World\Blocks\Items\CoalItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class CoalItem : Block
+    {
+        public const int Index = 61;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Coal";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+"
+
+START OF FILE "DiamondItem.cs"
+World\Blocks\Items\DiamondItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class DiamondItem : Block
+    {
+        public const int Index = 62;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Diamond";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+"
+
+START OF FILE "FlintItem.cs"
+World\Blocks\Items\FlintItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class FlintItem : Block
+    {
+        public const int Index = 65;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Flint";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+"
+
+START OF FILE "GoldIngotItem.cs"
+World\Blocks\Items\GoldIngotItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class GoldIngotItem : Block
+    {
+        public const int Index = 64;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Gold Ingot";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+"
+
+START OF FILE "IronIngotItem.cs"
+World\Blocks\Items\IronIngotItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class IronIngotItem : Block
+    {
+        public const int Index = 63;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Iron Ingot";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
 "
 
 START OF FILE "LighterItem.cs"
