@@ -23,6 +23,8 @@ namespace EarthBound.Audio
         private int musicBuffer;
         private bool isMusicPlaying = false;
         private float timeSinceLastMusic = 0.0f;
+        private float currentMusicGain = 0.0f;
+        private const float MUSIC_FADE_SPEED = 0.3f; // Скорость затухания/нарастания
 
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
@@ -251,10 +253,13 @@ namespace EarthBound.Audio
 
             int source = GetFreeSource();
 
+            // Применяем общую настройку громкости звуков
+            float finalGain = gain * Settings.SoundVolume;
+
             AL.Source(source, ALSourcei.Buffer, buffer);
             AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
             AL.Source(source, ALSourcef.Pitch, pitch);
-            AL.Source(source, ALSourcef.Gain, gain);
+            AL.Source(source, ALSourcef.Gain, finalGain);
 
             // Attenuation
             AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
@@ -274,73 +279,100 @@ namespace EarthBound.Audio
         {
             if (musicBuffer == 0) return;
 
-            // Установка громкости
-            AL.Source(musicSource, ALSourcef.Gain, volumeSetting);
-
             AL.GetSource(musicSource, ALGetSourcei.SourceState, out int stateI);
             ALSourceState state = (ALSourceState)stateI;
-
-            // Проверяем, включен ли луп (признак музыки меню)
             AL.GetSource(musicSource, ALSourceb.Looping, out bool isLooping);
+
+            // Целевая громкость (к которой стремимся)
+            float targetGain = 0.0f;
 
             if (isMenu)
             {
-                // --- МЫ В МЕНЮ ---
+                // --- МЕНЮ ---
                 AL.Source(musicSource, ALSourceb.Looping, true);
 
-                // Если музыка не играет или мы только что пришли из игры (где лупа не было)
+                // Если музыка не играет или мы пришли из игры (где не было лупа)
                 if (state != ALSourceState.Playing || !isLooping)
                 {
-                    AL.Source(musicSource, ALSourcef.SecOffset, 0.0f); // С начала
-                    AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
-                    AL.SourcePlay(musicSource);
+                    // Запускаем, если молчит
+                    if (state != ALSourceState.Playing)
+                    {
+                        AL.Source(musicSource, ALSourcef.SecOffset, 0.0f);
+                        AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                        AL.SourcePlay(musicSource);
+                        currentMusicGain = 0.0f; // Начинаем с тишины
+                    }
                 }
+                targetGain = volumeSetting;
             }
             else
             {
-                // --- МЫ В ИГРЕ ---
-
-                // Если мы только что вошли из меню (музыка всё еще на репите) — ОСТАНАВЛИВАЕМ
-                if (isLooping)
+                // --- ИГРА ---
+                if (isLooping) // Если пришли из меню (музыка на репите)
                 {
-                    AL.SourceStop(musicSource);
-                    AL.Source(musicSource, ALSourceb.Looping, false);
-                    isMusicPlaying = false;
-                    timeSinceLastMusic = 0.0f; // Сброс таймера
-                    return; // Ждем следующего кадра
-                }
-
-                // Стандартная логика эмбиента
-                if (state == ALSourceState.Playing)
-                {
-                    isMusicPlaying = true;
-                }
-                else
-                {
-                    if (isMusicPlaying)
+                    // Глушим музыку меню
+                    targetGain = 0.0f;
+                    if (currentMusicGain <= 0.01f)
                     {
+                        AL.SourceStop(musicSource);
+                        AL.Source(musicSource, ALSourceb.Looping, false);
                         isMusicPlaying = false;
                         timeSinceLastMusic = 0.0f;
                     }
-
-                    timeSinceLastMusic += dt;
-
-                    // Пауза между треками (минимум 60 секунд тишины)
-                    if (timeSinceLastMusic > 60.0f)
+                }
+                else
+                {
+                    // Обычная логика эмбиента
+                    if (state == ALSourceState.Playing)
                     {
-                        Random rnd = new Random();
-                        if (rnd.Next(0, 1000) < 2) // Шанс запуска
+                        isMusicPlaying = true;
+                        targetGain = volumeSetting; // Плавно ведем к нужной громкости
+                    }
+                    else
+                    {
+                        // Музыка закончилась сама
+                        if (isMusicPlaying)
                         {
-                            // Запуск с рандомного места
-                            float startPos = (float)rnd.NextDouble() * 120.0f;
-                            AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
-                            AL.Source(musicSource, ALSourcef.SecOffset, startPos);
-                            AL.SourcePlay(musicSource);
+                            isMusicPlaying = false;
+                            timeSinceLastMusic = 0.0f;
+                            currentMusicGain = 0.0f; // Сброс гейна для следующего раза
+                        }
+
+                        targetGain = 0.0f;
+                        timeSinceLastMusic += dt;
+
+                        // Пауза между треками (60 сек)
+                        if (timeSinceLastMusic > 60.0f)
+                        {
+                            Random rnd = new Random();
+                            if (rnd.Next(0, 1000) < 2)
+                            {
+                                float startPos = (float)rnd.NextDouble() * 120.0f;
+                                AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                                AL.Source(musicSource, ALSourcef.SecOffset, startPos);
+                                AL.SourcePlay(musicSource);
+                                currentMusicGain = 0.0f; // Старт с 0
+                            }
                         }
                     }
                 }
             }
+
+            // --- ПЛАВНЫЙ ФЕЙДЕР ---
+            if (currentMusicGain < targetGain)
+            {
+                currentMusicGain += dt * MUSIC_FADE_SPEED;
+                if (currentMusicGain > targetGain) currentMusicGain = targetGain;
+            }
+            else if (currentMusicGain > targetGain)
+            {
+                currentMusicGain -= dt * MUSIC_FADE_SPEED;
+                if (currentMusicGain < targetGain) currentMusicGain = targetGain;
+            }
+
+            AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
         }
+
         internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
         {
             // Water Breeze Logic

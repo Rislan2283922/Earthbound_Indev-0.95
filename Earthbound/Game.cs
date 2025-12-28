@@ -959,19 +959,21 @@ namespace EarthBound
             uiRenderer.Prepare();
 
             textRenderer.UpdateText(GAME_VERSION);
-
             float scale = 0.35f;
 
             // Расчет ширины
             float charWidth = 22.0f * scale;
             float totalWidth = GAME_VERSION.Length * charWidth;
 
-            // X: Сдвинул левее (было -10, стало -35)
-            float x = Size.X - totalWidth - 35;
-            float y = Size.Y - 25;
+            // Авто-позиционирование: 
+            // X = Ширина экрана - Ширина текста - Отступ
+            // Y = Высота экрана - Высота текста - Отступ
+            float x = Size.X - totalWidth - 15;
+            float y = Size.Y - (30 * scale) - 15;
 
             textRenderer.Render(x, y, scale, uiRenderer.GetProjection());
         }
+
         protected override void OnRenderFrame(FrameEventArgs args)
         {
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
@@ -1363,6 +1365,10 @@ namespace EarthBound
 
             // 3. Music Volume (FLOAT %)
             DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
+            
+            // 4. Sound Volume (FLOAT %)
+            DrawSettingSlider($"Sound Volume: {(int)(Settings.SoundVolume * 100)}%", Settings.SoundVolume, 0.0f, 1.0f, cx, y + gap * 3, false, (v) => Settings.SoundVolume = v);
+
 
             // 4. Fullscreen (BUTTON)
             string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";

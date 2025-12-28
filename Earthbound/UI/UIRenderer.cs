@@ -204,12 +204,17 @@ namespace EarthBound.UI
             float scale = 3.0f;
             float heartSize = 9 * scale;
             float padding = 2 * scale;
+
+            // Размер хотбара (для центрирования относительно него)
             float hotbarWidth = 182 * scale;
-            float hotbarStartX = (screenW - hotbarWidth) / 2.0f;
-            float hbH = 22 * scale;
-            float hbY = screenH - hbH - 50;
-            float heartsY = hbY - heartSize - (5 * scale);
-            float startX = hotbarStartX;
+            float hotbarHeight = 22 * scale;
+
+            // Рассчитываем Y координату ОТ НИЗА ЭКРАНА
+            // screenH - высота хотбара - отступ - высота сердец
+            float heartsY = screenH - hotbarHeight - (10 * scale) - heartSize;
+
+            // Центрируем сердца над хотбаром
+            float startX = (screenW - hotbarWidth) / 2.0f;
 
             for (int i = 0; i < 10; i++)
             {
@@ -222,6 +227,7 @@ namespace EarthBound.UI
                 RenderQuad(startX + (i * (heartSize + padding)), heartsY, heartSize, heartSize, texToDraw, Vector3.One, 1.0f, new Vector2(1, 1));
             }
         }
+
 
         // Найдите метод RenderIcon3D и замените его целиком на этот код:
 
@@ -377,9 +383,9 @@ namespace EarthBound.UI
                 // Центрируем по горизонтали
                 float hbX = (screenW - hbW) / 2;
 
-                // Прижимаем к низу экрана (оставляем маааленький зазор в 2 пикселя)
-                // Было: screenH - hbH - 50; (Слишком высоко)
-                float hbY = screenH - hbH - 2;
+                // Прижимаем к низу экрана с небольшим отступом (10 пикселей)
+                // Используем screenH, который передается в метод
+                float hbY = screenH - hbH - 10;
 
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
 

@@ -221,8 +221,8 @@ namespace EarthBound
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            rawRotation.Y += deltaX * MOUSE_SENSITIVITY;
-            rawRotation.X -= deltaY * MOUSE_SENSITIVITY;
+            rawRotation.Y += deltaX * MOUSE_SENSITIVITY * Settings.Sensitivity;
+            rawRotation.X -= deltaY * MOUSE_SENSITIVITY * Settings.Sensitivity;
             rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
@@ -736,12 +736,13 @@ namespace EarthBound
             if (audio != null) audio.Dispose();
             // Delete Texture Array resources if needed (optional)
             base.OnClosing(e);
+            Settings.Save();
         }
 
         protected override void OnLoad()
         {
             base.OnLoad();
-
+            Settings.Load();
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
             GL.CullFace(TriangleFace.Back);
@@ -821,11 +822,18 @@ namespace EarthBound
             savedWorlds = SaveManager.GetWorlds();
             skyRenderer = new SkyRenderer();
             worldTime = new WorldTime();
+            if (Settings.IsFullscreen)
+            {
+                WindowState = WindowState.Fullscreen;
+            }
         }
+
 
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
             base.OnUpdateFrame(args);
+            bool isMenu = (CurrentState != GameState.Playing && CurrentState != GameState.Paused && CurrentState != GameState.InventoryOpen && CurrentState != GameState.Dead);
+            audio.UpdateMusic((float)args.Time, isMenu, Settings.MusicVolume);
 
             // --- TICK SYSTEM LOGIC ---
             accumulatedTime += args.Time;
@@ -1465,22 +1473,18 @@ namespace EarthBound
 
         private void RenderVersionWatermark()
         {
-            // 1. ВАЖНО: Включаем режим 2D (отключаем тест глубины), 
-            // иначе текст может перекрыться фоном или не отрисоваться
             uiRenderer.Prepare();
 
             textRenderer.UpdateText(GAME_VERSION);
 
             float scale = 0.35f;
 
-            // 2. ИСПРАВЛЕННЫЙ РАСЧЕТ ШИРИНЫ
-            // Шрифт жирный, берем 22 пикселя на символ (с запасом), умножаем на масштаб
+            // Расчет ширины
             float charWidth = 22.0f * scale;
             float totalWidth = GAME_VERSION.Length * charWidth;
 
-            // X: Ширина экрана - Ширина текста - Отступ
-            float x = Size.X - totalWidth - 10;
-            // Y: Самый низ экрана - Высота строки (примерно 30 при таком масштабе)
+            // X: Сдвинул левее (было -10, стало -35)
+            float x = Size.X - totalWidth - 35;
             float y = Size.Y - 25;
 
             textRenderer.Render(x, y, scale, uiRenderer.GetProjection());
@@ -1796,8 +1800,10 @@ namespace EarthBound
 
             // Заголовок
             string title = "EARTHBOUND";
-            float titleWidth = textRenderer.UpdateText(title);
-            textRenderer.Render((Size.X - titleWidth) / 2, 100, 1.5f, uiRenderer.GetProjection());
+            // Учитываем масштаб 1.5 при расчете ширины!
+            float rawW = textRenderer.UpdateText(title);
+            float realW = rawW * 1.5f;
+            textRenderer.Render((Size.X - realW) / 2, 100, 1.5f, uiRenderer.GetProjection());
 
             float cx = (Size.X - 400) / 2;
             float startY = Size.Y / 2 - 50;
@@ -1853,66 +1859,63 @@ namespace EarthBound
         private void RenderSettings()
         {
             uiRenderer.Prepare();
+            // Фон: если пришли из меню - плитка, если из игры - затемнение
+            if (previousState == GameState.MainMenu) uiRenderer.DrawTiledBackground(Size.X, Size.Y);
+            else uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
 
-            // Background logic:
-            // If we came from Main Menu -> Draw opaque tiled background
-            // If we came from Pause -> Draw transparent overlay (so we see the game behind)
-            if (previousState == GameState.MainMenu)
-            {
-                uiRenderer.DrawTiledBackground(Size.X, Size.Y);
-            }
-            else
-            {
-                // Dark overlay over the game world
-                uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
-            }
-
-            textRenderer.UpdateText("SETTINGS");
-            textRenderer.Render((Size.X / 2) - 100, 50, 1.0f, uiRenderer.GetProjection());
+            // Заголовок
+            string title = "SETTINGS";
+            float tw = textRenderer.UpdateText(title);
+            textRenderer.Render((Size.X - tw) / 2, 50, 1.0f, uiRenderer.GetProjection());
 
             float cx = (Size.X - 400) / 2;
-            float sliderY = 200;
+            float y = 150;
+            float gap = 80;
 
-            // --- RENDER DISTANCE SLIDER LOGIC ---
+            // 1. Render Distance (INT)
+            DrawSettingSlider("Render Distance", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
 
-            // 1. Draw Label (Убрали слово Chunks)
-            textRenderer.UpdateText($"Render Distance: {Settings.RenderDistance}");
+            // 2. Sensitivity (FLOAT)
+            DrawSettingSlider($"Sensitivity: {Settings.Sensitivity:0.0}", Settings.Sensitivity, 0.1f, 2.0f, cx, y + gap, false, (v) => Settings.Sensitivity = v);
 
-            // Центрируем текст над слайдером
-            // (Сдвигаем X чуть левее, так как текст стал короче, или оставляем cx)
-            textRenderer.Render(cx + 80, sliderY - 30, 0.5f, uiRenderer.GetProjection());
+            // 3. Music Volume (FLOAT %)
+            DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
 
-
-            // 2. Draw and Interact with Slider
-            float sliderW = 400;
-            float sliderH = 50;
-
-            uiRenderer.RenderSlider(cx, sliderY, sliderW, sliderH, Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance);
-
-            // Interaction
-            if (MouseState.IsButtonDown(MouseButton.Left))
+            // 4. Fullscreen (BUTTON)
+            string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
+            if (DrawButton(fsText, cx, y + gap * 3, 400, 50))
             {
-                float mx = MouseState.Position.X;
-                float my = MouseState.Position.Y;
-
-                // Check if mouse is roughly over the slider area (with some padding for ease of use)
-                if (mx >= cx - 20 && mx <= cx + sliderW + 20 && my >= sliderY && my <= sliderY + sliderH)
-                {
-                    // Calculate percentage (0.0 to 1.0)
-                    float t = (mx - cx) / sliderW;
-                    t = Math.Clamp(t, 0.0f, 1.0f);
-
-                    // Map to Range
-                    int newVal = (int)(Settings.MinRenderDistance + (t * (Settings.MaxRenderDistance - Settings.MinRenderDistance)));
-                    Settings.RenderDistance = newVal;
-                }
+                Settings.IsFullscreen = !Settings.IsFullscreen;
+                WindowState = Settings.IsFullscreen ? WindowState.Fullscreen : WindowState.Normal;
             }
-            // ------------------------------------
 
+            // Кнопка BACK
             if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
             {
-                CurrentState = previousState; // Return to where we came from
+                Settings.Save();
+                CurrentState = previousState;
             }
+        }
+
+        // Хелпер для слайдеров
+        private void DrawSettingSlider(string label, float val, float min, float max, float x, float y, bool isInt, Action<float> setter)
+        {
+            textRenderer.UpdateText(label);
+            textRenderer.Render(x, y - 25, 0.4f, uiRenderer.GetProjection());
+
+            float w = 400, h = 50;
+            bool hover = MouseState.Position.X >= x - 10 && MouseState.Position.X <= x + w + 10 &&
+                         MouseState.Position.Y >= y && MouseState.Position.Y <= y + h;
+
+            if (MouseState.IsButtonDown(MouseButton.Left) && hover)
+            {
+                float t = (MouseState.Position.X - x) / w;
+                t = Math.Clamp(t, 0f, 1f);
+                float newVal = min + t * (max - min);
+                if (isInt) newVal = MathF.Round(newVal);
+                setter(newVal);
+            }
+            uiRenderer.RenderSlider(x, y, w, h, val, min, max, hover);
         }
 
         private void RenderWorldSelect()
@@ -2055,61 +2058,56 @@ namespace EarthBound
             textRenderer.Render((Size.X - headerWidth) / 2, 30, 1.0f, uiRenderer.GetProjection());
 
             // --- КОНТЕЙНЕР (БОКС) ---
-            float boxMarginX = 100; // Отступы слева и справа
-            float boxTop = 100;     // Отступ сверху
-            float boxBottom = 100;  // Отступ снизу
+            float boxMarginX = 100;
+            float boxTop = 100;
+            float boxBottom = 100;
 
             float boxX = boxMarginX;
             float boxY = boxTop;
             float boxW = Size.X - (boxMarginX * 2);
             float boxH = Size.Y - boxTop - boxBottom;
 
-            // Рисуем фон контейнера (полупрозрачный черный)
             uiRenderer.DrawRect(boxX, boxY, boxW, boxH, new Vector3(0, 0, 0), 0.5f);
 
-            // --- ЛОГИКА СКРОЛЛА ---
+            // --- СКРОЛЛ ---
             float scrollSpeed = 30f;
             licenseScroll += MouseState.ScrollDelta.Y * scrollSpeed;
             if (licenseScroll > 0) licenseScroll = 0;
 
-            float contentY = boxY + 20 + licenseScroll; // +20 отступ внутри бокса
-            float contentWidth = boxW - 40;             // Ширина контента (с отступами)
+            float contentY = boxY + 20 + licenseScroll;
+            float contentWidth = boxW - 40;
             float startX = boxX + 20;
-            float totalHeight = 20; // Начальный отступ
+            float totalHeight = 20;
 
             // --- SCISSOR TEST (ОБРЕЗКА) ---
-            // OpenGL Scissor работает от ЛЕВОГО НИЖНЕГО угла. Нужно пересчитать Y.
             GL.Enable(EnableCap.ScissorTest);
-            GL.Scissor((int)boxX, (int)(Size.Y - (boxY + boxH)), (int)boxW, (int)boxH);
+            int sY = (int)(ClientSize.Y - (boxY + boxH)); // Исправленный расчет Y
+            GL.Scissor((int)boxX, sY, (int)boxW, (int)boxH);
 
             foreach (var file in licenseFiles)
             {
                 string[] lines = file.Content.Split('\n');
-
-                // Высота заголовка (40) + Высота текста (кол-во строк * 20) + Отступ снизу (20)
                 float blockHeight = 40 + (lines.Length * 20) + 20;
 
-                // Рисуем только то, что видно (оптимизация)
+                // Рисуем только видимое
                 if (contentY + blockHeight > boxY && contentY < boxY + boxH)
                 {
-                    // 1. ЗАГОЛОВОК (Серый фон)
+                    // 1. ЗАГОЛОВОК
                     uiRenderer.DrawRect(startX, contentY, contentWidth, 30, new Vector3(0.3f), 0.9f);
                     textRenderer.UpdateText(file.Name);
                     textRenderer.Render(startX + 10, contentY + 5, 0.4f, uiRenderer.GetProjection());
 
-                    // 2. ФОН СОДЕРЖАНИЯ (Темный фон)
+                    // 2. ФОН ТЕКСТА
                     float bodyHeight = (lines.Length * 20) + 10;
                     uiRenderer.DrawRect(startX, contentY + 30, contentWidth, bodyHeight, new Vector3(0.1f), 0.8f);
 
-                    // 3. ТЕКСТ СОДЕРЖАНИЯ
+                    // 3. ТЕКСТ
                     float textY = contentY + 35;
                     foreach (var line in lines)
                     {
                         if (textY > boxY - 20 && textY < boxY + boxH)
                         {
-                            // Умная обрезка текста под ширину
                             string fittedLine = FitTextToWidth(line, contentWidth - 20, 0.35f);
-
                             textRenderer.UpdateText(fittedLine);
                             textRenderer.Render(startX + 10, textY, 0.35f, uiRenderer.GetProjection());
                         }
@@ -2122,19 +2120,21 @@ namespace EarthBound
             }
 
             GL.Disable(EnableCap.ScissorTest);
+            // -----------------------------
 
-            // Ограничение скролла снизу
-            float minScroll = -(totalHeight - boxH + 20); // +20 запас снизу
+            // --- ОГРАНИЧЕНИЕ СКРОЛЛА (ВОЗВРАЩЕНО) ---
+            float minScroll = -(totalHeight - boxH + 20);
             if (totalHeight < boxH) minScroll = 0;
             if (licenseScroll < minScroll) licenseScroll = minScroll;
 
-            // --- КНОПКА BACK ---
+            // --- КНОПКА BACK (ВОЗВРАЩЕНА) ---
             if (DrawButton("Back", (Size.X - 200) / 2, Size.Y - 100, 200, 50))
             {
                 CurrentState = GameState.MainMenu;
                 licenseScroll = 0;
             }
         }
+
 
         private void RenderCreateWorld()
         {
@@ -2351,8 +2351,18 @@ namespace EarthBound
         {
             base.OnResize(e);
             GL.Viewport(0, 0, e.Width, e.Height);
-            camera.UpdateSize(e.Width, e.Height);
-            if (uiRenderer != null) uiRenderer.UpdateSize(e.Width, e.Height);
+
+            // ВАЖНО: Проверяем, создана ли камера, прежде чем трогать её
+            if (camera != null)
+            {
+                camera.UpdateSize(e.Width, e.Height);
+            }
+
+            // Для UI проверка уже была, но на всякий случай
+            if (uiRenderer != null)
+            {
+                uiRenderer.UpdateSize(e.Width, e.Height);
+            }
         }
 
         private void RenderBreakOverlay(Vector3i pos, int stage)
@@ -2477,16 +2487,64 @@ Program.cs
 START OF FILE "Settings.cs"
 Settings.cs
 "
-﻿namespace EarthBound
+﻿using System;
+using System.IO;
+using System.Globalization;
+
+namespace EarthBound
 {
     public static class Settings
     {
-        // Render distance in chunks (radius)
-        public static int RenderDistance = 8;
+        private static string SettingsFile = "options.txt";
 
-        // Minimum and Maximum allowed values
+        // --- Существующие настройки ---
+        public static int RenderDistance = 8;
         public const int MinRenderDistance = 2;
         public const int MaxRenderDistance = 32;
+
+        // --- Новые настройки ---
+        public static float Sensitivity = 1.0f; // Множитель (1.0 = стандарт)
+        public static float MusicVolume = 0.5f; // 0.0 - 1.0
+        public static bool IsFullscreen = false;
+
+        public static void Load()
+        {
+            if (File.Exists(SettingsFile))
+            {
+                try
+                {
+                    string[] lines = File.ReadAllLines(SettingsFile);
+                    foreach (var line in lines)
+                    {
+                        var parts = line.Split('=');
+                        if (parts.Length != 2) continue;
+                        string key = parts[0].Trim();
+                        string val = parts[1].Trim();
+
+                        if (key == "RenderDistance") int.TryParse(val, out RenderDistance);
+                        if (key == "Sensitivity") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out Sensitivity);
+                        if (key == "MusicVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MusicVolume);
+                        if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
+                    }
+                }
+                catch { Console.WriteLine("Failed to load settings."); }
+            }
+        }
+
+        public static void Save()
+        {
+            try
+            {
+                using (StreamWriter sw = new StreamWriter(SettingsFile))
+                {
+                    sw.WriteLine($"RenderDistance={RenderDistance}");
+                    sw.WriteLine($"Sensitivity={Sensitivity.ToString(CultureInfo.InvariantCulture)}");
+                    sw.WriteLine($"MusicVolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}");
+                    sw.WriteLine($"Fullscreen={IsFullscreen}");
+                }
+            }
+            catch { Console.WriteLine("Failed to save settings."); }
+        }
     }
 }
 "
@@ -2610,6 +2668,11 @@ namespace EarthBound.Audio
         // List of sound sources
         private const int MAX_SOURCES = 32;
         private List<int> sources = new List<int>();
+        // --- MUSIC VARS ---
+        private int musicSource;
+        private int musicBuffer;
+        private bool isMusicPlaying = false;
+        private float timeSinceLastMusic = 0.0f;
 
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
@@ -2647,6 +2710,10 @@ namespace EarthBound.Audio
 
                 Console.WriteLine("[AUDIO] System Initialized.");
                 LoadLibrary();
+                musicSource = AL.GenSource();
+                AL.Source(musicSource, ALSourceb.Looping, false);
+                musicBuffer = GetBuffer("assets/audio/music/loop.ogg");
+
             }
             catch (Exception ex)
             {
@@ -2853,8 +2920,77 @@ namespace EarthBound.Audio
             // Get Source Pos... Raycast to Listener... If hit solid -> Reduce Gain/Pitch
             // Requires Source tracking, skipping for optimization
         }
+        public void UpdateMusic(float dt, bool isMenu, float volumeSetting)
+        {
+            if (musicBuffer == 0) return;
 
-        // ИСПРАВЛЕНИЕ: internal вместо public
+            // Установка громкости
+            AL.Source(musicSource, ALSourcef.Gain, volumeSetting);
+
+            AL.GetSource(musicSource, ALGetSourcei.SourceState, out int stateI);
+            ALSourceState state = (ALSourceState)stateI;
+
+            // Проверяем, включен ли луп (признак музыки меню)
+            AL.GetSource(musicSource, ALSourceb.Looping, out bool isLooping);
+
+            if (isMenu)
+            {
+                // --- МЫ В МЕНЮ ---
+                AL.Source(musicSource, ALSourceb.Looping, true);
+
+                // Если музыка не играет или мы только что пришли из игры (где лупа не было)
+                if (state != ALSourceState.Playing || !isLooping)
+                {
+                    AL.Source(musicSource, ALSourcef.SecOffset, 0.0f); // С начала
+                    AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                    AL.SourcePlay(musicSource);
+                }
+            }
+            else
+            {
+                // --- МЫ В ИГРЕ ---
+
+                // Если мы только что вошли из меню (музыка всё еще на репите) — ОСТАНАВЛИВАЕМ
+                if (isLooping)
+                {
+                    AL.SourceStop(musicSource);
+                    AL.Source(musicSource, ALSourceb.Looping, false);
+                    isMusicPlaying = false;
+                    timeSinceLastMusic = 0.0f; // Сброс таймера
+                    return; // Ждем следующего кадра
+                }
+
+                // Стандартная логика эмбиента
+                if (state == ALSourceState.Playing)
+                {
+                    isMusicPlaying = true;
+                }
+                else
+                {
+                    if (isMusicPlaying)
+                    {
+                        isMusicPlaying = false;
+                        timeSinceLastMusic = 0.0f;
+                    }
+
+                    timeSinceLastMusic += dt;
+
+                    // Пауза между треками (минимум 60 секунд тишины)
+                    if (timeSinceLastMusic > 60.0f)
+                    {
+                        Random rnd = new Random();
+                        if (rnd.Next(0, 1000) < 2) // Шанс запуска
+                        {
+                            // Запуск с рандомного места
+                            float startPos = (float)rnd.NextDouble() * 120.0f;
+                            AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                            AL.Source(musicSource, ALSourcef.SecOffset, startPos);
+                            AL.SourcePlay(musicSource);
+                        }
+                    }
+                }
+            }
+        }
         internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
         {
             // Water Breeze Logic
@@ -2895,6 +3031,9 @@ namespace EarthBound.Audio
             {
                 ALC.MakeContextCurrent(ALContext.Null);
                 ALC.DestroyContext(context);
+                AL.SourceStop(musicSource);
+                AL.DeleteSource(musicSource);
+
             }
             if (device != ALDevice.Null)
             {
@@ -4125,8 +4264,8 @@ namespace EarthBound.UI
             TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
 
-            TexSliderTrack = new Texture("UI/sliders/slider_track.png");
-            TexSliderHandle = new Texture("UI/sliders/slider_handle.png");
+            TexSliderTrack = new Texture("ui/sliders/slider_track.png");
+            TexSliderHandle = new Texture("ui/sliders/slider_handle.png");
 
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
@@ -4387,6 +4526,7 @@ namespace EarthBound.UI
 
             if (showBigInv)
             {
+                // --- ОТРИСОВКА БОЛЬШОГО ИНВЕНТАРЯ (На E) ---
                 DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
                 float panelW = 176 * scale;
                 float panelH = 166 * scale;
@@ -4398,6 +4538,7 @@ namespace EarthBound.UI
                 float gridStartX = panelX + (7 * scale);
                 float gridStartY = panelY + (17 * scale);
 
+                // Сетка инвентаря
                 for (int row = 0; row < 3; row++)
                 {
                     for (int col = 0; col < 9; col++)
@@ -4420,6 +4561,7 @@ namespace EarthBound.UI
                     }
                 }
 
+                // Хотбар внутри инвентаря
                 float hbY = panelY + (142 * scale);
                 for (int i = 0; i < 9; i++)
                 {
@@ -4442,16 +4584,26 @@ namespace EarthBound.UI
             }
             else
             {
+                // --- ОТРИСОВКА ТОЛЬКО ХОТБАРА (В игре) ---
+
                 float hbW = 182 * scale;
                 float hbH = 22 * scale;
+
+                // Центрируем по горизонтали
                 float hbX = (screenW - hbW) / 2;
-                float hbY = screenH - hbH - 50;
+
+                // Прижимаем к низу экрана (оставляем маааленький зазор в 2 пикселя)
+                // Было: screenH - hbH - 50; (Слишком высоко)
+                float hbY = screenH - hbH - 2;
 
                 RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
+
+                // Рамка выделения
                 float slotStep = 20 * scale;
                 float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
                 DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
 
+                // Предметы в хотбаре
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
                     ItemStack stack = inv.GetStack(i);
@@ -4469,15 +4621,25 @@ namespace EarthBound.UI
                 }
             }
         }
-        public void RenderSlider(float x, float y, float w, float h, float value, float min, float max)
+        public void RenderSlider(float x, float y, float w, float h, float value, float min, float max, bool isHovered)
         {
             Prepare();
-            RenderQuad(x, y + (h / 2) - 10, w, 20, TexSliderTrack, new Vector3(1f), 1.0f, new Vector2(1, 1));
+
+            // 1. Полоска (Track) - по центру высоты
+            float trackHeight = 16.0f;
+            float trackY = y + (h - trackHeight) / 2;
+            RenderQuad(x, trackY, w, trackHeight, TexSliderTrack, Vector3.One, 1.0f, new Vector2(1, 1));
+
+            // 2. Ручка (Handle)
             float t = (value - min) / (max - min);
-            float handleSize = 40.0f;
-            float handleX = x + (t * w) - (handleSize / 2);
-            float handleY = y + (h / 2) - (handleSize / 2);
-            RenderQuad(handleX, handleY, handleSize, handleSize, TexSliderHandle, new Vector3(1f), 1.0f, new Vector2(1, 1));
+            float handleW = 20.0f;
+            float handleH = 40.0f;
+
+            float handleX = x + (t * w) - (handleW / 2);
+            float handleY = y + (h - handleH) / 2;
+
+            Vector3 tint = isHovered ? new Vector3(1.1f, 1.1f, 1.1f) : Vector3.One;
+            RenderQuad(handleX, handleY, handleW, handleH, TexSliderHandle, tint, 1.0f, new Vector2(1, 1));
         }
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr, TextureArray array)
         {

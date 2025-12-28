@@ -16,6 +16,7 @@ namespace EarthBound
         // --- Новые настройки ---
         public static float Sensitivity = 1.0f; // Множитель (1.0 = стандарт)
         public static float MusicVolume = 0.5f; // 0.0 - 1.0
+        public static float SoundVolume = 1.0f; // 0.0 - 1.
         public static bool IsFullscreen = false;
 
         public static void Load()
@@ -35,6 +36,7 @@ namespace EarthBound
                         if (key == "RenderDistance") int.TryParse(val, out RenderDistance);
                         if (key == "Sensitivity") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out Sensitivity);
                         if (key == "MusicVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MusicVolume);
+                        if (key == "SoundVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out SoundVolume);
                         if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
                     }
                 }
@@ -51,6 +53,7 @@ namespace EarthBound
                     sw.WriteLine($"RenderDistance={RenderDistance}");
                     sw.WriteLine($"Sensitivity={Sensitivity.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"MusicVolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}");
+                    sw.WriteLine($"SoundVolume={SoundVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"Fullscreen={IsFullscreen}");
                 }
             }
