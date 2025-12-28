@@ -539,6 +539,7 @@ namespace EarthBound
         WorldSelect,
         CreateWorld,
         Settings,
+        WorkbenchOpen,
         Loading,
         Playing,
         Paused,
@@ -1146,6 +1147,18 @@ namespace EarthBound
                         if (handSwing == 0) handSwing = 1.0f;
                         if (hit.Hit)
                         {
+                            BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                            // === INTERACTION ===
+                            if (targetType == BlockType.WORKBENCH && !KeyboardState.IsKeyDown(Keys.LeftControl)) // Sprinting (Shift) ignores interaction to place blocks
+                            {
+                                CurrentState = GameState.WorkbenchOpen;
+                                CursorState = CursorState.Normal;
+                                // Очищаем крафт сетку при открытии (или оставляем, если хочешь сохранять)
+                                inventory.ClearCrafting();
+                                return; // Выход, чтобы не поставить блок
+                            }
+
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
                             if (current != null)
                             {
@@ -1257,7 +1270,35 @@ namespace EarthBound
 
                     break;
 
+               case GameState.WorkbenchOpen:
+                    HandleInventoryInput();
+                    if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
+                    {
+                        // Выкинуть предметы из крафт сетки в инвентарь или на пол (пока просто в инвентарь)
+                        for (int i = 0; i < 9; i++)
+                        {
+                            if (inventory.CraftingGrid[i] != null)
+                            {
+                                inventory.AddItem(inventory.CraftingGrid[i].Type, inventory.CraftingGrid[i].Count);
+                                inventory.CraftingGrid[i] = null;
+                            }
+                        }
+                        inventory.CraftResult = null;
 
+                        // Вернуть курсор
+                        if (inventory.DragStack != null)
+                        {
+                            inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
+                            inventory.DragStack = null;
+                        }
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
+                    }
+                    if (inventory.DragStack != null)
+                    {
+                        uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                    }
+                    break;
 
                 case GameState.Dead:
                     // Camera updates in Dead mode (Orbiting)
@@ -1309,78 +1350,199 @@ namespace EarthBound
         private void HandleInventoryInput()
         {
             float scale = 3.0f;
+            float slotSize = 18 * scale;
+
+            bool isWorkbench = (CurrentState == GameState.WorkbenchOpen);
+            int craftW = isWorkbench ? 3 : 2;
+            int craftSize = craftW * craftW;
+
             float panelW = 176 * scale;
             float panelH = 166 * scale;
             float panelX = (Size.X - panelW) / 2;
             float panelY = (Size.Y - panelH) / 2;
-            float cellSize = 18 * scale;
+
+            // 1. Координаты Инвентаря
             float gridStartX = panelX + (7 * scale);
-            float gridStartY = panelY + (17 * scale);
-            float hbY = panelY + (142 * scale);
+            float gridStartY = panelY + (83 * scale);
+            float hbY = panelY + (141 * scale);
 
-            int hoveredSlot = -1;
+            // 2. Координаты Крафта (СОВПАДАЮТ С UIRenderer)
+            float craftX, craftY;
+
+            if (isWorkbench)
+            {
+                // Для верстака (3x3)
+                craftX = panelX + (30 * scale);
+                craftY = panelY + (16 * scale);
+            }
+            else
+            {
+                // Для инвентаря (2x2) - СДВИНУЛ ВЛЕВО (30 вместо 98)
+                craftX = panelX + (30 * scale);
+                craftY = panelY + (18 * scale);
+            }
+
+            // 3. Координаты Результата
+            // Если это верстак, стрелка чуть дальше, если инвентарь - ближе
+            float arrowXOffset = (isWorkbench) ? (3 * slotSize) + (10 * scale) : (2.5f * slotSize);
+            float arrowX = craftX + arrowXOffset;
+
+            float resX = arrowX + (25 * scale);
+
+            // Подгонка высоты
+            float resY;
+            if (isWorkbench) resY = craftY + (1.0f * slotSize) - (2 * scale);
+            else resY = craftY + (0.5f * slotSize) + (2 * scale); // +2 scale matching the render tweak
+
+            // --- ХИТ ТЕСТ (КЛИКИ) ---
             Vector2 m = MouseState.Position;
+            int hoveredType = -1; // 0=Inv, 1=Craft, 2=Result
+            int hoveredIndex = -1;
 
-            // Проверка Хотбара (внизу панели)
-            for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+            // Inv Main
+            for (int i = 9; i < 36; i++)
             {
-                float ix = gridStartX + (i * cellSize);
-                float iy = hbY;
-                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize) hoveredSlot = i;
+                int r = (i - 9) / 9; int c = (i - 9) % 9;
+                float sx = gridStartX + c * slotSize;
+                float sy = gridStartY + r * slotSize;
+                if (m.X >= sx && m.X < sx + slotSize && m.Y >= sy && m.Y < sy + slotSize) { hoveredType = 0; hoveredIndex = i; }
+            }
+            // Inv Hotbar
+            for (int i = 0; i < 9; i++)
+            {
+                float sx = gridStartX + i * slotSize;
+                float sy = hbY;
+                if (m.X >= sx && m.X < sx + slotSize && m.Y >= sy && m.Y < sy + slotSize) { hoveredType = 0; hoveredIndex = i; }
             }
 
-            // Проверка Инвентаря (3 ряда по 9)
-            for (int i = InventorySystem.HOTBAR_SIZE; i < InventorySystem.TOTAL_SIZE; i++)
+            // Craft Grid
+            for (int y = 0; y < craftW; y++)
             {
-                int gridIndex = i - InventorySystem.HOTBAR_SIZE;
-                int row = gridIndex / 9;
-                int col = gridIndex % 9;
-                float ix = gridStartX + (col * cellSize);
-                float iy = gridStartY + (row * cellSize);
-                if (m.X >= ix && m.X < ix + cellSize && m.Y >= iy && m.Y < iy + cellSize) hoveredSlot = i;
-            }
-
-            // --- ЛОГИКА DRAG & DROP ---
-
-            // Если нажали ЛКМ и ничего не тащим -> Берем предмет
-            if (MouseState.IsButtonDown(MouseButton.Left) && inventory.DragStack == null)
-            {
-                if (hoveredSlot != -1)
+                for (int x = 0; x < craftW; x++)
                 {
-                    ItemStack clicked = inventory.GetStack(hoveredSlot);
-                    if (clicked != null)
+                    int idx = y * craftW + x;
+                    float sx = craftX + x * slotSize;
+                    float sy = craftY + y * slotSize;
+                    if (m.X >= sx && m.X < sx + slotSize && m.Y >= sy && m.Y < sy + slotSize) { hoveredType = 1; hoveredIndex = idx; }
+                }
+            }
+
+            // Result Slot
+            if (m.X >= resX && m.X < resX + slotSize && m.Y >= resY && m.Y < resY + slotSize) { hoveredType = 2; hoveredIndex = 0; }
+
+            // --- ЛОГИКА (Нажатия) ---
+            bool leftClick = MouseState.IsButtonPressed(MouseButton.Left);
+            bool rightClick = MouseState.IsButtonPressed(MouseButton.Right);
+
+            if (leftClick || rightClick)
+            {
+                if (hoveredType == 0) // Inventory
+                {
+                    ProcessSlotClick(inventory.Slots, hoveredIndex, leftClick, rightClick);
+                }
+                else if (hoveredType == 1) // Craft Grid
+                {
+                    ProcessSlotClick(inventory.CraftingGrid, hoveredIndex, leftClick, rightClick);
+                    inventory.CraftResult = CraftingSystem.CheckRecipe(inventory.CraftingGrid, craftW);
+                }
+                else if (hoveredType == 2 && inventory.CraftResult != null) // Result
+                {
+                    if (leftClick || rightClick)
                     {
-                        inventory.DragStack = clicked;
-                        inventory.SetStack(hoveredSlot, null);
+                        if (inventory.DragStack == null ||
+                           (inventory.DragStack.Type == inventory.CraftResult.Type &&
+                            inventory.DragStack.Count + inventory.CraftResult.Count <= ItemStack.MAX_STACK))
+                        {
+                            if (inventory.DragStack == null)
+                                inventory.DragStack = new ItemStack(inventory.CraftResult.Type, inventory.CraftResult.Count);
+                            else
+                                inventory.DragStack.Count += inventory.CraftResult.Count;
+
+                            for (int i = 0; i < craftSize; i++)
+                            {
+                                if (inventory.CraftingGrid[i] != null)
+                                {
+                                    inventory.CraftingGrid[i].Count--;
+                                    if (inventory.CraftingGrid[i].Count <= 0) inventory.CraftingGrid[i] = null;
+                                }
+                            }
+
+                            inventory.CraftResult = CraftingSystem.CheckRecipe(inventory.CraftingGrid, craftW);
+                            audio.PlayPlaceSound(inventory.DragStack.Type, camera.position);
+                        }
                     }
                 }
             }
 
-            // Если отпустили ЛКМ и тащим предмет -> Кладем предмет
-            if (!MouseState.IsButtonDown(MouseButton.Left) && inventory.DragStack != null)
-            {
-                if (hoveredSlot != -1)
-                {
-                    ItemStack target = inventory.GetStack(hoveredSlot);
+            this.lastHoverType = hoveredType;
+            this.lastHoverIdx = hoveredIndex;
+        }
 
-                    if (target == null)
+        private int lastHoverType = -1;
+        private int lastHoverIdx = -1;
+
+        private void ProcessSlotClick(ItemStack[] array, int idx, bool isLeft, bool isRight)
+        {
+            if (idx < 0 || idx >= array.Length) return;
+            ItemStack slot = array[idx];
+            ItemStack hand = inventory.DragStack;
+
+            if (isLeft)
+            {
+                // ЛКМ: Свап / Взять / Положить всё
+                if (hand == null && slot != null)
+                {
+                    inventory.DragStack = slot;
+                    array[idx] = null;
+                }
+                else if (hand != null && slot == null)
+                {
+                    array[idx] = hand;
+                    inventory.DragStack = null;
+                }
+                else if (hand != null && slot != null)
+                {
+                    if (hand.Type == slot.Type)
                     {
-                        inventory.SetStack(hoveredSlot, inventory.DragStack);
-                        inventory.DragStack = null;
-                    }
-                    else if (target.Type == inventory.DragStack.Type)
-                    {
-                        int space = ItemStack.MAX_STACK - target.Count;
-                        int toAdd = Math.Min(space, inventory.DragStack.Count);
-                        target.Count += toAdd;
-                        inventory.DragStack.Count -= toAdd;
-                        if (inventory.DragStack.Count <= 0) inventory.DragStack = null;
+                        int space = ItemStack.MAX_STACK - slot.Count;
+                        int toAdd = Math.Min(space, hand.Count);
+                        slot.Count += toAdd;
+                        hand.Count -= toAdd;
+                        if (hand.Count <= 0) inventory.DragStack = null;
                     }
                     else
                     {
-                        ItemStack temp = target;
-                        inventory.SetStack(hoveredSlot, inventory.DragStack);
-                        inventory.DragStack = temp;
+                        // Swap
+                        array[idx] = hand;
+                        inventory.DragStack = slot;
+                    }
+                }
+            }
+            else if (isRight)
+            {
+                // ПКМ
+                if (hand == null && slot != null)
+                {
+                    // Взять половину
+                    int take = (int)Math.Ceiling(slot.Count / 2.0);
+                    inventory.DragStack = new ItemStack(slot.Type, take);
+                    slot.Count -= take;
+                    if (slot.Count <= 0) array[idx] = null;
+                }
+                else if (hand != null)
+                {
+                    // Положить ОДИН
+                    if (slot == null)
+                    {
+                        array[idx] = new ItemStack(hand.Type, 1);
+                        hand.Count--;
+                        if (hand.Count <= 0) inventory.DragStack = null;
+                    }
+                    else if (slot.Type == hand.Type && slot.Count < ItemStack.MAX_STACK)
+                    {
+                        slot.Count++;
+                        hand.Count--;
+                        if (hand.Count <= 0) inventory.DragStack = null;
                     }
                 }
             }
@@ -1453,20 +1615,17 @@ namespace EarthBound
                 }
             }
         }
-       
+
         private void GameTick()
         {
             tickCounter++;
             totalTicks++;
 
-            if (CurrentState == GameState.Playing && world != null)
+            // Мир обновляется в игре И в инвентаре/верстаке (не пауза)
+            if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && world != null)
             {
-                // Обновляем жидкости и огонь с фиксированным шагом времени
-                // Передаем TIME_PER_TICK (0.05f), чтобы физика была стабильной
                 world.TickFire((float)TIME_PER_TICK);
                 world.TickLiquids((float)TIME_PER_TICK);
-
-                // Обновляем сущности (дроп)
                 world.UpdateEntities((float)TIME_PER_TICK, camera.position, inventory);
             }
         }
@@ -1476,19 +1635,21 @@ namespace EarthBound
             uiRenderer.Prepare();
 
             textRenderer.UpdateText(GAME_VERSION);
-
             float scale = 0.35f;
 
             // Расчет ширины
             float charWidth = 22.0f * scale;
             float totalWidth = GAME_VERSION.Length * charWidth;
 
-            // X: Сдвинул левее (было -10, стало -35)
-            float x = Size.X - totalWidth - 35;
-            float y = Size.Y - 25;
+            // Авто-позиционирование: 
+            // X = Ширина экрана - Ширина текста - Отступ
+            // Y = Высота экрана - Высота текста - Отступ
+            float x = Size.X - totalWidth - 15;
+            float y = Size.Y - (30 * scale) - 15;
 
             textRenderer.Render(x, y, scale, uiRenderer.GetProjection());
         }
+
         protected override void OnRenderFrame(FrameEventArgs args)
         {
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
@@ -1515,6 +1676,7 @@ namespace EarthBound
                     break;
                 case GameState.Playing:
                 case GameState.InventoryOpen:
+                case GameState.WorkbenchOpen:
                 case GameState.Paused:
                 case GameState.Dead:
                     RenderGame();
@@ -1717,7 +1879,26 @@ namespace EarthBound
             }
 
             // Pass TextureArray to Inventory
-            uiRenderer.RenderInventory(inventory, selectedHotbarSlot, CurrentState == GameState.InventoryOpen, textRenderer, Size.X, Size.Y, globalTextureArray);
+            if (CurrentState == GameState.InventoryOpen)
+            {
+                // Рисуем инвентарь с крафтом 2x2
+                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, true, textRenderer, Size.X, Size.Y, globalTextureArray, lastHoverType, lastHoverIdx);
+            }
+            else if (CurrentState == GameState.WorkbenchOpen)
+            {
+                // Рисуем верстак 3x3
+                uiRenderer.RenderWorkbench(inventory, textRenderer, Size.X, Size.Y, globalTextureArray, lastHoverType, lastHoverIdx);
+            }
+            else
+            {
+                // Просто играем: Рисуем только хотбар (false = не показывать полный инвентарь)
+                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, false, textRenderer, Size.X, Size.Y, globalTextureArray, -1, -1);
+                if ((CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && inventory.DragStack != null)
+                {
+                    uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                }
+            }
+            // ============================================================
 
             GL.BindVertexArray(0);
         }
@@ -1880,6 +2061,10 @@ namespace EarthBound
 
             // 3. Music Volume (FLOAT %)
             DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
+            
+            // 4. Sound Volume (FLOAT %)
+            DrawSettingSlider($"Sound Volume: {(int)(Settings.SoundVolume * 100)}%", Settings.SoundVolume, 0.0f, 1.0f, cx, y + gap * 3, false, (v) => Settings.SoundVolume = v);
+
 
             // 4. Fullscreen (BUTTON)
             string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
@@ -2505,6 +2690,7 @@ namespace EarthBound
         // --- Новые настройки ---
         public static float Sensitivity = 1.0f; // Множитель (1.0 = стандарт)
         public static float MusicVolume = 0.5f; // 0.0 - 1.0
+        public static float SoundVolume = 1.0f; // 0.0 - 1.
         public static bool IsFullscreen = false;
 
         public static void Load()
@@ -2524,6 +2710,7 @@ namespace EarthBound
                         if (key == "RenderDistance") int.TryParse(val, out RenderDistance);
                         if (key == "Sensitivity") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out Sensitivity);
                         if (key == "MusicVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MusicVolume);
+                        if (key == "SoundVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out SoundVolume);
                         if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
                     }
                 }
@@ -2540,6 +2727,7 @@ namespace EarthBound
                     sw.WriteLine($"RenderDistance={RenderDistance}");
                     sw.WriteLine($"Sensitivity={Sensitivity.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"MusicVolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}");
+                    sw.WriteLine($"SoundVolume={SoundVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"Fullscreen={IsFullscreen}");
                 }
             }
@@ -2673,6 +2861,8 @@ namespace EarthBound.Audio
         private int musicBuffer;
         private bool isMusicPlaying = false;
         private float timeSinceLastMusic = 0.0f;
+        private float currentMusicGain = 0.0f;
+        private const float MUSIC_FADE_SPEED = 0.3f; // Скорость затухания/нарастания
 
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
@@ -2901,10 +3091,13 @@ namespace EarthBound.Audio
 
             int source = GetFreeSource();
 
+            // Применяем общую настройку громкости звуков
+            float finalGain = gain * Settings.SoundVolume;
+
             AL.Source(source, ALSourcei.Buffer, buffer);
             AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
             AL.Source(source, ALSourcef.Pitch, pitch);
-            AL.Source(source, ALSourcef.Gain, gain);
+            AL.Source(source, ALSourcef.Gain, finalGain);
 
             // Attenuation
             AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
@@ -2924,73 +3117,100 @@ namespace EarthBound.Audio
         {
             if (musicBuffer == 0) return;
 
-            // Установка громкости
-            AL.Source(musicSource, ALSourcef.Gain, volumeSetting);
-
             AL.GetSource(musicSource, ALGetSourcei.SourceState, out int stateI);
             ALSourceState state = (ALSourceState)stateI;
-
-            // Проверяем, включен ли луп (признак музыки меню)
             AL.GetSource(musicSource, ALSourceb.Looping, out bool isLooping);
+
+            // Целевая громкость (к которой стремимся)
+            float targetGain = 0.0f;
 
             if (isMenu)
             {
-                // --- МЫ В МЕНЮ ---
+                // --- МЕНЮ ---
                 AL.Source(musicSource, ALSourceb.Looping, true);
 
-                // Если музыка не играет или мы только что пришли из игры (где лупа не было)
+                // Если музыка не играет или мы пришли из игры (где не было лупа)
                 if (state != ALSourceState.Playing || !isLooping)
                 {
-                    AL.Source(musicSource, ALSourcef.SecOffset, 0.0f); // С начала
-                    AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
-                    AL.SourcePlay(musicSource);
+                    // Запускаем, если молчит
+                    if (state != ALSourceState.Playing)
+                    {
+                        AL.Source(musicSource, ALSourcef.SecOffset, 0.0f);
+                        AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                        AL.SourcePlay(musicSource);
+                        currentMusicGain = 0.0f; // Начинаем с тишины
+                    }
                 }
+                targetGain = volumeSetting;
             }
             else
             {
-                // --- МЫ В ИГРЕ ---
-
-                // Если мы только что вошли из меню (музыка всё еще на репите) — ОСТАНАВЛИВАЕМ
-                if (isLooping)
+                // --- ИГРА ---
+                if (isLooping) // Если пришли из меню (музыка на репите)
                 {
-                    AL.SourceStop(musicSource);
-                    AL.Source(musicSource, ALSourceb.Looping, false);
-                    isMusicPlaying = false;
-                    timeSinceLastMusic = 0.0f; // Сброс таймера
-                    return; // Ждем следующего кадра
-                }
-
-                // Стандартная логика эмбиента
-                if (state == ALSourceState.Playing)
-                {
-                    isMusicPlaying = true;
-                }
-                else
-                {
-                    if (isMusicPlaying)
+                    // Глушим музыку меню
+                    targetGain = 0.0f;
+                    if (currentMusicGain <= 0.01f)
                     {
+                        AL.SourceStop(musicSource);
+                        AL.Source(musicSource, ALSourceb.Looping, false);
                         isMusicPlaying = false;
                         timeSinceLastMusic = 0.0f;
                     }
-
-                    timeSinceLastMusic += dt;
-
-                    // Пауза между треками (минимум 60 секунд тишины)
-                    if (timeSinceLastMusic > 60.0f)
+                }
+                else
+                {
+                    // Обычная логика эмбиента
+                    if (state == ALSourceState.Playing)
                     {
-                        Random rnd = new Random();
-                        if (rnd.Next(0, 1000) < 2) // Шанс запуска
+                        isMusicPlaying = true;
+                        targetGain = volumeSetting; // Плавно ведем к нужной громкости
+                    }
+                    else
+                    {
+                        // Музыка закончилась сама
+                        if (isMusicPlaying)
                         {
-                            // Запуск с рандомного места
-                            float startPos = (float)rnd.NextDouble() * 120.0f;
-                            AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
-                            AL.Source(musicSource, ALSourcef.SecOffset, startPos);
-                            AL.SourcePlay(musicSource);
+                            isMusicPlaying = false;
+                            timeSinceLastMusic = 0.0f;
+                            currentMusicGain = 0.0f; // Сброс гейна для следующего раза
+                        }
+
+                        targetGain = 0.0f;
+                        timeSinceLastMusic += dt;
+
+                        // Пауза между треками (60 сек)
+                        if (timeSinceLastMusic > 60.0f)
+                        {
+                            Random rnd = new Random();
+                            if (rnd.Next(0, 1000) < 2)
+                            {
+                                float startPos = (float)rnd.NextDouble() * 120.0f;
+                                AL.Source(musicSource, ALSourcei.Buffer, musicBuffer);
+                                AL.Source(musicSource, ALSourcef.SecOffset, startPos);
+                                AL.SourcePlay(musicSource);
+                                currentMusicGain = 0.0f; // Старт с 0
+                            }
                         }
                     }
                 }
             }
+
+            // --- ПЛАВНЫЙ ФЕЙДЕР ---
+            if (currentMusicGain < targetGain)
+            {
+                currentMusicGain += dt * MUSIC_FADE_SPEED;
+                if (currentMusicGain > targetGain) currentMusicGain = targetGain;
+            }
+            else if (currentMusicGain > targetGain)
+            {
+                currentMusicGain -= dt * MUSIC_FADE_SPEED;
+                if (currentMusicGain < targetGain) currentMusicGain = targetGain;
+            }
+
+            AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
         }
+
         internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
         {
             // Water Breeze Logic
@@ -4241,6 +4461,7 @@ namespace EarthBound.UI
         public Texture TexInventoryGrid; // Warning was here, unused, but kept for compatibility
         public Texture TexSlot;
         public Texture TexPanelBig;
+        public Texture TexArrow;
 
         // Removed TexAtlas as we use TextureArray passed in
 
@@ -4259,7 +4480,7 @@ namespace EarthBound.UI
             TexButtonHover = new Texture("UI/Buttons/btn_hover.png");
             TexBackground = new Texture("UI/Backgrounds/menu_bg.png");
             TexCrosshair = new Texture("UI/HUD/crosshair.png");
-
+            TexArrow = new Texture("UI/HUD/inventory/arrow.png");
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
             TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
@@ -4357,7 +4578,36 @@ namespace EarthBound.UI
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
             GL.BindVertexArray(0);
         }
+        // Вставь этот метод в класс UIRenderer
+        private void RenderArrowRotated(float x, float y, float w, float h, Texture texture)
+        {
+            uiShader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0); // Исправил имя униформы на uiTexture (как в RenderQuad)
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0);
 
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
+
+            GL.ActiveTexture(TextureUnit.Texture0);
+            if (texture != null) texture.Bind();
+            else GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
+
+            // Поворот UV на 90 градусов по часовой (Стрелка Вверх -> Стрелка Вправо)
+            float[] verts = {
+                x,     y,       0.0f, 1.0f, 0.0f, // TL (берет низ-лево текстуры)
+                x + w, y,       0.0f, 0.0f, 0.0f, // TR (берет верх-лево текстуры)
+                x + w, y + h,   1.0f, 0.0f, 0.0f, // BR (берет верх-право текстуры)
+                x,     y + h,   1.0f, 1.0f, 0.0f  // BL (берет низ-право текстуры)
+            };
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
+
+            GL.BindVertexArray(vao);
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+        }
         private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
         {
             // Standard 2D quad, Z layer = 0
@@ -4419,12 +4669,17 @@ namespace EarthBound.UI
             float scale = 3.0f;
             float heartSize = 9 * scale;
             float padding = 2 * scale;
+
+            // Размер хотбара (для центрирования относительно него)
             float hotbarWidth = 182 * scale;
-            float hotbarStartX = (screenW - hotbarWidth) / 2.0f;
-            float hbH = 22 * scale;
-            float hbY = screenH - hbH - 50;
-            float heartsY = hbY - heartSize - (5 * scale);
-            float startX = hotbarStartX;
+            float hotbarHeight = 22 * scale;
+
+            // Рассчитываем Y координату ОТ НИЗА ЭКРАНА
+            // screenH - высота хотбара - отступ - высота сердец
+            float heartsY = screenH - hotbarHeight - (10 * scale) - heartSize;
+
+            // Центрируем сердца над хотбаром
+            float startX = (screenW - hotbarWidth) / 2.0f;
 
             for (int i = 0; i < 10; i++)
             {
@@ -4437,6 +4692,7 @@ namespace EarthBound.UI
                 RenderQuad(startX + (i * (heartSize + padding)), heartsY, heartSize, heartSize, texToDraw, Vector3.One, 1.0f, new Vector2(1, 1));
             }
         }
+
 
         // Найдите метод RenderIcon3D и замените его целиком на этот код:
 
@@ -4520,107 +4776,212 @@ namespace EarthBound.UI
             GL.Disable(EnableCap.DepthTest);
         }
 
-        public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH, TextureArray array)
+        // --- Вставь в UIRenderer.cs ---
+
+        // Общий метод для отрисовки слота
+        private void DrawSlot(float x, float y, float size, ItemStack stack, TextureArray array, TextRenderer tr, bool isHovered)
         {
-            float scale = 3.0f;
+            RenderQuad(x, y, size, size, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
+            if (isHovered) DrawRect(x, y, size, size, new Vector3(1, 1, 1), 0.2f);
 
-            if (showBigInv)
+            if (stack != null)
             {
-                // --- ОТРИСОВКА БОЛЬШОГО ИНВЕНТАРЯ (На E) ---
-                DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
-                float panelW = 176 * scale;
-                float panelH = 166 * scale;
-                float panelX = (screenW - panelW) / 2;
-                float panelY = (screenH - panelH) / 2;
-
-                RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
-                float slotSize = 18 * scale;
-                float gridStartX = panelX + (7 * scale);
-                float gridStartY = panelY + (17 * scale);
-
-                // Сетка инвентаря
-                for (int row = 0; row < 3; row++)
+                RenderIcon3D(x, y, size * 0.9f, stack.Type, array);
+                if (stack.Count > 1)
                 {
-                    for (int col = 0; col < 9; col++)
-                    {
-                        float sx = gridStartX + (col * slotSize);
-                        float sy = gridStartY + (row * slotSize);
-                        RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
-                        int index = InventorySystem.HOTBAR_SIZE + (row * 9) + col;
-
-                        ItemStack stack = inv.GetStack(index);
-                        if (stack != null && stack != inv.DragStack)
-                        {
-                            RenderIcon3D(sx, sy, 16 * scale, stack.Type, array);
-                            if (stack.Count > 1)
-                            {
-                                textRenderer.UpdateText(stack.Count.ToString());
-                                textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
-                            }
-                        }
-                    }
-                }
-
-                // Хотбар внутри инвентаря
-                float hbY = panelY + (142 * scale);
-                for (int i = 0; i < 9; i++)
-                {
-                    float sx = gridStartX + (i * slotSize);
-                    float sy = hbY;
-                    RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
-                    if (i == selectedSlot) DrawRect(sx, sy, slotSize, slotSize, new Vector3(1, 1, 1), 0.2f);
-
-                    ItemStack stack = inv.GetStack(i);
-                    if (stack != null && stack != inv.DragStack)
-                    {
-                        RenderIcon3D(sx, sy, 16 * scale, stack.Type, array);
-                        if (stack.Count > 1)
-                        {
-                            textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
-                        }
-                    }
-                }
-            }
-            else
-            {
-                // --- ОТРИСОВКА ТОЛЬКО ХОТБАРА (В игре) ---
-
-                float hbW = 182 * scale;
-                float hbH = 22 * scale;
-
-                // Центрируем по горизонтали
-                float hbX = (screenW - hbW) / 2;
-
-                // Прижимаем к низу экрана (оставляем маааленький зазор в 2 пикселя)
-                // Было: screenH - hbH - 50; (Слишком высоко)
-                float hbY = screenH - hbH - 2;
-
-                RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
-
-                // Рамка выделения
-                float slotStep = 20 * scale;
-                float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
-                DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
-
-                // Предметы в хотбаре
-                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
-                {
-                    ItemStack stack = inv.GetStack(i);
-                    if (stack != null)
-                    {
-                        float ix = hbX + (3 * scale) + (i * 20 * scale);
-                        float iy = hbY + (3 * scale);
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type, array);
-                        if (stack.Count > 1)
-                        {
-                            textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix);
-                        }
-                    }
+                    tr.UpdateText(stack.Count.ToString());
+                    tr.Render(x + 2, y + 2, 0.35f, projectionMatrix);
                 }
             }
         }
+
+        public void RenderInventory(InventorySystem inv, int selectedSlot, bool isOpen, TextRenderer tr, float sw, float sh, TextureArray array, int hoveredSlotType, int hoveredIndex)
+        {
+            float scale = 3.0f;
+            float slotSize = 18 * scale;
+
+            // --- 1. ХОТБАР (HUD) ---
+            if (!isOpen)
+            {
+                float hudW = 182 * scale;
+                float hudH = 22 * scale;
+                float hudX = (sw - hudW) / 2;
+                float hudY = sh - hudH - 10;
+
+                RenderQuad(hudX, hudY, hudW, hudH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
+
+                float selX = hudX + (selectedSlot * 20 * scale) - (1 * scale);
+                DrawRect(selX + (2 * scale), hudY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
+
+                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+                {
+                    ItemStack stack = inv.GetStack(i);
+                    float ix = hudX + (3 * scale) + (i * 20 * scale);
+                    float iy = hudY + (3 * scale);
+                    if (stack != null)
+                    {
+                        RenderIcon3D(ix, iy, 16 * scale, stack.Type, array);
+                        if (stack.Count > 1) { tr.UpdateText(stack.Count.ToString()); tr.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix); }
+                    }
+                }
+                return;
+            }
+
+            // --- 2. БОЛЬШОЙ ИНВЕНТАРЬ ---
+            DrawRect(0, 0, sw, sh, Vector3.Zero, 0.65f);
+
+            float panelW = 176 * scale;
+            float panelH = 166 * scale;
+            float panelX = (sw - panelW) / 2;
+            float panelY = (sh - panelH) / 2;
+
+            RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
+
+            float gridStartX = panelX + (7 * scale);
+            float gridStartY = panelY + (83 * scale);
+
+            // Основной инвентарь
+            for (int i = 9; i < 36; i++)
+            {
+                int r = (i - 9) / 9; int c = (i - 9) % 9;
+                float sx = gridStartX + c * slotSize;
+                float sy = gridStartY + r * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, sy, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+
+            // Хотбар в инвентаре
+            float invHbY = panelY + (141 * scale);
+            for (int i = 0; i < 9; i++)
+            {
+                float sx = gridStartX + i * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, invHbY, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+
+            // --- 3. КРАФТИНГ (2x2) ---
+
+            // СДВИНУЛ ВЛЕВО: было 98, стало 30. Теперь это над левой частью инвентаря.
+            float craftX = panelX + (30 * scale);
+            float craftY = panelY + (18 * scale);
+
+            tr.UpdateText("Crafting");
+            tr.Render(craftX, craftY - (12 * scale), 0.4f, projectionMatrix);
+
+            for (int y = 0; y < 2; y++)
+            {
+                for (int x = 0; x < 2; x++)
+                {
+                    int idx = y * 2 + x;
+                    float sx = craftX + (x * slotSize);
+                    float sy = craftY + (y * slotSize);
+                    bool hover = (hoveredSlotType == 1 && hoveredIndex == idx);
+                    DrawSlot(sx, sy, slotSize, inv.CraftingGrid[idx], array, tr, hover);
+                }
+            }
+
+            // --- 4. СТРЕЛКА (ПОВЕРНУТАЯ) ---
+            float arrowX = craftX + (2.5f * slotSize);
+            float arrowY = craftY + (0.5f * slotSize);
+            float arrowW = 15 * scale; // Меняем W и H местами, так как повернули
+            float arrowH = 22 * scale;
+
+            // Рендер стрелки вручную с поворотом UV на 90 градусов
+            uiShader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0);
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
+            GL.ActiveTexture(TextureUnit.Texture0);
+            TexArrow.Bind();
+
+            // Поворот: 0,0 берет 0,1 (низ лево текстуры) -> это верх лево на экране
+            float[] arrowVerts = {
+                arrowX,          arrowY,          0.0f, 1.0f, 0.0f,
+                arrowX + arrowH, arrowY,          0.0f, 0.0f, 0.0f, // Используем H как ширину здесь
+                arrowX + arrowH, arrowY + arrowW, 1.0f, 0.0f, 0.0f,
+                arrowX,          arrowY + arrowW, 1.0f, 1.0f, 0.0f
+            };
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, arrowVerts.Length * sizeof(float), arrowVerts);
+            GL.BindVertexArray(vao);
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+
+            // --- 5. СЛОТ РЕЗУЛЬТАТА ---
+            float resX = arrowX + (25 * scale); // Чуть правее стрелки
+            float resY = arrowY + (2 * scale);  // Чуть ниже для центрирования (подбирал на глаз)
+
+            bool hoverRes = (hoveredSlotType == 2);
+            DrawSlot(resX, resY, slotSize, inv.CraftResult, array, tr, hoverRes);
+        }
+
+        public void RenderWorkbench(InventorySystem inv, TextRenderer tr, float sw, float sh, TextureArray array, int hoveredSlotType, int hoveredIndex)
+        {
+            float scale = 3.0f;
+            float slotSize = 18 * scale;
+
+            DrawRect(0, 0, sw, sh, Vector3.Zero, 0.65f);
+
+            float panelW = 176 * scale;
+            float panelH = 166 * scale;
+            float panelX = (sw - panelW) / 2;
+            float panelY = (sh - panelH) / 2;
+
+            RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
+
+            // Инвентарь
+            float gridStartX = panelX + (7 * scale);
+            float gridStartY = panelY + (83 * scale);
+            for (int i = 9; i < 36; i++)
+            {
+                int r = (i - 9) / 9; int c = (i - 9) % 9;
+                float sx = gridStartX + c * slotSize;
+                float sy = gridStartY + r * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, sy, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+            float hbY = panelY + (141 * scale);
+            for (int i = 0; i < 9; i++)
+            {
+                float sx = gridStartX + i * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, hbY, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+
+            // --- 3x3 CRAFTING GRID ---
+            // Сдвигаем влево, чтобы влезло с результатом
+            float craftX = panelX + (30 * scale); // Было 20
+            float craftY = panelY + (16 * scale);
+
+            tr.UpdateText("Workbench");
+            tr.Render(craftX, craftY - (12 * scale), 0.4f, projectionMatrix);
+
+            for (int y = 0; y < 3; y++)
+            {
+                for (int x = 0; x < 3; x++)
+                {
+                    int idx = y * 3 + x;
+                    float sx = craftX + (x * slotSize);
+                    float sy = craftY + (y * slotSize);
+                    bool hover = (hoveredSlotType == 1 && hoveredIndex == idx);
+                    DrawSlot(sx, sy, slotSize, inv.CraftingGrid[idx], array, tr, hover);
+                }
+            }
+
+            // Стрелка (Повернутая ВПРАВО)
+            float arrowX = craftX + (3 * slotSize) + (10 * scale);
+            float arrowY = craftY + (1.0f * slotSize); // По центру высоты 3х3 (примерно)
+            RenderArrowRotated(arrowX, arrowY, 15 * scale, 22 * scale, TexArrow);
+
+            // Результат
+            float resX = arrowX + (25 * scale);
+            float resY = arrowY - (2 * scale);
+            bool hoverRes = (hoveredSlotType == 2);
+            DrawSlot(resX, resY, slotSize, inv.CraftResult, array, tr, hoverRes);
+        }
+
         public void RenderSlider(float x, float y, float w, float h, float value, float min, float max, bool isHovered)
         {
             Prepare();
@@ -5055,6 +5416,149 @@ namespace EarthBound.World
 }
 "
 
+START OF FILE "CraftingSystem.cs"
+World\CraftingSystem.cs
+"
+﻿using System.Collections.Generic;
+using EarthBound.World.Blocks;
+
+namespace EarthBound.World
+{
+    public class CraftingRecipe
+    {
+        public int Width;
+        public int Height;
+        public BlockType[] Pattern; // 1D array representing grid
+        public ItemStack Result;
+
+        public CraftingRecipe(int w, int h, BlockType[] pattern, ItemStack result)
+        {
+            Width = w;
+            Height = h;
+            Pattern = pattern;
+            Result = result;
+        }
+    }
+
+    public static class CraftingSystem
+    {
+        private static List<CraftingRecipe> recipes = new List<CraftingRecipe>();
+
+        static CraftingSystem()
+        {
+            // --- РЕЦЕПТЫ ---
+
+            // 1. Log -> 4 Planks (Any Log) - Shapeless logic usually, but here 1x1
+            recipes.Add(new CraftingRecipe(1, 1, new BlockType[] { BlockType.LOG }, new ItemStack(BlockType.PLANKS, 4)));
+
+            // 2. 2 Planks (Vertical) -> 4 Sticks
+            recipes.Add(new CraftingRecipe(1, 2, new BlockType[] { BlockType.PLANKS, BlockType.PLANKS }, new ItemStack(BlockType.STICK, 4)));
+
+            // 3. 4 Planks (2x2) -> Workbench
+            recipes.Add(new CraftingRecipe(2, 2, new BlockType[] {
+                BlockType.PLANKS, BlockType.PLANKS,
+                BlockType.PLANKS, BlockType.PLANKS
+            }, new ItemStack(BlockType.WORKBENCH, 1)));
+
+            // 4. Workbench (Item) -> Workbench (Block) ? No, item places block directly.
+            // Add more recipes here (e.g. Tools)
+
+            // Pickaxe
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS,
+                BlockType.AIR, BlockType.STICK, BlockType.AIR,
+                BlockType.AIR, BlockType.STICK, BlockType.AIR
+            }, new ItemStack(BlockType.WOOD_PICKAXE, 1)));
+
+            // Sword
+            recipes.Add(new CraftingRecipe(1, 3, new BlockType[] {
+                BlockType.PLANKS,
+                BlockType.PLANKS,
+                BlockType.STICK
+            }, new ItemStack(BlockType.WOOD_SWORD, 1)));
+        }
+
+        public static ItemStack CheckRecipe(ItemStack[] grid, int gridWidth)
+        {
+            // Grid size is either 2 (for 2x2) or 3 (for 3x3)
+            int gridSize = gridWidth * gridWidth; // 4 or 9
+
+            foreach (var recipe in recipes)
+            {
+                if (recipe.Width > gridWidth || recipe.Height > gridWidth) continue;
+
+                // Try to match pattern at every possible position in the grid
+                for (int x = 0; x <= gridWidth - recipe.Width; x++)
+                {
+                    for (int y = 0; y <= gridWidth - recipe.Height; y++)
+                    {
+                        if (CheckMatch(grid, gridWidth, x, y, recipe))
+                        {
+                            // Create a copy of the result
+                            return new ItemStack(recipe.Result.Type, recipe.Result.Count);
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static bool CheckMatch(ItemStack[] grid, int gridW, int startX, int startY, CraftingRecipe recipe)
+        {
+            // 1. Проверяем паттерн рецепта
+            for (int rx = 0; rx < recipe.Width; rx++)
+            {
+                for (int ry = 0; ry < recipe.Height; ry++)
+                {
+                    int gx = startX + rx;
+                    int gy = startY + ry;
+                    int index = gy * gridW + gx;
+
+                    ItemStack slot = grid[index];
+                    BlockType required = recipe.Pattern[ry * recipe.Width + rx];
+
+                    if (required != BlockType.AIR)
+                    {
+                        if (slot == null || slot.Type != required) return false;
+                    }
+                }
+            }
+
+            // 2. Проверяем, что остальные слоты пусты (или соответствуют пустоте в рецепте)
+            for (int i = 0; i < grid.Length; i++)
+            {
+                // !!! ВОТ ТУТ БЫЛА ОШИБКА, ДОБАВЛЯЕМ ОПРЕДЕЛЕНИЕ !!!
+                ItemStack slot = grid[i];
+
+                int x = i % gridW;
+                int y = i / gridW;
+
+                bool isInsideRecipe = (x >= startX && x < startX + recipe.Width &&
+                                       y >= startY && y < startY + recipe.Height);
+
+                if (isInsideRecipe)
+                {
+                    // Проверяем "дырки" внутри рецепта (если рецепт требует AIR, там должно быть пусто)
+                    int rx = x - startX;
+                    int ry = y - startY;
+                    BlockType recipeBlock = recipe.Pattern[ry * recipe.Width + rx];
+
+                    // Если в рецепте пустота, то и в слоте должно быть null
+                    if (recipeBlock == BlockType.AIR && slot != null) return false;
+                }
+                else
+                {
+                    // Если слот вне зоны рецепта, он должен быть пуст
+                    if (slot != null) return false;
+                }
+            }
+
+            return true;
+        }
+    }
+}
+"
+
 START OF FILE "InventorySystem.cs"
 World\InventorySystem.cs
 "
@@ -5068,7 +5572,7 @@ namespace EarthBound.World
     {
         public BlockType Type;
         public int Count;
-        public const int MAX_STACK = 128;
+        public const int MAX_STACK = 64; // Стандартный стак
 
         public ItemStack(BlockType type, int count)
         {
@@ -5082,19 +5586,29 @@ namespace EarthBound.World
     public class InventorySystem
     {
         public ItemStack[] Slots;
-        public const int HOTBAR_SIZE = 9;
-        public const int TOTAL_SIZE = 9 + (8 * 6);
 
-        // --- НОВОЕ: Предмет, который мы "держим" мышкой ---
+        // Crafting Grid (используется и для 2x2, и для 3x3)
+        // 0 1 2
+        // 3 4 5
+        // 6 7 8
+        public ItemStack[] CraftingGrid;
+        public ItemStack CraftResult;
+
+        public const int HOTBAR_SIZE = 9;
+        public const int TOTAL_SIZE = 9 + (8 * 6); // 57
+
         public ItemStack DragStack;
 
         public InventorySystem()
         {
             Slots = new ItemStack[TOTAL_SIZE];
+            CraftingGrid = new ItemStack[9]; // Max size 3x3
+            CraftResult = null;
         }
 
         public bool AddItem(BlockType type, int count = 1)
         {
+            // 1. Пытаемся добавить в существующие стаки
             for (int i = 0; i < TOTAL_SIZE; i++)
             {
                 if (Slots[i] != null && Slots[i].Type == type && Slots[i].Count < ItemStack.MAX_STACK)
@@ -5106,7 +5620,7 @@ namespace EarthBound.World
                     if (count <= 0) return true;
                 }
             }
-
+            // 2. Добавляем в пустые слоты
             for (int i = 0; i < TOTAL_SIZE; i++)
             {
                 if (Slots[i] == null)
@@ -5115,7 +5629,6 @@ namespace EarthBound.World
                     return true;
                 }
             }
-
             return false;
         }
 
@@ -5141,6 +5654,13 @@ namespace EarthBound.World
         public void SetStack(int index, ItemStack stack)
         {
             if (index >= 0 && index < TOTAL_SIZE) Slots[index] = stack;
+        }
+
+        // Очистка сетки крафта (выбрасывание предметов) при закрытии - пока просто очистим
+        public void ClearCrafting()
+        {
+            for (int i = 0; i < 9; i++) CraftingGrid[i] = null;
+            CraftResult = null;
         }
     }
 }

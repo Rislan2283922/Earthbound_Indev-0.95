@@ -8,7 +8,7 @@ namespace EarthBound.World
     {
         public BlockType Type;
         public int Count;
-        public const int MAX_STACK = 128;
+        public const int MAX_STACK = 64; // Стандартный стак
 
         public ItemStack(BlockType type, int count)
         {
@@ -22,19 +22,29 @@ namespace EarthBound.World
     public class InventorySystem
     {
         public ItemStack[] Slots;
-        public const int HOTBAR_SIZE = 9;
-        public const int TOTAL_SIZE = 9 + (8 * 6);
 
-        // --- НОВОЕ: Предмет, который мы "держим" мышкой ---
+        // Crafting Grid (используется и для 2x2, и для 3x3)
+        // 0 1 2
+        // 3 4 5
+        // 6 7 8
+        public ItemStack[] CraftingGrid;
+        public ItemStack CraftResult;
+
+        public const int HOTBAR_SIZE = 9;
+        public const int TOTAL_SIZE = 9 + (8 * 6); // 57
+
         public ItemStack DragStack;
 
         public InventorySystem()
         {
             Slots = new ItemStack[TOTAL_SIZE];
+            CraftingGrid = new ItemStack[9]; // Max size 3x3
+            CraftResult = null;
         }
 
         public bool AddItem(BlockType type, int count = 1)
         {
+            // 1. Пытаемся добавить в существующие стаки
             for (int i = 0; i < TOTAL_SIZE; i++)
             {
                 if (Slots[i] != null && Slots[i].Type == type && Slots[i].Count < ItemStack.MAX_STACK)
@@ -46,7 +56,7 @@ namespace EarthBound.World
                     if (count <= 0) return true;
                 }
             }
-
+            // 2. Добавляем в пустые слоты
             for (int i = 0; i < TOTAL_SIZE; i++)
             {
                 if (Slots[i] == null)
@@ -55,7 +65,6 @@ namespace EarthBound.World
                     return true;
                 }
             }
-
             return false;
         }
 
@@ -81,6 +90,13 @@ namespace EarthBound.World
         public void SetStack(int index, ItemStack stack)
         {
             if (index >= 0 && index < TOTAL_SIZE) Slots[index] = stack;
+        }
+
+        // Очистка сетки крафта (выбрасывание предметов) при закрытии - пока просто очистим
+        public void ClearCrafting()
+        {
+            for (int i = 0; i < 9; i++) CraftingGrid[i] = null;
+            CraftResult = null;
         }
     }
 }

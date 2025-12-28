@@ -26,6 +26,7 @@ namespace EarthBound.UI
         public Texture TexInventoryGrid; // Warning was here, unused, but kept for compatibility
         public Texture TexSlot;
         public Texture TexPanelBig;
+        public Texture TexArrow;
 
         // Removed TexAtlas as we use TextureArray passed in
 
@@ -44,7 +45,7 @@ namespace EarthBound.UI
             TexButtonHover = new Texture("UI/Buttons/btn_hover.png");
             TexBackground = new Texture("UI/Backgrounds/menu_bg.png");
             TexCrosshair = new Texture("UI/HUD/crosshair.png");
-
+            TexArrow = new Texture("UI/HUD/inventory/arrow.png");
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
             TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
@@ -142,7 +143,36 @@ namespace EarthBound.UI
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
             GL.BindVertexArray(0);
         }
+        // Вставь этот метод в класс UIRenderer
+        private void RenderArrowRotated(float x, float y, float w, float h, Texture texture)
+        {
+            uiShader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0); // Исправил имя униформы на uiTexture (как в RenderQuad)
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0);
 
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
+
+            GL.ActiveTexture(TextureUnit.Texture0);
+            if (texture != null) texture.Bind();
+            else GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
+
+            // Поворот UV на 90 градусов по часовой (Стрелка Вверх -> Стрелка Вправо)
+            float[] verts = {
+                x,     y,       0.0f, 1.0f, 0.0f, // TL (берет низ-лево текстуры)
+                x + w, y,       0.0f, 0.0f, 0.0f, // TR (берет верх-лево текстуры)
+                x + w, y + h,   1.0f, 0.0f, 0.0f, // BR (берет верх-право текстуры)
+                x,     y + h,   1.0f, 1.0f, 0.0f  // BL (берет низ-право текстуры)
+            };
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
+
+            GL.BindVertexArray(vao);
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+        }
         private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
         {
             // Standard 2D quad, Z layer = 0
@@ -311,107 +341,212 @@ namespace EarthBound.UI
             GL.Disable(EnableCap.DepthTest);
         }
 
-        public void RenderInventory(InventorySystem inv, int selectedSlot, bool showBigInv, TextRenderer textRenderer, float screenW, float screenH, TextureArray array)
+        // --- Вставь в UIRenderer.cs ---
+
+        // Общий метод для отрисовки слота
+        private void DrawSlot(float x, float y, float size, ItemStack stack, TextureArray array, TextRenderer tr, bool isHovered)
         {
-            float scale = 3.0f;
+            RenderQuad(x, y, size, size, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
+            if (isHovered) DrawRect(x, y, size, size, new Vector3(1, 1, 1), 0.2f);
 
-            if (showBigInv)
+            if (stack != null)
             {
-                // --- ОТРИСОВКА БОЛЬШОГО ИНВЕНТАРЯ (На E) ---
-                DrawRect(0, 0, screenW, screenH, Vector3.Zero, 0.65f);
-                float panelW = 176 * scale;
-                float panelH = 166 * scale;
-                float panelX = (screenW - panelW) / 2;
-                float panelY = (screenH - panelH) / 2;
-
-                RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
-                float slotSize = 18 * scale;
-                float gridStartX = panelX + (7 * scale);
-                float gridStartY = panelY + (17 * scale);
-
-                // Сетка инвентаря
-                for (int row = 0; row < 3; row++)
+                RenderIcon3D(x, y, size * 0.9f, stack.Type, array);
+                if (stack.Count > 1)
                 {
-                    for (int col = 0; col < 9; col++)
-                    {
-                        float sx = gridStartX + (col * slotSize);
-                        float sy = gridStartY + (row * slotSize);
-                        RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
-                        int index = InventorySystem.HOTBAR_SIZE + (row * 9) + col;
-
-                        ItemStack stack = inv.GetStack(index);
-                        if (stack != null && stack != inv.DragStack)
-                        {
-                            RenderIcon3D(sx, sy, 16 * scale, stack.Type, array);
-                            if (stack.Count > 1)
-                            {
-                                textRenderer.UpdateText(stack.Count.ToString());
-                                textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
-                            }
-                        }
-                    }
-                }
-
-                // Хотбар внутри инвентаря
-                float hbY = panelY + (142 * scale);
-                for (int i = 0; i < 9; i++)
-                {
-                    float sx = gridStartX + (i * slotSize);
-                    float sy = hbY;
-                    RenderQuad(sx, sy, slotSize, slotSize, TexSlot, Vector3.One, 1f, new Vector2(1, 1));
-                    if (i == selectedSlot) DrawRect(sx, sy, slotSize, slotSize, new Vector3(1, 1, 1), 0.2f);
-
-                    ItemStack stack = inv.GetStack(i);
-                    if (stack != null && stack != inv.DragStack)
-                    {
-                        RenderIcon3D(sx, sy, 16 * scale, stack.Type, array);
-                        if (stack.Count > 1)
-                        {
-                            textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(sx, sy, 0.3f, projectionMatrix);
-                        }
-                    }
-                }
-            }
-            else
-            {
-                // --- ОТРИСОВКА ТОЛЬКО ХОТБАРА (В игре) ---
-
-                float hbW = 182 * scale;
-                float hbH = 22 * scale;
-
-                // Центрируем по горизонтали
-                float hbX = (screenW - hbW) / 2;
-
-                // Прижимаем к низу экрана с небольшим отступом (10 пикселей)
-                // Используем screenH, который передается в метод
-                float hbY = screenH - hbH - 10;
-
-                RenderQuad(hbX, hbY, hbW, hbH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
-
-                // Рамка выделения
-                float slotStep = 20 * scale;
-                float selX = hbX + (selectedSlot * slotStep) - (1 * scale);
-                DrawRect(selX + (2 * scale), hbY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
-
-                // Предметы в хотбаре
-                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
-                {
-                    ItemStack stack = inv.GetStack(i);
-                    if (stack != null)
-                    {
-                        float ix = hbX + (3 * scale) + (i * 20 * scale);
-                        float iy = hbY + (3 * scale);
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type, array);
-                        if (stack.Count > 1)
-                        {
-                            textRenderer.UpdateText(stack.Count.ToString());
-                            textRenderer.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix);
-                        }
-                    }
+                    tr.UpdateText(stack.Count.ToString());
+                    tr.Render(x + 2, y + 2, 0.35f, projectionMatrix);
                 }
             }
         }
+
+        public void RenderInventory(InventorySystem inv, int selectedSlot, bool isOpen, TextRenderer tr, float sw, float sh, TextureArray array, int hoveredSlotType, int hoveredIndex)
+        {
+            float scale = 3.0f;
+            float slotSize = 18 * scale;
+
+            // --- 1. ХОТБАР (HUD) ---
+            if (!isOpen)
+            {
+                float hudW = 182 * scale;
+                float hudH = 22 * scale;
+                float hudX = (sw - hudW) / 2;
+                float hudY = sh - hudH - 10;
+
+                RenderQuad(hudX, hudY, hudW, hudH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
+
+                float selX = hudX + (selectedSlot * 20 * scale) - (1 * scale);
+                DrawRect(selX + (2 * scale), hudY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
+
+                for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
+                {
+                    ItemStack stack = inv.GetStack(i);
+                    float ix = hudX + (3 * scale) + (i * 20 * scale);
+                    float iy = hudY + (3 * scale);
+                    if (stack != null)
+                    {
+                        RenderIcon3D(ix, iy, 16 * scale, stack.Type, array);
+                        if (stack.Count > 1) { tr.UpdateText(stack.Count.ToString()); tr.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix); }
+                    }
+                }
+                return;
+            }
+
+            // --- 2. БОЛЬШОЙ ИНВЕНТАРЬ ---
+            DrawRect(0, 0, sw, sh, Vector3.Zero, 0.65f);
+
+            float panelW = 176 * scale;
+            float panelH = 166 * scale;
+            float panelX = (sw - panelW) / 2;
+            float panelY = (sh - panelH) / 2;
+
+            RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
+
+            float gridStartX = panelX + (7 * scale);
+            float gridStartY = panelY + (83 * scale);
+
+            // Основной инвентарь
+            for (int i = 9; i < 36; i++)
+            {
+                int r = (i - 9) / 9; int c = (i - 9) % 9;
+                float sx = gridStartX + c * slotSize;
+                float sy = gridStartY + r * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, sy, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+
+            // Хотбар в инвентаре
+            float invHbY = panelY + (141 * scale);
+            for (int i = 0; i < 9; i++)
+            {
+                float sx = gridStartX + i * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, invHbY, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+
+            // --- 3. КРАФТИНГ (2x2) ---
+
+            // СДВИНУЛ ВЛЕВО: было 98, стало 30. Теперь это над левой частью инвентаря.
+            float craftX = panelX + (30 * scale);
+            float craftY = panelY + (18 * scale);
+
+            tr.UpdateText("Crafting");
+            tr.Render(craftX, craftY - (12 * scale), 0.4f, projectionMatrix);
+
+            for (int y = 0; y < 2; y++)
+            {
+                for (int x = 0; x < 2; x++)
+                {
+                    int idx = y * 2 + x;
+                    float sx = craftX + (x * slotSize);
+                    float sy = craftY + (y * slotSize);
+                    bool hover = (hoveredSlotType == 1 && hoveredIndex == idx);
+                    DrawSlot(sx, sy, slotSize, inv.CraftingGrid[idx], array, tr, hover);
+                }
+            }
+
+            // --- 4. СТРЕЛКА (ПОВЕРНУТАЯ) ---
+            float arrowX = craftX + (2.5f * slotSize);
+            float arrowY = craftY + (0.5f * slotSize);
+            float arrowW = 15 * scale; // Меняем W и H местами, так как повернули
+            float arrowH = 22 * scale;
+
+            // Рендер стрелки вручную с поворотом UV на 90 градусов
+            uiShader.Bind();
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0);
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), Vector3.One);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), 1.0f);
+            GL.ActiveTexture(TextureUnit.Texture0);
+            TexArrow.Bind();
+
+            // Поворот: 0,0 берет 0,1 (низ лево текстуры) -> это верх лево на экране
+            float[] arrowVerts = {
+                arrowX,          arrowY,          0.0f, 1.0f, 0.0f,
+                arrowX + arrowH, arrowY,          0.0f, 0.0f, 0.0f, // Используем H как ширину здесь
+                arrowX + arrowH, arrowY + arrowW, 1.0f, 0.0f, 0.0f,
+                arrowX,          arrowY + arrowW, 1.0f, 1.0f, 0.0f
+            };
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, arrowVerts.Length * sizeof(float), arrowVerts);
+            GL.BindVertexArray(vao);
+            GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
+            GL.BindVertexArray(0);
+
+            // --- 5. СЛОТ РЕЗУЛЬТАТА ---
+            float resX = arrowX + (25 * scale); // Чуть правее стрелки
+            float resY = arrowY + (2 * scale);  // Чуть ниже для центрирования (подбирал на глаз)
+
+            bool hoverRes = (hoveredSlotType == 2);
+            DrawSlot(resX, resY, slotSize, inv.CraftResult, array, tr, hoverRes);
+        }
+
+        public void RenderWorkbench(InventorySystem inv, TextRenderer tr, float sw, float sh, TextureArray array, int hoveredSlotType, int hoveredIndex)
+        {
+            float scale = 3.0f;
+            float slotSize = 18 * scale;
+
+            DrawRect(0, 0, sw, sh, Vector3.Zero, 0.65f);
+
+            float panelW = 176 * scale;
+            float panelH = 166 * scale;
+            float panelX = (sw - panelW) / 2;
+            float panelY = (sh - panelH) / 2;
+
+            RenderQuad(panelX, panelY, panelW, panelH, TexPanelBig, Vector3.One, 1f, new Vector2(1, 1));
+
+            // Инвентарь
+            float gridStartX = panelX + (7 * scale);
+            float gridStartY = panelY + (83 * scale);
+            for (int i = 9; i < 36; i++)
+            {
+                int r = (i - 9) / 9; int c = (i - 9) % 9;
+                float sx = gridStartX + c * slotSize;
+                float sy = gridStartY + r * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, sy, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+            float hbY = panelY + (141 * scale);
+            for (int i = 0; i < 9; i++)
+            {
+                float sx = gridStartX + i * slotSize;
+                bool hover = (hoveredSlotType == 0 && hoveredIndex == i);
+                DrawSlot(sx, hbY, slotSize, inv.GetStack(i), array, tr, hover);
+            }
+
+            // --- 3x3 CRAFTING GRID ---
+            // Сдвигаем влево, чтобы влезло с результатом
+            float craftX = panelX + (30 * scale); // Было 20
+            float craftY = panelY + (16 * scale);
+
+            tr.UpdateText("Workbench");
+            tr.Render(craftX, craftY - (12 * scale), 0.4f, projectionMatrix);
+
+            for (int y = 0; y < 3; y++)
+            {
+                for (int x = 0; x < 3; x++)
+                {
+                    int idx = y * 3 + x;
+                    float sx = craftX + (x * slotSize);
+                    float sy = craftY + (y * slotSize);
+                    bool hover = (hoveredSlotType == 1 && hoveredIndex == idx);
+                    DrawSlot(sx, sy, slotSize, inv.CraftingGrid[idx], array, tr, hover);
+                }
+            }
+
+            // Стрелка (Повернутая ВПРАВО)
+            float arrowX = craftX + (3 * slotSize) + (10 * scale);
+            float arrowY = craftY + (1.0f * slotSize); // По центру высоты 3х3 (примерно)
+            RenderArrowRotated(arrowX, arrowY, 15 * scale, 22 * scale, TexArrow);
+
+            // Результат
+            float resX = arrowX + (25 * scale);
+            float resY = arrowY - (2 * scale);
+            bool hoverRes = (hoveredSlotType == 2);
+            DrawSlot(resX, resY, slotSize, inv.CraftResult, array, tr, hoverRes);
+        }
+
         public void RenderSlider(float x, float y, float w, float h, float value, float min, float max, bool isHovered)
         {
             Prepare();
