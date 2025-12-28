@@ -4,6 +4,7 @@ using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
+
 namespace EarthBound.World
 {
     public class ItemEntity
@@ -15,6 +16,11 @@ namespace EarthBound.World
         public float Age = 0;
         public bool IsDead = false;
         public float MergeTimer = 0.0f;
+
+        // --- ВОТ ЭТО ПОЛЕ, КОТОРОГО НЕ ХВАТАЛО ---
+        public bool Transformed = false;
+        // ------------------------------------------
+
         private float rotationY = 0;
         private const float GRAVITY = 18.0f;
 
@@ -65,25 +71,17 @@ namespace EarthBound.World
             List<Vector2> lights = new List<Vector2>();
             List<uint> indices = new List<uint>();
 
-            // === ГЛАВНОЕ ИЗМЕНЕНИЕ ===
-            // Вместо огромного if/else мы просим сам блок дать нам свою геометрию предмета.
-            // Это позволяет ступенькам быть L-образными, а мечу — плоским.
             block.GenerateItemVertices(verts, uvs, colors);
-            // =========================
 
             if (verts.Count == 0) return;
 
-            // Генерируем индексы и свет (так как GenerateItemVertices дает только сырые вершины)
-            // Проходимся по всем сгенерированным вершинам квадами (по 4 штуки)
             for (int i = 0; i < verts.Count; i += 4)
             {
-                // Заполняем свет (полная яркость 15,15 для дропа)
                 for (int k = 0; k < 4; k++)
                 {
                     lights.Add(new Vector2(15, 15));
                 }
 
-                // Заполняем индексы (2 треугольника на 4 вершины)
                 uint idx = (uint)i;
                 indices.Add(idx);
                 indices.Add(idx + 1);
@@ -93,8 +91,6 @@ namespace EarthBound.World
                 indices.Add(idx + 0);
             }
 
-            // Масштабирование
-            // Блоки уменьшаем до 0.25 (чтобы не были гигантскими), плоские предметы оставляем 0.5
             float scale = isFlatItem ? 0.5f : 0.25f;
 
             for (int i = 0; i < verts.Count; i++)
@@ -104,7 +100,6 @@ namespace EarthBound.World
 
             indexCount = indices.Count;
 
-            // Загрузка в OpenGL (код идентичен оригиналу)
             vao = new VAO();
             vao.Bind();
 
@@ -123,28 +118,6 @@ namespace EarthBound.World
             ibo = new IBO(indices);
 
             vao.Unbind();
-        }
-
-        private void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, List<uint> i, ref uint idx,
-            Vector3 bl, Vector3 br, Vector3 tr, Vector3 tl, int layer)
-        {
-            float s = 0.5f;
-            v.Add(bl * s); v.Add(br * s); v.Add(tr * s); v.Add(tl * s);
-
-            uv.Add(new Vector3(0, 0, layer));
-            uv.Add(new Vector3(1, 0, layer));
-            uv.Add(new Vector3(1, 1, layer));
-            uv.Add(new Vector3(0, 1, layer));
-
-            for (int k = 0; k < 4; k++)
-            {
-                c.Add(Vector3.One);
-                l.Add(new Vector2(15, 15));
-            }
-
-            i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
-            i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
-            idx += 4;
         }
 
         public void Update(float dt, WorldClass world)
@@ -194,37 +167,23 @@ namespace EarthBound.World
         public void Render(ShaderProgram shader, TextureArray array)
         {
             if (vao == null) return;
-
-            // Вращение и анимация подпрыгивания
             Matrix4 model = Matrix4.CreateRotationY(rotationY) *
                             Matrix4.CreateTranslation(Position + new Vector3(0, MathF.Sin(Age * 3f) * 0.1f, 0));
-
             RenderWithModel(shader, model, array);
         }
 
         public void RenderWithModel(ShaderProgram shader, Matrix4 modelMatrix, TextureArray array)
         {
             if (vao == null) return;
-
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelMatrix);
-
-            // Если предмет плоский, отключаем отсечение задних граней, чтобы видеть его с обеих сторон
-            if (isFlatItem)
-            {
-                GL.Disable(EnableCap.CullFace);
-            }
-
+            if (isFlatItem) GL.Disable(EnableCap.CullFace);
             vao.Bind();
             ibo.Bind();
             GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
-
-            // Включаем обратно, чтобы не ломать рендер мира
-            if (isFlatItem)
-            {
-                GL.Enable(EnableCap.CullFace);
-            }
+            if (isFlatItem) GL.Enable(EnableCap.CullFace);
         }
+
         public void Delete()
         {
             if (vao != null) { vao.Delete(); vao = null; }

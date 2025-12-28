@@ -69,6 +69,7 @@ namespace EarthBound
         string inputSeed = "";
         bool isTypingName = false;
         bool isTypingSeed = false;
+        public bool Transformed = false; // Чтобы гравий превращался только один раз
 
         double lastClickTime = 0;
         string currentWorldFolder = "";
@@ -90,7 +91,6 @@ namespace EarthBound
         bool isBreaking = false;
         float breakingTimer = 0.0f;
         Vector3i breakingTarget;
-
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
         float handSwing = 0.0f;
@@ -592,25 +592,40 @@ namespace EarthBound
                                     if (targetType == BlockType.CHRISTMAS_TREE)
                                     {
                                         byte data = world.GetBlockData(hit.BlockPos);
-                                        // Если ломаем низ (Data=0), удаляем и верх
-                                        if (data == 0)
-                                        {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
-                                        }
-                                        // Если ломаем верх (Data=1), удаляем и низ
-                                        else if (data == 1)
-                                        {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
-                                        }
+                                        if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
+                                        else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
                                     }
-                                    // -----------------------------------
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
-                                    // Спавним предмет (только если это не верхняя часть елки, чтобы не дюпать)
-                                    // Но так как мы ломаем тот блок, на который смотрим, спавним из него.
-                                    // Единственный нюанс: если сломали верх, выпадет елка. Если низ — тоже. 
-                                    world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), targetType);
+                                    // --- НОВАЯ ЛОГИКА ДРОПА ---
+                                    BlockType dropType = targetType;
+                                    int dropCount = 1;
+
+                                    if (targetType == BlockType.COAL_ORE) dropType = BlockType.COAL;
+                                    else if (targetType == BlockType.DIAMOND_ORE) dropType = BlockType.DIAMOND;
+                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT; // Сразу плавим
+                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT; // Сразу плавим
+                                    else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
+                                    else if (targetType == BlockType.GRASS) dropType = BlockType.DIRT;
+                                    else if (targetType == BlockType.LEAVES) 
+                                    {
+                                        // Шанс выпасть саженцу (пока просто палка или ничего)
+                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
+                                        else dropType = BlockType.AIR; // Листва обычно не выпадает без ножниц
+                                    }
+                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR; // Стекло бьется
+                                    else if (targetType == BlockType.GRAVEL)
+                                    {
+                                        // При добыче гравия есть малый шанс кремня (10%)
+                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
+                                    }
+
+                                    if (dropType != BlockType.AIR)
+                                    {
+                                        world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
+                                    }
+                                    // ---------------------------
 
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
                                     audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));

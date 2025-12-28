@@ -27,6 +27,13 @@ namespace EarthBound.World
             AssignAll(BlockType.OBSIDIAN, "blocks/stone/stone.png");
             AssignAll(BlockType.SPONGE, "blocks/nature/sponge.png");
             AssignAll(BlockType.SANDSTONE, "blocks/stone/sand.png");
+            // --- НОВЫЕ ПРЕДМЕТЫ ---
+            AssignAll(BlockType.TORCH, "blocks/fire/torch.png");
+            AssignAll(BlockType.COAL, "items/materials/coal.png");
+            AssignAll(BlockType.DIAMOND, "items/materials/diamond.png");
+            AssignAll(BlockType.IRON_INGOT, "items/materials/iron_ingot.png");
+            AssignAll(BlockType.GOLD_INGOT, "items/materials/gold_ingot.png");
+            AssignAll(BlockType.FLINT, "items/materials/flint.png");
 
             // --- SNOW & ICE ---
             AssignAll(BlockType.SNOW, "blocks/nature/snow.png");

@@ -504,10 +504,11 @@ namespace EarthBound.World
                     }
         }
 
-        public void SpawnItem(Vector3 pos, BlockType type)
+        public void SpawnItem(Vector3 pos, BlockType type, int count = 1)
         {
-            ItemEntities.Add(new ItemEntity(pos, type, 1));
+            ItemEntities.Add(new ItemEntity(pos, type, count));
         }
+
 
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
@@ -516,6 +517,22 @@ namespace EarthBound.World
             {
                 var ent = ItemEntities[i];
                 ent.Update(dt, this);
+                // --- ГРАВИЙ В ВОДЕ -> КРЕМЕНЬ (25%) ---
+                if (ent.Type == BlockType.GRAVEL && !ent.Transformed && !ent.IsDead)
+                {
+                    // Проверяем, находится ли центр предмета в воде
+                    if (IsWater(ent.Position.X, ent.Position.Y, ent.Position.Z))
+                    {
+                        ent.Transformed = true; // Помечаем, что попытка была
+                        // Шанс 25%
+                        if (new Random().NextDouble() < 0.25)
+                        {
+                            ent.SetType(BlockType.FLINT);
+                            // Можно добавить звук "пшик" или всплеск
+                        }
+                    }
+                }
+                // ---------------------------------------
                 if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {
                     if (inventory.AddItem(ent.Type, ent.Count)) ent.IsDead = true;

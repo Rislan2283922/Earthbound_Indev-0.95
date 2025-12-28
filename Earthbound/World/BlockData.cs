@@ -17,12 +17,20 @@ namespace EarthBound.World
         STICK = 35, WOOD_SWORD = 36, WOOD_PICKAXE = 37, WOOD_SHOVEL = 38, WOOD_AXE = 39,
         FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42,
 
-        // --- НОВЫЕ БЛОКИ (ID из генератора) ---
+        // --- НОВЫЕ БЛОКИ ---
         STONE_STAIRS = 50,
         PLANKS_STAIRS = 51,
-        CHRISTMAS_TREE = 52
+        CHRISTMAS_TREE = 52,
 
+        // --- НОВЫЕ ПРЕДМЕТЫ И МАТЕРИАЛЫ ---
+        TORCH = 60,
+        COAL = 61,
+        DIAMOND = 62,
+        IRON_INGOT = 63,
+        GOLD_INGOT = 64,
+        FLINT = 65
     }
+
 
     public enum Faces { FRONT, BACK, LEFT, RIGHT, TOP, BOTTOM }
 

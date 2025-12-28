@@ -25,38 +25,101 @@ namespace EarthBound.World
 
         static CraftingSystem()
         {
-            // --- РЕЦЕПТЫ ---
+            // --- БАЗОВЫЕ РЕЦЕПТЫ ---
 
-            // 1. Log -> 4 Planks (Any Log) - Shapeless logic usually, but here 1x1
+            // Log -> 4 Planks
             recipes.Add(new CraftingRecipe(1, 1, new BlockType[] { BlockType.LOG }, new ItemStack(BlockType.PLANKS, 4)));
 
-            // 2. 2 Planks (Vertical) -> 4 Sticks
+            // 2 Planks -> 4 Sticks
             recipes.Add(new CraftingRecipe(1, 2, new BlockType[] { BlockType.PLANKS, BlockType.PLANKS }, new ItemStack(BlockType.STICK, 4)));
 
-            // 3. 4 Planks (2x2) -> Workbench
+            // 4 Planks -> Workbench
             recipes.Add(new CraftingRecipe(2, 2, new BlockType[] {
                 BlockType.PLANKS, BlockType.PLANKS,
                 BlockType.PLANKS, BlockType.PLANKS
             }, new ItemStack(BlockType.WORKBENCH, 1)));
 
-            // 4. Workbench (Item) -> Workbench (Block) ? No, item places block directly.
-            // Add more recipes here (e.g. Tools)
+            // --- НОВЫЕ КРАФТЫ (Креативные и Классические) ---
 
-            // Pickaxe
+            // ЗАЖИГАЛКА: Кремень (слева) + Железный слиток (справа)
+            recipes.Add(new CraftingRecipe(2, 1, new BlockType[] {
+                BlockType.FLINT, BlockType.IRON_INGOT
+            }, new ItemStack(BlockType.LIGHTER, 1)));
+
+            // ФАКЕЛ: Уголь над Палкой (4 шт)
+            recipes.Add(new CraftingRecipe(1, 2, new BlockType[] {
+                BlockType.COAL,
+                BlockType.STICK
+            }, new ItemStack(BlockType.TORCH, 4)));
+
+            // TNT: Песок + Порох (За неимением пороха используем Уголь) - Шахматный порядок
+            // C S C
+            // S C S
+            // C S C
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.COAL, BlockType.SAND, BlockType.COAL,
+                BlockType.SAND, BlockType.COAL, BlockType.SAND,
+                BlockType.COAL, BlockType.SAND, BlockType.COAL
+            }, new ItemStack(BlockType.TNT, 1)));
+
+            // Печка: 8 булыжников по кругу
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.COBBLESTONE,
+                BlockType.COBBLESTONE, BlockType.AIR,         BlockType.COBBLESTONE,
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.COBBLESTONE
+            }, new ItemStack(BlockType.FURNACE, 1)));
+
+            // Кирпичи: 4 Камня (Камень -> Кирпич, типа обтесали)
+            recipes.Add(new CraftingRecipe(2, 2, new BlockType[] {
+                BlockType.STONE, BlockType.STONE,
+                BlockType.STONE, BlockType.STONE
+            }, new ItemStack(BlockType.BRICKS, 4)));
+
+            // Книжная полка: Доски сверху/снизу, Книги (За неимением книг - Бумага/Дерево? Пусть будет Доски + Листва типа бумага)
             recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
                 BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS,
-                BlockType.AIR, BlockType.STICK, BlockType.AIR,
-                BlockType.AIR, BlockType.STICK, BlockType.AIR
+                BlockType.LEAVES, BlockType.LEAVES, BlockType.LEAVES,
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS
+            }, new ItemStack(BlockType.BOOKSHELF, 1)));
+
+            // Ступеньки (Каменные): Классическая лесенка
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.COBBLESTONE, BlockType.AIR,         BlockType.AIR,
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.AIR,
+                BlockType.COBBLESTONE, BlockType.COBBLESTONE, BlockType.COBBLESTONE
+            }, new ItemStack(BlockType.STONE_STAIRS, 4)));
+
+            // Ступеньки (Деревянные)
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.PLANKS, BlockType.AIR,    BlockType.AIR,
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.AIR,
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS
+            }, new ItemStack(BlockType.PLANKS_STAIRS, 4)));
+
+            // --- ИНСТРУМЕНТЫ (Пример меча и кирки, остальные по аналогии) ---
+
+            // Деревянная кирка
+            recipes.Add(new CraftingRecipe(3, 3, new BlockType[] {
+                BlockType.PLANKS, BlockType.PLANKS, BlockType.PLANKS,
+                BlockType.AIR,    BlockType.STICK,  BlockType.AIR,
+                BlockType.AIR,    BlockType.STICK,  BlockType.AIR
             }, new ItemStack(BlockType.WOOD_PICKAXE, 1)));
 
-            // Sword
+            // Деревянный меч
             recipes.Add(new CraftingRecipe(1, 3, new BlockType[] {
                 BlockType.PLANKS,
                 BlockType.PLANKS,
                 BlockType.STICK
             }, new ItemStack(BlockType.WOOD_SWORD, 1)));
-        }
 
+            // Дополнительные крафты (обратная конвертация слитков в блоки - пока нет блоков золота/железа, так что пропустим)
+
+            // Елка (Прикол): Листва + Бревно
+            recipes.Add(new CraftingRecipe(1, 2, new BlockType[] {
+                BlockType.LEAVES,
+                BlockType.LOG
+            }, new ItemStack(BlockType.CHRISTMAS_TREE, 1)));
+        }
         public static ItemStack CheckRecipe(ItemStack[] grid, int gridWidth)
         {
             // Grid size is either 2 (for 2x2) or 3 (for 3x3)
