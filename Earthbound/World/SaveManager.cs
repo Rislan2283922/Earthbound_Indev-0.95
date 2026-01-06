@@ -83,6 +83,7 @@ namespace EarthBound.World
             catch { }
             return 300.0f; // Default day
         }
+        // ы
         public static void CreateWorld(string name, int seed)
         {
             string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
