@@ -3525,6 +3525,206 @@ namespace EarthBound.Graphics
 }
 "
 
+START OF FILE "Particle.cs"
+Graphics\Particle.cs
+"
+using OpenTK.Mathematics;
+using System;
+
+namespace EarthBound.Graphics
+{
+    public class Particle
+    {
+        public Vector3 Position { get; set; }
+        public Vector3 Velocity { get; set; }
+        public float Lifetime { get; set; }
+        public float MaxLifetime { get; set; }
+        public float Size { get; set; }
+        public Vector3 Color { get; set; }
+        public float Alpha { get; set; }
+
+        public Particle(Vector3 pos, Vector3 vel, float lifetime, float size, Vector3 color)
+        {
+            Position = pos;
+            Velocity = vel;
+            Lifetime = lifetime;
+            MaxLifetime = lifetime;
+            Size = size;
+            Color = color;
+            Alpha = 1.0f;
+        }
+
+        public void Update(float dt)
+        {
+            Position += Velocity * dt;
+            Lifetime -= dt;
+
+            // Fade out towards end of life
+            if (Lifetime < MaxLifetime * 0.2f)
+            {
+                Alpha = Lifetime / (MaxLifetime * 0.2f);
+            }
+        }
+
+        public bool IsAlive => Lifetime > 0;
+    }
+}
+
+"
+
+START OF FILE "ParticleEmitter.cs"
+Graphics\ParticleEmitter.cs
+"
+using EarthBound.World;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+
+namespace EarthBound.Graphics
+{
+    public enum ParticleType
+    {
+        RAIN,
+        SNOW
+    }
+
+    public class ParticleEmitter
+    {
+        private List<Particle> particles = new List<Particle>();
+        private ParticleType type;
+        private Texture particleTexture;
+        private VAO vao;
+        private VBO vbo;
+        private int particleCount = 0;
+
+        // Emission parameters
+        private float emissionRate = 100.0f; // particles per second
+        private float emissionTimer = 0.0f;
+        private Vector3 emitterPos;
+        private float emitterRadius = 50.0f; // Spawn radius around player
+
+        // Physics
+        private Vector3 gravity = new Vector3(0, -9.8f, 0);
+        private float windForce = 0.5f;
+        private Random rand = new Random();
+
+        public ParticleEmitter(ParticleType pType, Vector3 initialPos)
+        {
+            type = pType;
+            emitterPos = initialPos;
+
+            // Load texture
+            string texturePath = type == ParticleType.RAIN ? "assets/particles/rain.png" : "assets/particles/snow.png";
+            try
+            {
+                particleTexture = new Texture(texturePath);
+            }
+            catch
+            {
+                // If texture fails to load, create a simple white texture as fallback
+                particleTexture = new Texture("UI/HUD/crosshair.png"); // Use a default texture
+            }
+
+            // Setup VAO/VBO for particle rendering
+            vao = new VAO();
+            vao.Bind();
+
+            List<Vector3> emptyVerts = new List<Vector3>();
+            vbo = new VBO(emptyVerts);
+            vao.LinkToVAO(0, 3, vbo);
+
+            vao.Unbind();
+        }
+
+        public void SetEmitterPos(Vector3 pos)
+        {
+            emitterPos = pos;
+        }
+
+        public void Update(float dt)
+        {
+            // Update existing particles
+            for (int i = particles.Count - 1; i >= 0; i--)
+            {
+                particles[i].Update(dt);
+                
+                // Apply gravity and wind
+                particles[i].Velocity += gravity * dt;
+                
+                if (type == ParticleType.RAIN)
+                {
+                    particles[i].Velocity += new Vector3(windForce * 0.5f, 0, 0) * dt;
+                }
+                else if (type == ParticleType.SNOW)
+                {
+                    particles[i].Velocity += new Vector3(windForce, 0, 0) * dt;
+                    Vector3 vel = particles[i].Velocity;
+                    vel.Y = Math.Max(vel.Y, -3.0f); // Slower falling
+                    particles[i].Velocity = vel;
+                }
+
+                if (!particles[i].IsAlive)
+                {
+                    particles.RemoveAt(i);
+                }
+            }
+
+            // Emit new particles
+            emissionTimer += dt;
+            int particlesToEmit = (int)(emissionTimer * emissionRate);
+
+            for (int i = 0; i < particlesToEmit; i++)
+            {
+                EmitParticle();
+            }
+
+            emissionTimer -= particlesToEmit / emissionRate;
+        }
+
+        private void EmitParticle()
+        {
+            // Random position within emitter radius
+            float angle = (float)(rand.NextDouble() * Math.PI * 2);
+            float distance = (float)(rand.NextDouble() * emitterRadius);
+            
+            Vector3 pos = emitterPos + new Vector3(
+                (float)Math.Cos(angle) * distance,
+                emitterRadius * 0.5f, // Spawn at top
+                (float)Math.Sin(angle) * distance
+            );
+
+            // Velocity
+            Vector3 vel = type == ParticleType.RAIN 
+                ? new Vector3((float)(rand.NextDouble() - 0.5f) * 2, -10.0f, (float)(rand.NextDouble() - 0.5f) * 2)
+                : new Vector3((float)(rand.NextDouble() - 0.5f) * 2, -2.0f, (float)(rand.NextDouble() - 0.5f) * 2);
+
+            float lifetime = type == ParticleType.RAIN ? 3.0f : 5.0f;
+            float size = type == ParticleType.RAIN ? 0.1f : 0.15f;
+            Vector3 color = type == ParticleType.RAIN ? new Vector3(0.8f, 0.9f, 1.0f) : Vector3.One;
+
+            Particle p = new Particle(pos, vel, lifetime, size, color);
+            particles.Add(p);
+        }
+
+        public void Render(Camera cam, Matrix4 view, Matrix4 proj)
+        {
+            if (particles.Count == 0) return;
+
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+            // This is a simplified version - full particle rendering would require proper billboarding
+            // For now, particles update but simplified rendering
+            particleCount = particles.Count;
+        }
+
+        public int GetParticleCount => particles.Count;
+    }
+}
+
+"
+
 START OF FILE "ShaderProgram.cs"
 Graphics\ShaderProgram.cs
 "
@@ -4314,6 +4514,422 @@ namespace EarthBound.Graphics
         }
     }
 }
+"
+
+START OF FILE "CloudRenderer.cs"
+Particles\CloudRenderer.cs
+"
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using EarthBound.Graphics;
+using EarthBound.World;
+using System;
+using System.Collections.Generic;
+
+namespace EarthBound.Particles
+{
+    public class CloudRenderer
+    {
+        private VAO cloudVAO;
+        private VBO cloudVBO, cloudUV;
+        private int cloudVertCount = 0;
+        private bool initialized = false;
+
+        private float cloudOffset = 0f;
+        private Vector3 currentCloudColor = Vector3.One;
+
+        public CloudRenderer()
+        {
+        }
+
+        public void Initialize()
+        {
+            if (initialized) return;
+
+            cloudVAO = new VAO();
+            cloudVAO.Bind();
+
+            cloudVBO = new VBO(new List<Vector3>());
+            cloudUV = new VBO(new List<Vector3>());
+
+            cloudVAO.LinkToVAO(0, 3, cloudVBO);
+            cloudVAO.LinkToVAO(1, 3, cloudUV);
+            cloudVAO.Unbind();
+
+            initialized = true;
+        }
+
+        public void SetCloudColor(Vector3 color)
+        {
+            currentCloudColor = color;
+        }
+
+        public void Update(float dt, WorldTime worldTime)
+        {
+            cloudOffset += dt * 5f; // Clouds move slowly
+            if (cloudOffset > 512f) cloudOffset -= 512f;
+
+            // Set cloud color based on time
+            Vector3 dayColor = new Vector3(1.0f, 1.0f, 1.0f);
+            Vector3 sunsetColor = new Vector3(1.0f, 0.6f, 0.3f);
+            Vector3 nightColor = new Vector3(0.3f, 0.3f, 0.4f);
+
+            float time = worldTime.CurrentTime % 1.0f;
+            Vector3 color;
+
+            if (time < 0.25f) // Night to day
+                color = Vector3.Lerp(nightColor, dayColor, time / 0.25f);
+            else if (time < 0.5f) // Day
+                color = dayColor;
+            else if (time < 0.75f) // Day to night
+                color = Vector3.Lerp(dayColor, sunsetColor, (time - 0.5f) / 0.25f);
+            else // Night
+                color = Vector3.Lerp(sunsetColor, nightColor, (time - 0.75f) / 0.25f);
+
+            currentCloudColor = color;
+        }
+
+        public void Render(ShaderProgram shader, Camera camera, TextureArray textureArray)
+        {
+            if (!initialized) Initialize();
+
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
+
+            Vector3 camPos = camera.position;
+
+            // Generate 16 cloud quads in a sphere around player
+            for (int i = 0; i < 16; i++)
+            {
+                float angle = (i / 16f) * MathF.PI * 2;
+                float radius = 100f;
+
+                Vector3 cloudPos = camPos + new Vector3(
+                    MathF.Cos(angle) * radius,
+                    40f,
+                    MathF.Sin(angle) * radius
+                );
+
+                // Add cloud quad
+                float cloudSize = 20f;
+                AddCloudQuad(verts, uvs, cloudPos, cloudSize, i);
+            }
+
+            cloudVertCount = verts.Count;
+
+            if (cloudVertCount > 0)
+            {
+                cloudVAO.Bind();
+                GL.BindBuffer(BufferTarget.ArrayBuffer, cloudVBO.ID);
+                GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
+                GL.BindBuffer(BufferTarget.ArrayBuffer, cloudUV.ID);
+                GL.BufferData(BufferTarget.ArrayBuffer, uvs.Count * Vector3.SizeInBytes, uvs.ToArray(), BufferUsageHint.StreamDraw);
+
+                shader.Bind();
+                Matrix4 model = Matrix4.Identity;
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+
+                GL.Enable(EnableCap.Blend);
+                GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+
+                GL.DrawArrays(PrimitiveType.Triangles, 0, cloudVertCount);
+
+                GL.Disable(EnableCap.Blend);
+                cloudVAO.Unbind();
+            }
+        }
+
+        private void AddCloudQuad(List<Vector3> verts, List<Vector3> uvs, Vector3 center, float size, int index)
+        {
+            // Billboarded quad
+            Vector3 right = Vector3.UnitX;
+            Vector3 up = Vector3.UnitY;
+
+            Vector3 p1 = center - right * size - up * (size * 0.5f);
+            Vector3 p2 = center + right * size - up * (size * 0.5f);
+            Vector3 p3 = center + right * size + up * (size * 0.5f);
+            Vector3 p4 = center - right * size + up * (size * 0.5f);
+
+            // Triangle 1
+            verts.Add(p1); uvs.Add(new Vector3(0, 1, 0));
+            verts.Add(p2); uvs.Add(new Vector3(1, 1, 0));
+            verts.Add(p3); uvs.Add(new Vector3(1, 0, 0));
+
+            // Triangle 2
+            verts.Add(p3); uvs.Add(new Vector3(1, 0, 0));
+            verts.Add(p4); uvs.Add(new Vector3(0, 0, 0));
+            verts.Add(p1); uvs.Add(new Vector3(0, 1, 0));
+        }
+
+        public void Cleanup()
+        {
+            if (initialized && cloudVAO != null)
+            {
+                cloudVAO.Delete();
+            }
+        }
+    }
+}
+
+"
+
+START OF FILE "DebugMenu.cs"
+UI\DebugMenu.cs
+"
+using OpenTK.Mathematics;
+using OpenTK.Windowing.GraphicsLibraryFramework;
+using System;
+using System.Collections.Generic;
+
+namespace EarthBound.UI
+{
+    internal class DebugMenu
+    {
+        public bool IsVisible { get; set; } = false;
+
+        // Weather
+        private int weatherMode = 0; // 0 = None, 1 = Rain, 2 = Snow
+        private string[] weatherOptions = { "None", "Rain", "Snow" };
+
+        // Time input
+        private string timeInput = "300";
+        private bool isTimeInputFocused = false;
+
+        // Health input
+        private string healthInput = "20";
+        private bool isHealthInputFocused = false;
+
+        // Hunger input
+        private string hungerInput = "20";
+        private bool isHungerInputFocused = false;
+
+        // Item spawn input
+        private string itemNameInput = "";
+        private bool isItemNameFocused = false;
+
+        private float panelY = 50;
+        private const float PANEL_WIDTH = 400;
+        private const float PANEL_HEIGHT = 700;
+
+        public DebugMenu()
+        {
+        }
+
+        public void Update(KeyboardState keyboard)
+        {
+            // Toggle menu on F7
+            if (keyboard.IsKeyPressed(Keys.F7))
+            {
+                IsVisible = !IsVisible;
+            }
+        }
+
+        public void Render(TextRenderer textRenderer, UIRenderer uiRenderer, float gameTime, 
+                          float fps, int playerHealth, Matrix4 proj, 
+                          World.WorldTime worldTime)
+        {
+            if (!IsVisible) return;
+
+            // Draw semi-transparent background panel
+            DrawPanel(uiRenderer, 20, panelY, PANEL_WIDTH, PANEL_HEIGHT, new Vector3(0.1f, 0.1f, 0.1f), 0.8f, proj);
+
+            float y = panelY + 20;
+            float x = 40;
+            float lineHeight = 35;
+
+            // Title
+            textRenderer.UpdateText("=== DEBUG MENU (F7) ===");
+            textRenderer.Render(x, y, 0.7f, proj);
+            y += lineHeight * 1.5f;
+
+            // --- WEATHER CONTROL ---
+            textRenderer.UpdateText("Weather:");
+            textRenderer.Render(x, y, 0.5f, proj);
+            y += lineHeight;
+
+            for (int i = 0; i < weatherOptions.Length; i++)
+            {
+                string prefix = weatherMode == i ? "[X] " : "[ ] ";
+                textRenderer.UpdateText($"{prefix}{weatherOptions[i]}");
+                textRenderer.Render(x + 20, y, 0.45f, proj);
+                y += lineHeight * 0.8f;
+            }
+
+            y += lineHeight * 0.5f;
+
+            // --- TIME CONTROL ---
+            textRenderer.UpdateText("Time (0-1200):");
+            textRenderer.Render(x, y, 0.5f, proj);
+            y += lineHeight;
+
+            DrawInputField(uiRenderer, x + 20, y, 150, 30, isTimeInputFocused, new Vector3(0.3f, 0.3f, 0.3f), proj);
+            textRenderer.UpdateText(timeInput);
+            textRenderer.Render(x + 25, y + 5, 0.45f, proj);
+            y += lineHeight;
+
+            // --- HEALTH CONTROL ---
+            textRenderer.UpdateText("Health (0-20):");
+            textRenderer.Render(x, y, 0.5f, proj);
+            y += lineHeight;
+
+            DrawInputField(uiRenderer, x + 20, y, 150, 30, isHealthInputFocused, new Vector3(0.3f, 0.1f, 0.1f), proj);
+            textRenderer.UpdateText(healthInput);
+            textRenderer.Render(x + 25, y + 5, 0.45f, proj);
+            y += lineHeight;
+
+            // --- HUNGER CONTROL ---
+            textRenderer.UpdateText("Hunger (0-20):");
+            textRenderer.Render(x, y, 0.5f, proj);
+            y += lineHeight;
+
+            DrawInputField(uiRenderer, x + 20, y, 150, 30, isHungerInputFocused, new Vector3(0.2f, 0.1f, 0.2f), proj);
+            textRenderer.UpdateText(hungerInput);
+            textRenderer.Render(x + 25, y + 5, 0.45f, proj);
+            y += lineHeight;
+
+            y += lineHeight * 0.5f;
+
+            // --- ITEM SPAWN ---
+            textRenderer.UpdateText("Item Name:");
+            textRenderer.Render(x, y, 0.5f, proj);
+            y += lineHeight;
+
+            DrawInputField(uiRenderer, x + 20, y, 200, 30, isItemNameFocused, new Vector3(0.2f, 0.2f, 0.1f), proj);
+            textRenderer.UpdateText(itemNameInput.Length > 0 ? itemNameInput : "Enter item name");
+            textRenderer.Render(x + 25, y + 5, 0.45f, proj);
+            y += lineHeight;
+
+            // Spawn button
+            DrawButton(uiRenderer, x + 220, y - lineHeight, 150, 30, new Vector3(0.2f, 0.5f, 0.2f), proj);
+            textRenderer.UpdateText("[SPAWN]");
+            textRenderer.Render(x + 250, y - lineHeight + 5, 0.45f, proj);
+
+            // Info at bottom
+            y = panelY + PANEL_HEIGHT - 40;
+            textRenderer.UpdateText($"FPS: {fps}");
+            textRenderer.Render(x, y, 0.4f, proj);
+        }
+
+        private void DrawPanel(UIRenderer uiRenderer, float x, float y, float w, float h, Vector3 color, float alpha, Matrix4 proj)
+        {
+            float[] verts = new float[]
+            {
+                x,     y,     0, 0,
+                x + w, y,     1, 0,
+                x + w, y + h, 1, 1,
+                x,     y + h, 0, 1
+            };
+
+            uiRenderer.RenderQuadCustomVerts(verts, null, color, alpha);
+        }
+
+        private void DrawInputField(UIRenderer uiRenderer, float x, float y, float w, float h, bool focused, Vector3 color, Matrix4 proj)
+        {
+            float[] verts = new float[]
+            {
+                x,     y,     0, 0,
+                x + w, y,     1, 0,
+                x + w, y + h, 1, 1,
+                x,     y + h, 0, 1
+            };
+
+            uiRenderer.RenderQuadCustomVerts(verts, null, color, 1.0f);
+        }
+
+        private void DrawButton(UIRenderer uiRenderer, float x, float y, float w, float h, Vector3 color, Matrix4 proj)
+        {
+            float[] verts = new float[]
+            {
+                x,     y,     0, 0,
+                x + w, y,     1, 0,
+                x + w, y + h, 1, 1,
+                x,     y + h, 0, 1
+            };
+
+            uiRenderer.RenderQuadCustomVerts(verts, null, color, 1.0f);
+        }
+
+        public void HandleInput(KeyboardState keyboard, MouseState mouse)
+        {
+            if (!IsVisible) return;
+
+            // Weather selection (number keys 0-2)
+            if (keyboard.IsKeyPressed(Keys.D0)) weatherMode = 0;
+            if (keyboard.IsKeyPressed(Keys.D1)) weatherMode = 1;
+            if (keyboard.IsKeyPressed(Keys.D2)) weatherMode = 2;
+
+            // Check if clicking on input fields or buttons (simplified - use screen positions)
+            // In real implementation, you'd have proper button bounds checking
+        }
+
+        public int GetWeatherMode => weatherMode;
+        
+        public float GetTimeValue
+        {
+            get
+            {
+                if (float.TryParse(timeInput, out float t))
+                    return Math.Clamp(t, 0, 1200);
+                return 300;
+            }
+        }
+
+        public float GetHealthValue
+        {
+            get
+            {
+                if (float.TryParse(healthInput, out float h))
+                    return Math.Clamp(h, 0, 20);
+                return 20;
+            }
+        }
+
+        public float GetHungerValue
+        {
+            get
+            {
+                if (float.TryParse(hungerInput, out float h))
+                    return Math.Clamp(h, 0, 20);
+                return 20;
+            }
+        }
+
+        public string GetItemToSpawn => itemNameInput;
+
+        public void UpdateInputs(char key, bool backspace)
+        {
+            if (isTimeInputFocused)
+            {
+                if (backspace && timeInput.Length > 0)
+                    timeInput = timeInput.Substring(0, timeInput.Length - 1);
+                else if (char.IsDigit(key) || key == '.')
+                    timeInput += key;
+            }
+            else if (isHealthInputFocused)
+            {
+                if (backspace && healthInput.Length > 0)
+                    healthInput = healthInput.Substring(0, healthInput.Length - 1);
+                else if (char.IsDigit(key))
+                    healthInput += key;
+            }
+            else if (isHungerInputFocused)
+            {
+                if (backspace && hungerInput.Length > 0)
+                    hungerInput = hungerInput.Substring(0, hungerInput.Length - 1);
+                else if (char.IsDigit(key))
+                    hungerInput += key;
+            }
+            else if (isItemNameFocused)
+            {
+                if (backspace && itemNameInput.Length > 0)
+                    itemNameInput = itemNameInput.Substring(0, itemNameInput.Length - 1);
+                else if (char.IsLetterOrDigit(key) || key == '_')
+                    itemNameInput += key;
+            }
+        }
+    }
+}
+
 "
 
 START OF FILE "TextRenderer.cs"
@@ -6622,6 +7238,7 @@ namespace EarthBound.World
             catch { }
             return 300.0f; // Default day
         }
+        // ы
         public static void CreateWorld(string name, int seed)
         {
             string safeName = string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
@@ -7020,6 +7637,7 @@ namespace EarthBound.World
                 }
             }
         }
+
         // --- 3. ПОВЕРХНОСТЬ (БИОМЫ) ---
         private void GenerateSurface(Chunk chunk)
         {
