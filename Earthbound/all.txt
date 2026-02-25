@@ -594,6 +594,10 @@ namespace EarthBound
         // --- BURNING LOGIC ---
         bool isBurning = false;
         float burnTimer = 0.0f;
+        // --- VARIABLES FOR AMBIENCE ---
+        float waterAmbienceTimer = 0.0f;
+        int waterSoundSource = -1;
+        float musicTimer = 300.0f; // 5 минут до первой музыки
 
         int fps = 0;
         int frames = 0;
@@ -1008,7 +1012,47 @@ namespace EarthBound
                                 }
                             }
                         }
+                        // --- MUSIC LOGIC ---
+                        musicTimer -= dt;
+                        if (musicTimer <= 0)
+                        {
+                            // Запускаем трек (один раз)
+                            audio.PlaySound("assets/audio/music/minecraft_track (1).ogg", camera.position, 1.0f, 0.35f, 100f); // Volume 0.35
+                                                                                                                               // Сброс таймера (от 5 до 10 минут)
+                            musicTimer = 300f + (float)new Random().NextDouble() * 300f;
+                        }
 
+                        // --- WATER AMBIENCE LOGIC ---
+                        waterAmbienceTimer += dt;
+                        if (waterAmbienceTimer > 0.5f) // Проверка 2 раза в секунду
+                        {
+                            waterAmbienceTimer = 0;
+                            bool nearWater = false;
+
+                            // Быстрая проверка 5x5 вокруг игрока
+                            int px = (int)camera.position.X;
+                            int py = (int)camera.position.Y;
+                            int pz = (int)camera.position.Z;
+
+                            for (int x = -4; x <= 4; x += 2)
+                                for (int y = -2; y <= 2; y++)
+                                    for (int z = -4; z <= 4; z += 2)
+                                    {
+                                        if (world.GetBlock(new Vector3(px + x, py + y, pz + z)) == BlockType.WATER)
+                                        {
+                                            nearWater = true;
+                                            x = 10; y = 10; z = 10; // Break loops
+                                        }
+                                    }
+
+                            // Управление звуком воды через OpenAL напрямую (через AudioSystem)
+                            // Т.к. PlaySound создает новый источник, здесь мы делаем упрощенно:
+                            // Просто играем звук, если рядом вода, но редко (эмуляция всплесков)
+                            if (nearWater && new Random().NextDouble() < 0.15)
+                            {
+                                audio.PlaySound("assets/audio/sfx/water/Nearby_With_Water-Stream01.wav", camera.position, 1.0f, 0.25f, 10f);
+                            }
+                        }
                         // Чанки обновляем каждый кадр для плавности загрузки
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }
@@ -2927,25 +2971,44 @@ namespace EarthBound.Audio
 
         private void LoadLibrary()
         {
-            // Scan asset folder for footsteps
+            // 1. Загрузка шагов (сканирование папок)
             string root = Path.Combine("assets", "audio", "footsteps");
-            if (!Directory.Exists(root)) return;
-
-            string[] folders = Directory.GetDirectories(root);
-            foreach (var folder in folders)
+            if (Directory.Exists(root))
             {
-                string category = new DirectoryInfo(folder).Name; // e.g., "grass", "wood", "snow", "ice"
-                string[] files = Directory.GetFiles(folder, "*.ogg");
-
-                if (files.Length > 0)
+                string[] folders = Directory.GetDirectories(root);
+                foreach (var folder in folders)
                 {
-                    footstepLibrary[category] = new List<string>(files);
-                    foreach (var f in files) GetBuffer(f);
+                    string category = new DirectoryInfo(folder).Name;
+                    string[] files = Directory.GetFiles(folder, "*.ogg");
+                    if (files.Length > 0)
+                    {
+                        footstepLibrary[category] = new List<string>(files);
+                        foreach (var f in files) GetBuffer(f);
+                    }
                 }
             }
-            // Preload place sound
+
+            // 2. Загрузка звуков листвы (Foliage) вручную
+            string foliagePath = "blocks/foliage";
+            if (Directory.Exists("assets/" + foliagePath) || Directory.Exists(foliagePath))
+            {
+                List<string> leavesSounds = new List<string>();
+                // Добавляем файлы, которые есть в списке файлов пользователя
+                leavesSounds.Add("blocks/foliage/Foliage01.wav");
+                leavesSounds.Add("blocks/foliage/Foliage02.wav");
+                leavesSounds.Add("blocks/foliage/Foliage03.wav");
+                leavesSounds.Add("blocks/foliage/Foliage04.wav");
+
+                footstepLibrary["leaves"] = leavesSounds; // Создаем категорию 'leaves'
+                foreach (var f in leavesSounds) GetBuffer(f);
+            }
+
+            // 3. Предзагрузка спец. звуков
             GetBuffer(blockPlaceSound);
+            GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.wav"); // Water Ambience
+            GetBuffer("audio/music/minecraft_track (1).ogg"); // Music
         }
+
         // Get or Load Buffer from OGG
         private int GetBuffer(string filepath)
         {
@@ -3098,7 +3161,7 @@ namespace EarthBound.Audio
         }
 
         // Core Play Method
-        private void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
+        public void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
         {
             int buffer = GetBuffer(file);
             if (buffer == 0) return;
@@ -4433,6 +4496,13 @@ namespace EarthBound.Graphics
             }
         }
 
+        public bool Intersects(Box3 box)
+        {
+            // Передаем координаты коробки в существующий метод IsBoxVisible
+            return IsBoxVisible(box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z);
+        }
+
+
         public void Update(Matrix4 viewProjection)
         {
             // Load matrix into array
@@ -4513,6 +4583,7 @@ namespace EarthBound.Graphics
             return true;
         }
     }
+
 }
 "
 
@@ -5731,6 +5802,7 @@ namespace EarthBound.World
 
         public Vector2i Coord;
         public Vector3 Position;
+        public Box3 AABB;
 
         // Mesh Data
         private List<Vector3> solidVerts = new List<Vector3>();
@@ -5760,6 +5832,7 @@ namespace EarthBound.World
             this.Coord = coord;
             this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
             chunkBlocks = new ChunkBlock[SIZE, HEIGHT, SIZE];
+            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
         }
 
         public byte[] Serialize()
@@ -8669,29 +8742,42 @@ namespace EarthBound.World
             viewFrustum.Update(viewProjection);
             shader.Bind();
             Chunk.BindChunkTexture(array);
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+
+            // Оптимизация: квадрат дистанции рендера
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
             float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                if (Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8)) > maxSq) continue;
-                if (viewFrustum.IsBoxVisible(c.Position.X, 0, c.Position.Z, c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                // 1. Проверка дистанции (быстро)
+                // Используем центр чанка по X/Z и высоту игрока для Y, чтобы не отсекать чанки под ногами
+                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
+                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+
+                // 2. Frustum Culling по AABB (быстро)
+                if (viewFrustum.Intersects(c.AABB))
+                {
                     c.RenderSolid(shader);
+                }
             }
         }
-
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
             float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                if (Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8)) > maxSq) continue;
-                if (viewFrustum.IsBoxVisible(c.Position.X, 0, c.Position.Z, c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
+                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+
+                if (viewFrustum.Intersects(c.AABB))
+                {
                     c.RenderWater(shader);
+                }
             }
         }
 
@@ -10030,7 +10116,7 @@ namespace EarthBound.World.Blocks
         public const int Index = 6;
         public override bool IsTransparent => true;
         public override string DisplayName => "Leaves";
-        public override string SoundCategory => "grass";
+        public override string SoundCategory => "leaves";
         public override float Hardness => 0.2f;
         public override bool IsFlammable => true;
         

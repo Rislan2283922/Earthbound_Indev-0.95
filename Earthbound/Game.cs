@@ -77,6 +77,10 @@ namespace EarthBound
         // --- BURNING LOGIC ---
         bool isBurning = false;
         float burnTimer = 0.0f;
+        // --- VARIABLES FOR AMBIENCE ---
+        float waterAmbienceTimer = 0.0f;
+        int waterSoundSource = -1;
+        float musicTimer = 300.0f; // 5 минут до первой музыки
 
         int fps = 0;
         int frames = 0;
@@ -491,7 +495,53 @@ namespace EarthBound
                                 }
                             }
                         }
+                        // --- MUSIC LOGIC ---
+                        musicTimer -= dt;
+                        if (musicTimer <= 0)
+                        {
+                            // Запускаем трек (один раз)
+                            audio.PlaySound("assets/audio/music/minecraft_track (1).ogg", camera.position, 1.0f, 0.35f, 100f); // Volume 0.35
+                                                                                                                               // Сброс таймера (от 5 до 10 минут)
+                            musicTimer = 300f + (float)new Random().NextDouble() * 300f;
+                        }
 
+                        // --- WATER AMBIENCE LOGIC (Continuous) ---
+                        waterAmbienceTimer += dt;
+                        if (waterAmbienceTimer > 0.2f) // Проверяем 5 раз в секунду, чтобы не сажать FPS
+                        {
+                            waterAmbienceTimer = 0;
+
+                            int waterBlocksCount = 0;
+                            int radius = 4; // Радиус проверки
+
+                            // Быстрая проверка вокруг игрока
+                            int px = (int)camera.position.X;
+                            int py = (int)camera.position.Y;
+                            int pz = (int)camera.position.Z;
+
+                            for (int x = -radius; x <= radius; x++)
+                            {
+                                for (int y = -2; y <= 2; y++) // По высоте проверяем меньше
+                                {
+                                    for (int z = -radius; z <= radius; z++)
+                                    {
+                                        if (world.GetBlock(new Vector3(px + x, py + y, pz + z)) == BlockType.WATER)
+                                        {
+                                            waterBlocksCount++;
+                                            // Если нашли достаточно много воды, выходим из циклов для оптимизации
+                                            if (waterBlocksCount >= 10) goto MaxWaterFound;
+                                        }
+                                    }
+                                }
+                            }
+
+                        MaxWaterFound:
+                            // Рассчитываем громкость: 0 блоков = 0.0, 10 блоков = 0.5 (макс громкость для фона)
+                            float targetVol = Math.Clamp(waterBlocksCount / 20.0f, 0.0f, 0.5f);
+
+                            // Передаем в аудиосистему
+                            audio.UpdateWaterAmbience(targetVol);
+                        }
                         // Чанки обновляем каждый кадр для плавности загрузки
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                     }

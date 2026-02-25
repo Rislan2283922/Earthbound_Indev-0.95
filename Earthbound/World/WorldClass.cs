@@ -533,29 +533,42 @@ namespace EarthBound.World
             viewFrustum.Update(viewProjection);
             shader.Bind();
             Chunk.BindChunkTexture(array);
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+
+            // Оптимизация: квадрат дистанции рендера
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
             float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                if (Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8)) > maxSq) continue;
-                if (viewFrustum.IsBoxVisible(c.Position.X, 0, c.Position.Z, c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                // 1. Проверка дистанции (быстро)
+                // Используем центр чанка по X/Z и высоту игрока для Y, чтобы не отсекать чанки под ногами
+                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
+                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+
+                // 2. Frustum Culling по AABB (быстро)
+                if (viewFrustum.Intersects(c.AABB))
+                {
                     c.RenderSolid(shader);
+                }
             }
         }
-
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 8.0f;
+
+            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
             float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                if (Vector3.DistanceSquared(camPos, c.Position + new Vector3(8, 64, 8)) > maxSq) continue;
-                if (viewFrustum.IsBoxVisible(c.Position.X, 0, c.Position.Z, c.Position.X + Chunk.SIZE, Chunk.HEIGHT, c.Position.Z + Chunk.SIZE))
+                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
+                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+
+                if (viewFrustum.Intersects(c.AABB))
+                {
                     c.RenderWater(shader);
+                }
             }
         }
 

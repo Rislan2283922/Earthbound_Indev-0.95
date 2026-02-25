@@ -6,11 +6,15 @@ using OpenTK.Mathematics;
 using NVorbis;
 using EarthBound.World;
 namespace EarthBound.Audio
+
 {
     public class AudioSystem : IDisposable
     {
         private ALDevice device;
         private ALContext context;
+        private int waterSource;
+        private int waterBuffer;
+        private bool isWaterPlaying = false;
 
         // Cache for loaded sound buffers (FilePath -> BufferID)
         private Dictionary<string, int> bufferCache = new Dictionary<string, int>();
@@ -62,6 +66,15 @@ namespace EarthBound.Audio
 
                 Console.WriteLine("[AUDIO] System Initialized.");
                 LoadLibrary();
+                // --- WATER INIT ---
+                waterSource = AL.GenSource();
+                AL.Source(waterSource, ALSourceb.Looping, true);
+                AL.Source(waterSource, ALSourceb.SourceRelative, true); // Делает звук 2D (в голове)
+                AL.Source(waterSource, ALSource3f.Position, 0, 0, 0);
+
+                // Загружаем звук (Убедись, что файл существует и он .ogg!)
+                waterBuffer = GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.ogg");
+                // ------------------
                 musicSource = AL.GenSource();
                 AL.Source(musicSource, ALSourceb.Looping, false);
                 musicBuffer = GetBuffer("assets/audio/music/loop.ogg");
@@ -75,25 +88,29 @@ namespace EarthBound.Audio
 
         private void LoadLibrary()
         {
-            // Scan asset folder for footsteps
+            // 1. Загрузка шагов (сканирование папок)
             string root = Path.Combine("assets", "audio", "footsteps");
-            if (!Directory.Exists(root)) return;
-
-            string[] folders = Directory.GetDirectories(root);
-            foreach (var folder in folders)
+            if (Directory.Exists(root))
             {
-                string category = new DirectoryInfo(folder).Name; // e.g., "grass", "wood", "snow", "ice"
-                string[] files = Directory.GetFiles(folder, "*.ogg");
-
-                if (files.Length > 0)
+                string[] folders = Directory.GetDirectories(root);
+                foreach (var folder in folders)
                 {
-                    footstepLibrary[category] = new List<string>(files);
-                    foreach (var f in files) GetBuffer(f);
+                    string category = new DirectoryInfo(folder).Name;
+                    string[] files = Directory.GetFiles(folder, "*.ogg");
+                    if (files.Length > 0)
+                    {
+                        footstepLibrary[category] = new List<string>(files);
+                        foreach (var f in files) GetBuffer(f);
+                    }
                 }
             }
-            // Preload place sound
+
+            // 3. Предзагрузка спец. звуков
             GetBuffer(blockPlaceSound);
+            GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.wav"); // Water Ambience
+            GetBuffer("audio/music/minecraft_track (1).ogg"); // Music
         }
+
         // Get or Load Buffer from OGG
         private int GetBuffer(string filepath)
         {
@@ -246,7 +263,7 @@ namespace EarthBound.Audio
         }
 
         // Core Play Method
-        private void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
+        public void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
         {
             int buffer = GetBuffer(file);
             if (buffer == 0) return;
@@ -403,19 +420,56 @@ namespace EarthBound.Audio
                 }
             }
         }
+        public void UpdateWaterAmbience(float volumeTarget)
+        {
+            if (waterBuffer == 0) return;
 
+            // Умножаем на общую громкость из настроек
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+
+            if (finalVolume > 0.01f)
+            {
+                // Если звук не играет, запускаем
+                if (!isWaterPlaying)
+                {
+                    AL.Source(waterSource, ALSourcei.Buffer, waterBuffer);
+                    AL.SourcePlay(waterSource);
+                    isWaterPlaying = true;
+                }
+                // Обновляем громкость
+                AL.Source(waterSource, ALSourcef.Gain, finalVolume);
+            }
+            else
+            {
+                // Если громкость 0, останавливаем
+                if (isWaterPlaying)
+                {
+                    AL.SourceStop(waterSource);
+                    isWaterPlaying = false;
+                }
+            }
+        }
         public void Dispose()
         {
+            // 1. Сначала удаляем обычные источники
             foreach (var s in sources) AL.DeleteSource(s);
+
+            // 2. Удаляем источник воды (ВСТАВЛЯЕМ СЮДА)
+            AL.SourceStop(waterSource); // На всякий случай останавливаем
+            AL.DeleteSource(waterSource);
+
+            // 3. Удаляем источник музыки
+            AL.SourceStop(musicSource);
+            AL.DeleteSource(musicSource);
+
+            // 4. Удаляем буферы
             foreach (var b in bufferCache.Values) AL.DeleteBuffer(b);
 
+            // 5. И только В КОНЦЕ уничтожаем контекст и устройство
             if (context != ALContext.Null)
             {
                 ALC.MakeContextCurrent(ALContext.Null);
                 ALC.DestroyContext(context);
-                AL.SourceStop(musicSource);
-                AL.DeleteSource(musicSource);
-
             }
             if (device != ALDevice.Null)
             {

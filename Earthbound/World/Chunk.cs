@@ -17,6 +17,7 @@ namespace EarthBound.World
 
         public Vector2i Coord;
         public Vector3 Position;
+        public Box3 AABB;
 
         // Mesh Data
         private List<Vector3> solidVerts = new List<Vector3>();
@@ -46,6 +47,7 @@ namespace EarthBound.World
             this.Coord = coord;
             this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
             chunkBlocks = new ChunkBlock[SIZE, HEIGHT, SIZE];
+            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
         }
 
         public byte[] Serialize()

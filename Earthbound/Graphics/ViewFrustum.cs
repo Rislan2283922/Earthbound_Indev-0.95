@@ -16,6 +16,13 @@ namespace EarthBound.Graphics
             }
         }
 
+        public bool Intersects(Box3 box)
+        {
+            // Передаем координаты коробки в существующий метод IsBoxVisible
+            return IsBoxVisible(box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z);
+        }
+
+
         public void Update(Matrix4 viewProjection)
         {
             // Load matrix into array
@@ -96,4 +103,5 @@ namespace EarthBound.Graphics
             return true;
         }
     }
+
 }
