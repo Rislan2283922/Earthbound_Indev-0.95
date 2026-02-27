@@ -67,10 +67,13 @@ namespace EarthBound.Audio
                 Console.WriteLine("[AUDIO] System Initialized.");
                 LoadLibrary();
                 // --- WATER INIT ---
+
                 waterSource = AL.GenSource();
                 AL.Source(waterSource, ALSourceb.Looping, true);
-                AL.Source(waterSource, ALSourceb.SourceRelative, true); // Делает звук 2D (в голове)
-                AL.Source(waterSource, ALSource3f.Position, 0, 0, 0);
+                AL.Source(waterSource, ALSourceb.SourceRelative, false); // ВАЖНО: false делает звук 3D (привязанным к миру)
+                AL.Source(waterSource, ALSourcef.ReferenceDistance, 3.0f); // На каком расстоянии звук начинает затухать
+                AL.Source(waterSource, ALSourcef.MaxDistance, 15.0f); // Максимальный радиус звука воды (после этого тишина)
+
 
                 // Загружаем звук (Убедись, что файл существует и он .ogg!)
                 waterBuffer = GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.ogg");

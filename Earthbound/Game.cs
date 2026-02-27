@@ -1264,7 +1264,8 @@ namespace EarthBound
             GL.Enable(EnableCap.DepthTest);
             GL.Enable(EnableCap.CullFace);
 
-            bool isUnderwater = world != null && world.IsWater(camera.position.X, camera.position.Y + 1.62f, camera.position.Z);
+            Vector3 eyePos = camera.GetEyePosition();
+            bool isUnderwater = world != null && world.IsWater(eyePos.X, eyePos.Y, eyePos.Z);
 
             Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
 
@@ -2017,11 +2018,8 @@ namespace EarthBound
                 GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
                 shader.Bind();
 
-                bool underwater = world.IsWater(
-                    camera.position.X,
-                    camera.position.Y + 1.62f,
-                    camera.position.Z
-                );
+                Vector3 eyePos = camera.GetEyePosition();
+                bool underwater = world != null && world.IsWater(eyePos.X, eyePos.Y, eyePos.Z);
 
                 GL.Uniform3(
                     GL.GetUniformLocation(shader.ID, "fogColor"),

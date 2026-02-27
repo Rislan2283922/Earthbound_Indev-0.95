@@ -230,8 +230,18 @@ namespace EarthBound
             // ТЕПЕРЬ БЕГ НА CTRL
             bool isSprinting = input.IsKeyDown(Keys.LeftControl);
 
-            bool eyesInWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
-            bool feetInWater = world != null && world.IsWater(position.X, position.Y + 0.2f, position.Z);
+            float r = 0.25f; // радиус туловища игрока
+            bool feetInWater = world != null && (
+                world.IsWater(position.X, position.Y + 0.2f, position.Z) ||
+                world.IsWater(position.X - r, position.Y + 0.2f, position.Z - r) ||
+                world.IsWater(position.X + r, position.Y + 0.2f, position.Z + r)
+            );
+            bool eyesInWater = world != null && (
+                world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z) ||
+                world.IsWater(position.X - r, position.Y + EYE_LEVEL, position.Z - r) ||
+                world.IsWater(position.X + r, position.Y + EYE_LEVEL, position.Z + r)
+            );
+
 
             // Мы "в жидкости", если хотя бы ноги или глаза в воде
             bool isInLiquid = eyesInWater || feetInWater;
@@ -1423,8 +1433,8 @@ namespace EarthBound
 
             float panelW = 176 * scale;
             float panelH = 166 * scale;
-            float panelX = (Size.X - panelW) / 2;
-            float panelY = (Size.Y - panelH) / 2;
+            float panelX = (ClientSize.X - panelW) / 2;
+            float panelY = (ClientSize.Y - panelH) / 2;
 
             // 1. Координаты Инвентаря
             float gridStartX = panelX + (7 * scale);
@@ -1915,8 +1925,9 @@ namespace EarthBound
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing)
             {
-                uiRenderer.RenderCrosshair(Size.X, Size.Y);
-                uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
+                uiRenderer.RenderCrosshair(ClientSize.X, ClientSize.Y);
+                uiRenderer.RenderHearts(playerHealth, 20, ClientSize.X, ClientSize.Y);
+
 
                 // --- FIRE OVERLAY ---
                 if (isBurning)
@@ -1947,17 +1958,18 @@ namespace EarthBound
             if (CurrentState == GameState.InventoryOpen)
             {
                 // Рисуем инвентарь с крафтом 2x2
-                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, true, textRenderer, Size.X, Size.Y, globalTextureArray, lastHoverType, lastHoverIdx);
+                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, true, textRenderer, ClientSize.X, ClientSize.Y, globalTextureArray, lastHoverType, lastHoverIdx);
             }
             else if (CurrentState == GameState.WorkbenchOpen)
             {
                 // Рисуем верстак 3x3
-                uiRenderer.RenderWorkbench(inventory, textRenderer, Size.X, Size.Y, globalTextureArray, lastHoverType, lastHoverIdx);
+                uiRenderer.RenderWorkbench(inventory, textRenderer, ClientSize.X, ClientSize.Y, globalTextureArray, lastHoverType, lastHoverIdx);
             }
             else
             {
-                // Просто играем: Рисуем только хотбар (false = не показывать полный инвентарь)
-                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, false, textRenderer, Size.X, Size.Y, globalTextureArray, -1, -1);
+                // Просто играем: Рисуем только хотбар
+                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, false, textRenderer, ClientSize.X, ClientSize.Y, globalTextureArray, -1, -1);
+
                 if ((CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && inventory.DragStack != null)
                 {
                     uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
@@ -2969,10 +2981,13 @@ namespace EarthBound.Audio
                 Console.WriteLine("[AUDIO] System Initialized.");
                 LoadLibrary();
                 // --- WATER INIT ---
+
                 waterSource = AL.GenSource();
                 AL.Source(waterSource, ALSourceb.Looping, true);
-                AL.Source(waterSource, ALSourceb.SourceRelative, true); // Делает звук 2D (в голове)
-                AL.Source(waterSource, ALSource3f.Position, 0, 0, 0);
+                AL.Source(waterSource, ALSourceb.SourceRelative, false); // ВАЖНО: false делает звук 3D (привязанным к миру)
+                AL.Source(waterSource, ALSourcef.ReferenceDistance, 3.0f); // На каком расстоянии звук начинает затухать
+                AL.Source(waterSource, ALSourcef.MaxDistance, 15.0f); // Максимальный радиус звука воды (после этого тишина)
+
 
                 // Загружаем звук (Убедись, что файл существует и он .ogg!)
                 waterBuffer = GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.ogg");
@@ -5547,13 +5562,20 @@ namespace EarthBound.UI
             {
                 float hudW = 182 * scale;
                 float hudH = 22 * scale;
-                float hudX = (sw - hudW) / 2;
-                float hudY = sh - hudH - 10;
+
+                // ФИКС МЫЛА И СЪЕЗЖАНИЯ: жестко кастуем в (int), чтобы привязать к пикселям!
+                float hudX = (int)((sw - hudW) / 2.0f);
+                float hudY = (int)(sh - hudH - (10 * scale));
 
                 RenderQuad(hudX, hudY, hudW, hudH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
 
-                float selX = hudX + (selectedSlot * 20 * scale) - (1 * scale);
-                DrawRect(selX + (2 * scale), hudY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
+                // Ставим выделение ТОЧНО ТУДА ЖЕ, где рисуется сам предмет (отступ 3).
+                // Размер 16 идеально впишется во внутренний темный квадрат слота.
+                float selX = hudX + (3 * scale) + (selectedSlot * 20 * scale);
+                float selY = hudY + (3 * scale);
+                float selSize = 16 * scale;
+
+                DrawRect(selX, selY, selSize, selSize, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
@@ -8431,51 +8453,32 @@ namespace EarthBound.World
             Vector2i neighborCoord = center + dir;
             if (!Chunks.ContainsKey(neighborCoord)) return;
 
-            // Определяем координаты границы
             int xStart = (dir.X == 1) ? 15 : 0;
             if (dir.X == -1) xStart = 0;
 
             int zStart = (dir.Y == 1) ? 15 : 0;
             if (dir.Y == -1) zStart = 0;
 
-            // Если идем по X, меняется Z (от 0 до 15). Если по Z, меняется X.
             bool varyZ = (dir.X != 0);
 
             for (int i = 0; i < Chunk.SIZE; i++)
             {
-                // Вычисляем координаты внутри текущего чанка
                 int lx = varyZ ? xStart : i;
                 int lz = varyZ ? i : zStart;
 
                 for (int y = 0; y < Chunk.HEIGHT; y++)
                 {
-                    // Получаем данные блока НА ГРАНИЦЕ (мой блок)
-                    BlockType myType = Chunks[center].GetBlockType(lx, y, lz);
-                    if (BlocksManager.GetBlock(myType).IsSolid && !BlocksManager.GetBlock(myType).IsTransparent) continue;
-
-                    // Получаем данные блока У СОСЕДА
-                    // (Сдвигаем координату на 1 в сторону соседа)
-                    int nx = lx + dir.X;
-                    int nz = lz + dir.Y;
-
-                    // Если вышли за пределы массива 0..15, значит мы уже в соседнем чанке
-                    // Но проще взять глобальные координаты для надежности
                     Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
                     Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
-
-                    // --- ОПТИМИЗАЦИЯ: ПРОВЕРКА НА ЧЕРНЫЕ ДЫРЫ ---
-                    // Проверяем свет. 
-                    // Баг "черной стены" - это когда с одной стороны свет есть (>0), а с другой полная тьма (0).
-                    // Если с обоих сторон 0 или с обоих сторон светло - ничего не делаем.
 
                     int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
                     int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
 
-                    // Если есть резкий перепад "Свет -> Тьма" или "Тьма -> Свет"
-                    if ((myL > 0 && nL == 0) || (myL == 0 && nL > 0))
+                    // ФИКС: Если разница света больше 1, значит свет "обрезался" границей. Запускаем обновление.
+                    if (Math.Abs(myL - nL) > 1)
                     {
-                        // Только тогда вызываем обновление!
                         lighting.UpdateLightAt(myPos);
+                        lighting.UpdateLightAt(nPos); // Толкаем и соседа тоже
                     }
                 }
             }
@@ -8657,8 +8660,11 @@ namespace EarthBound.World
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
+
             byte currentData = GetBlockData(pos);
-            if (currentData == 0) return;
+
+            // ФИКС: Природная вода генерируется с data = 0. Делаем её источником (8)
+            if (currentData == 0) currentData = 8;
 
             if (type == BlockType.LAVA && new Random().NextDouble() > 0.25)
             {

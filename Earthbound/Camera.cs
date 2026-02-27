@@ -227,8 +227,18 @@ namespace EarthBound
             // ТЕПЕРЬ БЕГ НА CTRL
             bool isSprinting = input.IsKeyDown(Keys.LeftControl);
 
-            bool eyesInWater = world != null && world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z);
-            bool feetInWater = world != null && world.IsWater(position.X, position.Y + 0.2f, position.Z);
+            float r = 0.25f; // радиус туловища игрока
+            bool feetInWater = world != null && (
+                world.IsWater(position.X, position.Y + 0.2f, position.Z) ||
+                world.IsWater(position.X - r, position.Y + 0.2f, position.Z - r) ||
+                world.IsWater(position.X + r, position.Y + 0.2f, position.Z + r)
+            );
+            bool eyesInWater = world != null && (
+                world.IsWater(position.X, position.Y + EYE_LEVEL, position.Z) ||
+                world.IsWater(position.X - r, position.Y + EYE_LEVEL, position.Z - r) ||
+                world.IsWater(position.X + r, position.Y + EYE_LEVEL, position.Z + r)
+            );
+
 
             // Мы "в жидкости", если хотя бы ноги или глаза в воде
             bool isInLiquid = eyesInWater || feetInWater;
@@ -405,14 +415,17 @@ namespace EarthBound
         private bool IsGrounded(WorldClass world)
         {
             if (world == null) return false;
-            return CheckCollision(position - new Vector3(0, 0.05f, 0), world);
+            // Уменьшаем ширину хитбокса на 0.05f только для проверки земли, 
+            // чтобы трение боком о стену (серфинг по скале) не считалось приземлением.
+            return CheckCollision(position - new Vector3(0, 0.05f, 0), world, 0.05f);
         }
 
-        private bool CheckCollision(Vector3 pos, WorldClass world)
+        private bool CheckCollision(Vector3 pos, WorldClass world, float shrink = 0.0f)
         {
             if (world == null) return false;
 
-            float r = PLAYER_WIDTH / 2.0f;
+            // Отнимаем shrink, чтобы сделать хитбокс тоньше (если нужно)
+            float r = (PLAYER_WIDTH / 2.0f) - shrink;
             float h = PLAYER_HEIGHT;
 
             // Определяем диапазон блоков, которые может задеть игрок

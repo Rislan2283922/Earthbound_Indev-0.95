@@ -181,51 +181,32 @@ namespace EarthBound.World
             Vector2i neighborCoord = center + dir;
             if (!Chunks.ContainsKey(neighborCoord)) return;
 
-            // Определяем координаты границы
             int xStart = (dir.X == 1) ? 15 : 0;
             if (dir.X == -1) xStart = 0;
 
             int zStart = (dir.Y == 1) ? 15 : 0;
             if (dir.Y == -1) zStart = 0;
 
-            // Если идем по X, меняется Z (от 0 до 15). Если по Z, меняется X.
             bool varyZ = (dir.X != 0);
 
             for (int i = 0; i < Chunk.SIZE; i++)
             {
-                // Вычисляем координаты внутри текущего чанка
                 int lx = varyZ ? xStart : i;
                 int lz = varyZ ? i : zStart;
 
                 for (int y = 0; y < Chunk.HEIGHT; y++)
                 {
-                    // Получаем данные блока НА ГРАНИЦЕ (мой блок)
-                    BlockType myType = Chunks[center].GetBlockType(lx, y, lz);
-                    if (BlocksManager.GetBlock(myType).IsSolid && !BlocksManager.GetBlock(myType).IsTransparent) continue;
-
-                    // Получаем данные блока У СОСЕДА
-                    // (Сдвигаем координату на 1 в сторону соседа)
-                    int nx = lx + dir.X;
-                    int nz = lz + dir.Y;
-
-                    // Если вышли за пределы массива 0..15, значит мы уже в соседнем чанке
-                    // Но проще взять глобальные координаты для надежности
                     Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
                     Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
-
-                    // --- ОПТИМИЗАЦИЯ: ПРОВЕРКА НА ЧЕРНЫЕ ДЫРЫ ---
-                    // Проверяем свет. 
-                    // Баг "черной стены" - это когда с одной стороны свет есть (>0), а с другой полная тьма (0).
-                    // Если с обоих сторон 0 или с обоих сторон светло - ничего не делаем.
 
                     int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
                     int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
 
-                    // Если есть резкий перепад "Свет -> Тьма" или "Тьма -> Свет"
-                    if ((myL > 0 && nL == 0) || (myL == 0 && nL > 0))
+                    // ФИКС: Если разница света больше 1, значит свет "обрезался" границей. Запускаем обновление.
+                    if (Math.Abs(myL - nL) > 1)
                     {
-                        // Только тогда вызываем обновление!
                         lighting.UpdateLightAt(myPos);
+                        lighting.UpdateLightAt(nPos); // Толкаем и соседа тоже
                     }
                 }
             }
@@ -407,8 +388,11 @@ namespace EarthBound.World
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
+
             byte currentData = GetBlockData(pos);
-            if (currentData == 0) return;
+
+            // ФИКС: Природная вода генерируется с data = 0. Делаем её источником (8)
+            if (currentData == 0) currentData = 8;
 
             if (type == BlockType.LAVA && new Random().NextDouble() > 0.25)
             {
