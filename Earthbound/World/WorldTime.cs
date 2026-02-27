@@ -39,52 +39,57 @@ namespace EarthBound.World
 
         private void CalculateVisuals()
         {
-            // Calculate progress 0.0 to 1.0
+            // Вычисляем угол солнца
             float progress = CurrentTime / DAY_LENGTH_SECONDS;
-
-            // Sun Rotation
             SunAngle = (progress * MathF.PI * 2.0f) - (MathF.PI / 2.0f);
 
-            // Colors
-            Vector3 colNight = new Vector3(0.01f, 0.01f, 0.03f); // Очень темная синяя ночь
-            Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);
-            Vector3 colDay = new Vector3(0.5f, 0.7f, 1.0f);      // Чуть ярче небо
-            Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);
+            // Базовые цвета неба
+            Vector3 colNight = new Vector3(0.05f, 0.05f, 0.12f); // Ночь
+            Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);     // Рассвет
+            Vector3 colDay = new Vector3(0.5f, 0.7f, 1.0f);      // День
+            Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);   // Закат
 
-            // Light intensity (Global Light for shader)
-            // Night was 0.2 -> Now 0.05 (Very dark)
-            float lightIntensity = 0.05f;
+            float lightIntensity = 0.25f;
 
-            if (CurrentTime < 120) // Dawn (0 - 2 min)
+            // --- ПЛАВНЫЕ ФАЗЫ ---
+            if (CurrentTime < 100) // 1. РАССВЕТ (Из ночи в утреннюю зарю)
             {
-                float t = CurrentTime / 120.0f;
+                float t = CurrentTime / 100.0f;
                 SkyColor = Vector3.Lerp(colNight, colDawn, t);
-                lightIntensity = MathHelper.Lerp(0.05f, 0.7f, t);
-                StarAlpha = 1.0f - t;
+                lightIntensity = MathHelper.Lerp(0.25f, 0.8f, t);
+                StarAlpha = MathHelper.Lerp(1.0f, 0.3f, t);
             }
-            else if (CurrentTime < 720) // Day (2 - 12 min)
+            else if (CurrentTime < 200) // 2. УТРО (От зари до ясного неба)
             {
-                float t = (CurrentTime - 120) / 600.0f;
-                if (t < 0.2f) SkyColor = Vector3.Lerp(colDawn, colDay, t * 5.0f);
-                else SkyColor = colDay;
-
-                lightIntensity = 1.0f; // Full sun
+                float t = (CurrentTime - 100) / 100.0f;
+                SkyColor = Vector3.Lerp(colDawn, colDay, t);
+                lightIntensity = MathHelper.Lerp(0.8f, 1.0f, t);
+                StarAlpha = MathHelper.Lerp(0.3f, 0.0f, t);
+            }
+            else if (CurrentTime < 600) // 3. ДЕНЬ (Солнце в зените)
+            {
+                SkyColor = colDay;
+                lightIntensity = 1.0f;
                 StarAlpha = 0.0f;
             }
-            else if (CurrentTime < 840) // Sunset (12 - 14 min)
+            else if (CurrentTime < 700) // 4. ВЕЧЕР (Светлеет к закату)
             {
-                float t = (CurrentTime - 720) / 120.0f;
+                float t = (CurrentTime - 600) / 100.0f;
                 SkyColor = Vector3.Lerp(colDay, colSunset, t);
-                lightIntensity = MathHelper.Lerp(1.0f, 0.5f, t);
-                StarAlpha = t * 0.5f;
+                lightIntensity = MathHelper.Lerp(1.0f, 0.8f, t);
+                StarAlpha = MathHelper.Lerp(0.0f, 0.3f, t);
             }
-            else // Night (14 - 20 min)
+            else if (CurrentTime < 800) // 5. СУМЕРКИ (От заката до ночи)
             {
-                float t = (CurrentTime - 840) / 360.0f;
-                if (t < 0.2f) SkyColor = Vector3.Lerp(colSunset, colNight, t * 5.0f);
-                else SkyColor = colNight;
-
-                lightIntensity = 0.05f; // Dark night
+                float t = (CurrentTime - 700) / 100.0f;
+                SkyColor = Vector3.Lerp(colSunset, colNight, t);
+                lightIntensity = MathHelper.Lerp(0.8f, 0.25f, t);
+                StarAlpha = MathHelper.Lerp(0.3f, 1.0f, t);
+            }
+            else // 6. НОЧЬ
+            {
+                SkyColor = colNight;
+                lightIntensity = 0.25f;
                 StarAlpha = 1.0f;
             }
 

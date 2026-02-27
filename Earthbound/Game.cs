@@ -773,32 +773,44 @@ namespace EarthBound
                                 else if (!BlocksManager.GetBlock(current.Type).IsItem)
                                 {
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                                    Vector3 pPos = new Vector3(placePos.X + 0.5f, placePos.Y + 0.5f, placePos.Z + 0.5f);
+                                    Block blockToPlace = BlocksManager.GetBlock(current.Type);
+                                    bool canPlace = true;
 
-                                    // Проверка дистанции до игрока (чтобы не застрять в блоке)
-                                    if (Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPos) > 0.8f)
+                                    // Если блок твердый, проверяем, не ставим ли мы его в себя
+                                    if (blockToPlace.IsSolid)
+                                    {
+                                        float px = camera.position.X;
+                                        float py = camera.position.Y;
+                                        float pz = camera.position.Z;
+                                        float pr = 0.3f; // радиус игрока
+                                        float ph = 1.9f; // высота игрока
+
+                                        float bx = placePos.X;
+                                        float by = placePos.Y;
+                                        float bz = placePos.Z;
+
+                                        // Пересекается ли игрок с блоком? (Блоки от -0.5 до +0.5 от центра)
+                                        if (px + pr > bx - 0.5f && px - pr < bx + 0.5f &&
+                                            py + ph > by - 0.5f && py < by + 0.5f &&
+                                            pz + pr > bz - 0.5f && pz - pr < bz + 0.5f)
+                                        {
+                                            canPlace = false; // Запрещаем установку!
+                                        }
+                                    }
+
+                                    if (canPlace)
                                     {
                                         // --- ЛОГИКА ЕЛКИ (ВЫСОТА 2 БЛОКА) ---
                                         if (current.Type == BlockType.CHRISTMAS_TREE)
                                         {
                                             Vector3i topPos = placePos + new Vector3i(0, 1, 0);
                                             BlockType above = world.GetBlock(new Vector3(topPos.X, topPos.Y, topPos.Z));
+                                            bool canPlaceTop = (above == BlockType.AIR || above == BlockType.WATER || !BlocksManager.GetBlock(above).IsSolid);
 
-                                            // Проверяем, свободен ли блок сверху
-                                            bool canPlaceTop = (above == BlockType.AIR || above == BlockType.WATER ||
-                                                                !BlocksManager.GetBlock(above).IsSolid);
-
-                                            // Также проверяем, не стоит ли игрок в верхнем блоке
-                                            Vector3 pPosTop = new Vector3(topPos.X + 0.5f, topPos.Y + 0.5f, topPos.Z + 0.5f);
-                                            bool playerClearOfTop = Vector3.Distance(camera.position + new Vector3(0, 0.5f, 0), pPosTop) > 0.8f;
-
-                                            if (canPlaceTop && playerClearOfTop)
+                                            if (canPlaceTop)
                                             {
-                                                // Ставим НИЗ (Data = 0)
                                                 world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type, 0);
-                                                // Ставим ВЕРХ (Data = 1)
                                                 world.SetBlock(topPos.X, topPos.Y, topPos.Z, current.Type, 1);
-
                                                 audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                                 inventory.ConsumeItem(selectedHotbarSlot, 1);
                                             }

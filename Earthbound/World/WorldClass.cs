@@ -449,6 +449,8 @@ namespace EarthBound.World
                 if (lz < 0) lz += Chunk.SIZE;
 
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
+                lighting.UpdateLightAt(new Vector3i(x, y, z));
+
                 QueueUpdate(coord);
 
                 ScheduleFluidUpdate(new Vector3i(x, y, z));
@@ -465,19 +467,22 @@ namespace EarthBound.World
         public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
         public byte GetBlockData(Vector3 pos)
         {
-            int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
-            int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
+            int bx = (int)MathF.Floor(pos.X + 0.5f);
+            int by = (int)MathF.Floor(pos.Y + 0.5f);
+            int bz = (int)MathF.Floor(pos.Z + 0.5f);
+            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
+            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
             Vector2i chunkCoord = new Vector2i(cx, cz);
+
             if (Chunks.ContainsKey(chunkCoord))
             {
-                int lx = (int)pos.X - (cx * Chunk.SIZE);
-                int lz = (int)pos.Z - (cz * Chunk.SIZE);
-                if (lx < 0) lx += Chunk.SIZE;
-                if (lz < 0) lz += Chunk.SIZE;
-                return Chunks[chunkCoord].GetBlockData(lx, (int)pos.Y, lz);
+                int lx = bx - (cx * Chunk.SIZE);
+                int lz = bz - (cz * Chunk.SIZE);
+                return Chunks[chunkCoord].GetBlockData(lx, by, lz);
             }
             return 0;
         }
+
 
         private void QueueUpdate(Vector2i coord)
         {
@@ -496,21 +501,23 @@ namespace EarthBound.World
 
         public BlockType GetBlock(Vector3 pos)
         {
-            int cx = (int)Math.Floor(pos.X / Chunk.SIZE);
-            int cz = (int)Math.Floor(pos.Z / Chunk.SIZE);
+            // +0.5f нужен, потому что центры блоков находятся на целых числах!
+            int bx = (int)MathF.Floor(pos.X + 0.5f);
+            int by = (int)MathF.Floor(pos.Y + 0.5f);
+            int bz = (int)MathF.Floor(pos.Z + 0.5f);
+            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
+            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
             Vector2i chunkCoord = new Vector2i(cx, cz);
 
             if (Chunks.ContainsKey(chunkCoord))
             {
-                int lx = (int)pos.X - (cx * Chunk.SIZE);
-                int lz = (int)pos.Z - (cz * Chunk.SIZE);
-                if (lx < 0) lx += Chunk.SIZE;
-                if (lz < 0) lz += Chunk.SIZE;
-                int ly = (int)Math.Floor(pos.Y);
-                return Chunks[chunkCoord].GetBlockType(lx, ly, lz);
+                int lx = bx - (cx * Chunk.SIZE);
+                int lz = bz - (cz * Chunk.SIZE);
+                return Chunks[chunkCoord].GetBlockType(lx, by, lz);
             }
             return BlockType.AIR;
         }
+
 
         public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {

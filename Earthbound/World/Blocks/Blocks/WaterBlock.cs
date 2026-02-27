@@ -15,6 +15,7 @@ namespace EarthBound.World.Blocks
         public override float Hardness => 100f;
         public override int LightEmission => 0;
 
+        public override int Opacity => 2;
         protected override bool ShouldDrawFace(Block neighbor)
         {
             if (neighbor.GetType() == this.GetType()) return false;
