@@ -906,8 +906,8 @@ namespace EarthBound
 
             float panelW = 176 * scale;
             float panelH = 166 * scale;
-            float panelX = (Size.X - panelW) / 2;
-            float panelY = (Size.Y - panelH) / 2;
+            float panelX = (ClientSize.X - panelW) / 2;
+            float panelY = (ClientSize.Y - panelH) / 2;
 
             // 1. Координаты Инвентаря
             float gridStartX = panelX + (7 * scale);
@@ -1398,8 +1398,9 @@ namespace EarthBound
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing)
             {
-                uiRenderer.RenderCrosshair(Size.X, Size.Y);
-                uiRenderer.RenderHearts(playerHealth, 20, Size.X, Size.Y);
+                uiRenderer.RenderCrosshair(ClientSize.X, ClientSize.Y);
+                uiRenderer.RenderHearts(playerHealth, 20, ClientSize.X, ClientSize.Y);
+
 
                 // --- FIRE OVERLAY ---
                 if (isBurning)
@@ -1430,17 +1431,18 @@ namespace EarthBound
             if (CurrentState == GameState.InventoryOpen)
             {
                 // Рисуем инвентарь с крафтом 2x2
-                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, true, textRenderer, Size.X, Size.Y, globalTextureArray, lastHoverType, lastHoverIdx);
+                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, true, textRenderer, ClientSize.X, ClientSize.Y, globalTextureArray, lastHoverType, lastHoverIdx);
             }
             else if (CurrentState == GameState.WorkbenchOpen)
             {
                 // Рисуем верстак 3x3
-                uiRenderer.RenderWorkbench(inventory, textRenderer, Size.X, Size.Y, globalTextureArray, lastHoverType, lastHoverIdx);
+                uiRenderer.RenderWorkbench(inventory, textRenderer, ClientSize.X, ClientSize.Y, globalTextureArray, lastHoverType, lastHoverIdx);
             }
             else
             {
-                // Просто играем: Рисуем только хотбар (false = не показывать полный инвентарь)
-                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, false, textRenderer, Size.X, Size.Y, globalTextureArray, -1, -1);
+                // Просто играем: Рисуем только хотбар
+                uiRenderer.RenderInventory(inventory, selectedHotbarSlot, false, textRenderer, ClientSize.X, ClientSize.Y, globalTextureArray, -1, -1);
+
                 if ((CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && inventory.DragStack != null)
                 {
                     uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);

@@ -1022,36 +1022,42 @@ namespace EarthBound
                             musicTimer = 300f + (float)new Random().NextDouble() * 300f;
                         }
 
-                        // --- WATER AMBIENCE LOGIC ---
+                        // --- WATER AMBIENCE LOGIC (Continuous) ---
                         waterAmbienceTimer += dt;
-                        if (waterAmbienceTimer > 0.5f) // Проверка 2 раза в секунду
+                        if (waterAmbienceTimer > 0.2f) // Проверяем 5 раз в секунду, чтобы не сажать FPS
                         {
                             waterAmbienceTimer = 0;
-                            bool nearWater = false;
 
-                            // Быстрая проверка 5x5 вокруг игрока
+                            int waterBlocksCount = 0;
+                            int radius = 4; // Радиус проверки
+
+                            // Быстрая проверка вокруг игрока
                             int px = (int)camera.position.X;
                             int py = (int)camera.position.Y;
                             int pz = (int)camera.position.Z;
 
-                            for (int x = -4; x <= 4; x += 2)
-                                for (int y = -2; y <= 2; y++)
-                                    for (int z = -4; z <= 4; z += 2)
+                            for (int x = -radius; x <= radius; x++)
+                            {
+                                for (int y = -2; y <= 2; y++) // По высоте проверяем меньше
+                                {
+                                    for (int z = -radius; z <= radius; z++)
                                     {
                                         if (world.GetBlock(new Vector3(px + x, py + y, pz + z)) == BlockType.WATER)
                                         {
-                                            nearWater = true;
-                                            x = 10; y = 10; z = 10; // Break loops
+                                            waterBlocksCount++;
+                                            // Если нашли достаточно много воды, выходим из циклов для оптимизации
+                                            if (waterBlocksCount >= 10) goto MaxWaterFound;
                                         }
                                     }
-
-                            // Управление звуком воды через OpenAL напрямую (через AudioSystem)
-                            // Т.к. PlaySound создает новый источник, здесь мы делаем упрощенно:
-                            // Просто играем звук, если рядом вода, но редко (эмуляция всплесков)
-                            if (nearWater && new Random().NextDouble() < 0.15)
-                            {
-                                audio.PlaySound("assets/audio/sfx/water/Nearby_With_Water-Stream01.wav", camera.position, 1.0f, 0.25f, 10f);
+                                }
                             }
+
+                        MaxWaterFound:
+                            // Рассчитываем громкость: 0 блоков = 0.0, 10 блоков = 0.5 (макс громкость для фона)
+                            float targetVol = Math.Clamp(waterBlocksCount / 20.0f, 0.0f, 0.5f);
+
+                            // Передаем в аудиосистему
+                            audio.UpdateWaterAmbience(targetVol);
                         }
                         // Чанки обновляем каждый кадр для плавности загрузки
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
@@ -2902,11 +2908,15 @@ using OpenTK.Mathematics;
 using NVorbis;
 using EarthBound.World;
 namespace EarthBound.Audio
+
 {
     public class AudioSystem : IDisposable
     {
         private ALDevice device;
         private ALContext context;
+        private int waterSource;
+        private int waterBuffer;
+        private bool isWaterPlaying = false;
 
         // Cache for loaded sound buffers (FilePath -> BufferID)
         private Dictionary<string, int> bufferCache = new Dictionary<string, int>();
@@ -2958,6 +2968,15 @@ namespace EarthBound.Audio
 
                 Console.WriteLine("[AUDIO] System Initialized.");
                 LoadLibrary();
+                // --- WATER INIT ---
+                waterSource = AL.GenSource();
+                AL.Source(waterSource, ALSourceb.Looping, true);
+                AL.Source(waterSource, ALSourceb.SourceRelative, true); // Делает звук 2D (в голове)
+                AL.Source(waterSource, ALSource3f.Position, 0, 0, 0);
+
+                // Загружаем звук (Убедись, что файл существует и он .ogg!)
+                waterBuffer = GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.ogg");
+                // ------------------
                 musicSource = AL.GenSource();
                 AL.Source(musicSource, ALSourceb.Looping, false);
                 musicBuffer = GetBuffer("assets/audio/music/loop.ogg");
@@ -2986,21 +3005,6 @@ namespace EarthBound.Audio
                         foreach (var f in files) GetBuffer(f);
                     }
                 }
-            }
-
-            // 2. Загрузка звуков листвы (Foliage) вручную
-            string foliagePath = "blocks/foliage";
-            if (Directory.Exists("assets/" + foliagePath) || Directory.Exists(foliagePath))
-            {
-                List<string> leavesSounds = new List<string>();
-                // Добавляем файлы, которые есть в списке файлов пользователя
-                leavesSounds.Add("blocks/foliage/Foliage01.wav");
-                leavesSounds.Add("blocks/foliage/Foliage02.wav");
-                leavesSounds.Add("blocks/foliage/Foliage03.wav");
-                leavesSounds.Add("blocks/foliage/Foliage04.wav");
-
-                footstepLibrary["leaves"] = leavesSounds; // Создаем категорию 'leaves'
-                foreach (var f in leavesSounds) GetBuffer(f);
             }
 
             // 3. Предзагрузка спец. звуков
@@ -3318,19 +3322,56 @@ namespace EarthBound.Audio
                 }
             }
         }
+        public void UpdateWaterAmbience(float volumeTarget)
+        {
+            if (waterBuffer == 0) return;
 
+            // Умножаем на общую громкость из настроек
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+
+            if (finalVolume > 0.01f)
+            {
+                // Если звук не играет, запускаем
+                if (!isWaterPlaying)
+                {
+                    AL.Source(waterSource, ALSourcei.Buffer, waterBuffer);
+                    AL.SourcePlay(waterSource);
+                    isWaterPlaying = true;
+                }
+                // Обновляем громкость
+                AL.Source(waterSource, ALSourcef.Gain, finalVolume);
+            }
+            else
+            {
+                // Если громкость 0, останавливаем
+                if (isWaterPlaying)
+                {
+                    AL.SourceStop(waterSource);
+                    isWaterPlaying = false;
+                }
+            }
+        }
         public void Dispose()
         {
+            // 1. Сначала удаляем обычные источники
             foreach (var s in sources) AL.DeleteSource(s);
+
+            // 2. Удаляем источник воды (ВСТАВЛЯЕМ СЮДА)
+            AL.SourceStop(waterSource); // На всякий случай останавливаем
+            AL.DeleteSource(waterSource);
+
+            // 3. Удаляем источник музыки
+            AL.SourceStop(musicSource);
+            AL.DeleteSource(musicSource);
+
+            // 4. Удаляем буферы
             foreach (var b in bufferCache.Values) AL.DeleteBuffer(b);
 
+            // 5. И только В КОНЦЕ уничтожаем контекст и устройство
             if (context != ALContext.Null)
             {
                 ALC.MakeContextCurrent(ALContext.Null);
                 ALC.DestroyContext(context);
-                AL.SourceStop(musicSource);
-                AL.DeleteSource(musicSource);
-
             }
             if (device != ALDevice.Null)
             {

@@ -370,13 +370,20 @@ namespace EarthBound.UI
             {
                 float hudW = 182 * scale;
                 float hudH = 22 * scale;
-                float hudX = (sw - hudW) / 2;
-                float hudY = sh - hudH - 10;
+
+                // ФИКС МЫЛА И СЪЕЗЖАНИЯ: жестко кастуем в (int), чтобы привязать к пикселям!
+                float hudX = (int)((sw - hudW) / 2.0f);
+                float hudY = (int)(sh - hudH - (10 * scale));
 
                 RenderQuad(hudX, hudY, hudW, hudH, TexHotbar, Vector3.One, 1f, new Vector2(1, 1));
 
-                float selX = hudX + (selectedSlot * 20 * scale) - (1 * scale);
-                DrawRect(selX + (2 * scale), hudY - (1 * scale), 22 * scale, 24 * scale, new Vector3(1, 1, 1), 0.25f);
+                // Ставим выделение ТОЧНО ТУДА ЖЕ, где рисуется сам предмет (отступ 3).
+                // Размер 16 идеально впишется во внутренний темный квадрат слота.
+                float selX = hudX + (3 * scale) + (selectedSlot * 20 * scale);
+                float selY = hudY + (3 * scale);
+                float selSize = 16 * scale;
+
+                DrawRect(selX, selY, selSize, selSize, new Vector3(1, 1, 1), 0.25f);
 
                 for (int i = 0; i < InventorySystem.HOTBAR_SIZE; i++)
                 {
