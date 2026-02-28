@@ -318,13 +318,15 @@ namespace EarthBound.World
                             chunk.SetBlock(x, surfaceY - d, z, fill);
                     }
 
-                    // --- ИСПРАВЛЕНИЕ: ЛЕДЯНЫЕ ОКЕАНЫ ---
-                    // Увеличили порог холода для воды до 0.45 (для земли он 0.3).
-                    // Это значит, что вода замерзнет ДАЖЕ если берег еще зеленый (переходная зона).
-                    // Вокруг снежного биома теперь всегда будет лед.
-                    if (underwater && temp < 0.45f && surfaceY + 1 == OceanLevel)
+                    // --- ИСПРАВЛЕНИЕ: ЛЕДЯНЫЕ ОКЕАНЫ (ПОЛНЫЙ ФРИЗ) ---
+                    // Если биом холодный, мы просто проверяем блок на высоте уровня моря (OceanLevel).
+                    // Нам плевать, насколько глубоко там дно. Если там вода — превращаем её в лед!
+                    if (temp < 0.45f)
                     {
-                        chunk.SetBlock(x, OceanLevel, z, BlockType.ICE);
+                        if (chunk.GetBlockType(x, OceanLevel, z) == BlockType.WATER)
+                        {
+                            chunk.SetBlock(x, OceanLevel, z, BlockType.ICE);
+                        }
                     }
                 }
             }
@@ -348,10 +350,25 @@ namespace EarthBound.World
             else if (hum > 8) treeCount = 10;
             else treeCount = 1;
 
+            // Список уже поставленных деревьев в этом чанке
+            List<Vector2> placedTrees = new List<Vector2>();
+
             for (int i = 0; i < treeCount; i++)
             {
                 int x = rnd.Next(3, Chunk.SIZE - 3);
                 int z = rnd.Next(3, Chunk.SIZE - 3);
+
+                // ПРОВЕРКА: Не слишком ли близко к другому дереву?
+                bool tooClose = false;
+                foreach (var pos in placedTrees)
+                {
+                    if (Vector2.Distance(new Vector2(x, z), pos) < 4.0f)
+                    {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue; // Пропускаем, ищем другое место
 
                 for (int y = Chunk.HEIGHT - 5; y > OceanLevel; y--)
                 {
@@ -361,6 +378,7 @@ namespace EarthBound.World
                     if ((b == BlockType.GRASS || b == BlockType.DIRT || b == BlockType.SNOW) && up == BlockType.AIR)
                     {
                         GenerateTree(chunk, x, y + 1, z, rnd, snowy);
+                        placedTrees.Add(new Vector2(x, z)); // Запоминаем, что тут растет дерево
                         break;
                     }
                 }
@@ -396,35 +414,45 @@ namespace EarthBound.World
 
             if (snowy)
             {
-                // ЁЛКА (Для снежных биомов)
-                int leafStart = y + 1;
-                int top = y + h + 1;
-                int radius = 2;
+                // ИДЕАЛЬНАЯ СИММЕТРИЧНАЯ ЁЛКА
+                int leafStart = y + h - 4; // Листва начинается ниже верхушки
+                if (leafStart < y + 1) leafStart = y + 1; // Защита для низких деревьев
 
-                for (int ly = leafStart; ly <= top; ly++)
+                int top = y + h - 1; // Верхний блок ствола
+                int radius = 1;
+
+                // 1. Самая верхушка (Шпиль из 1 блока листвы + снег)
+                if (top + 1 < Chunk.HEIGHT)
                 {
-                    if (ly == top) radius = 0;
-                    else if ((ly - leafStart) % 2 == 0) radius = 2;
-                    else radius = 1;
+                    chunk.SetBlock(x, top + 1, z, BlockType.LEAVES);
+                    chunk.SetBlock(x, top + 2, z, BlockType.SNOW_LAYER);
+                }
 
+                // 2. Слои веток (идем сверху вниз)
+                for (int ly = top; ly >= leafStart; ly--)
+                {
                     for (int lx = x - radius; lx <= x + radius; lx++)
                     {
                         for (int lz = z - radius; lz <= z + radius; lz++)
                         {
-                            if (lx == x && lz == z && ly < y + h) continue;
-                            if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius && radius > 0 && rnd.NextDouble() > 0.5) continue; // Срезаем углы
+                            // Срезаем углы жестко и симметрично (без рандома!)
+                            if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius) continue;
 
                             if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
                             {
                                 if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
                                 {
                                     chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
-                                    if (ly + 1 < Chunk.HEIGHT && rnd.NextDouble() < 0.6)
+
+                                    // Снег на ветках ложится красивой шапкой
+                                    if (ly + 1 < Chunk.HEIGHT && chunk.GetBlockType(lx, ly + 1, lz) == BlockType.AIR && rnd.NextDouble() < 0.7)
                                         chunk.SetBlock(lx, ly + 1, lz, BlockType.SNOW_LAYER);
                                 }
                             }
                         }
                     }
+                    // Чередуем радиус 1 и 2, чтобы ёлка расширялась книзу конусом
+                    radius = (radius == 1) ? 2 : 1;
                 }
             }
             else

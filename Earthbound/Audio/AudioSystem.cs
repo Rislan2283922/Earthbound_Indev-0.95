@@ -296,7 +296,26 @@ namespace EarthBound.Audio
             // Requires Source tracking, skipping for optimization
         }
 
+        public void PlayGameMusic(string file, float baseVolume)
+        {
+            int buffer = GetBuffer(file);
+            if (buffer == 0) return;
 
+            // Останавливаем старую музыку (например, из меню)
+            AL.SourceStop(musicSource);
+
+            // Настраиваем новый трек
+            AL.Source(musicSource, ALSourcei.Buffer, buffer);
+            AL.Source(musicSource, ALSourceb.Looping, false);
+
+            // Сразу применяем громкость именно МУЗЫКИ из настроек
+            currentMusicGain = baseVolume * Settings.MusicVolume;
+            AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
+
+            AL.SourcePlay(musicSource);
+            isMusicPlaying = true;
+            timeSinceLastMusic = 0.0f;
+        }
 
         public void UpdateMusic(float dt, bool isMenu, float volumeSetting)
         {

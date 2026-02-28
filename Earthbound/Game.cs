@@ -537,9 +537,8 @@ namespace EarthBound
                         musicTimer -= dt;
                         if (musicTimer <= 0)
                         {
-                            // Запускаем трек (один раз)
-                            audio.PlaySound("assets/audio/music/minecraft_track (1).ogg", camera.position, 1.0f, 0.35f, 100f); // Volume 0.35
-                                                                                                                               // Сброс таймера (от 5 до 10 минут)
+                            // ИСПОЛЬЗУЕМ НОВЫЙ МЕТОД (0.35f - это базовая громкость трека)
+                            audio.PlayGameMusic("assets/audio/music/minecraft_track (1).ogg", 0.35f);
                             musicTimer = 300f + (float)new Random().NextDouble() * 300f;
                         }
 

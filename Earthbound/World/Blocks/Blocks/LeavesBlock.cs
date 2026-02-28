@@ -9,7 +9,7 @@ namespace EarthBound.World.Blocks
         public const int Index = 6;
         public override bool IsTransparent => true;
         public override string DisplayName => "Leaves";
-        public override string SoundCategory => "leaves";
+        public override string SoundCategory => "foliage";
         public override float Hardness => 0.2f;
         public override bool IsFlammable => true;
         
