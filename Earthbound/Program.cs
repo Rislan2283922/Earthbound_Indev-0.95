@@ -29,7 +29,7 @@ namespace EarthBound
             fileOut.Write(value);
         }
 
-        public override void WriteLine(string value)
+        public override void WriteLine(string? value)
         {
             string log = $"[{DateTime.Now:HH:mm:ss.fff}] {value}";
             originalOut.WriteLine(log);

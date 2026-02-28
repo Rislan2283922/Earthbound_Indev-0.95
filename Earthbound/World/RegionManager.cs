@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using OpenTK.Mathematics;
 
@@ -8,7 +9,7 @@ namespace EarthBound.World
     internal static class RegionManager
     {
         // === СОХРАНЕНИЕ ===
-        public static void SaveChunks(string worldFolder, Dictionary<Vector2i, Chunk> activeChunks)
+        public static void SaveChunks(string worldFolder, ConcurrentDictionary<Vector2i, Chunk> activeChunks)
         {
             string regionPath = Path.Combine("saves", worldFolder, "regions");
             if (!Directory.Exists(regionPath)) Directory.CreateDirectory(regionPath);
@@ -100,7 +101,7 @@ namespace EarthBound.World
         }
 
         // === ЗАГРУЗКА ===
-        public static void LoadRegion(string worldFolder, int rX, int rZ, Dictionary<Vector2i, Chunk> loadedChunks)
+        public static void LoadRegion(string worldFolder, int rX, int rZ, ConcurrentDictionary<Vector2i, Chunk> loadedChunks)
         {
             string path = Path.Combine("saves", worldFolder, "regions", $"r.{rX}.{rZ}.bin");
             if (!File.Exists(path)) return;

@@ -24,14 +24,16 @@ namespace EarthBound.World
     public class WorldClass
 
     {
-        public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
+        public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        // --- МУЛЬТИПОТОЧНОСТЬ ---
+        // --- МУЛЬТИПОТОЧНОСТЬ НА 4 ЯДРА ---
         private ConcurrentQueue<Chunk> chunksReadyToUpload = new ConcurrentQueue<Chunk>();
-        private bool isMeshing = false;
-        // ------------------------
+        private int activeMeshTasks = 0;
+        private const int MAX_MESH_TASKS = 3; // 3 ядра пашут над чанками, 1 ядро тащит саму игру
+        // ----------------------------------
+        
         private ViewFrustum viewFrustum = new ViewFrustum();
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
@@ -150,7 +152,7 @@ namespace EarthBound.World
                 Chunk c = new Chunk(coord);
                 // Генерация блоков (ландшафт, руды, пещеры)
                 c.GenerateBlocks(this);
-                Chunks.Add(coord, c);
+                Chunks.TryAdd(coord, c);
                 justCreated = true;
                 needsLightCalc = true;
             }
@@ -251,20 +253,19 @@ namespace EarthBound.World
                 uploadsThisFrame++;
             }
 
-            // 2. ФОНОВАЯ СБОРКА МЕША (Не тормозит игру!)
-            // Если сейчас ничего не собирается и есть чанки в очереди
-            if (!isMeshing && chunksToBuildMesh.Count > 0)
+            // 2. МУЛЬТИПОТОЧНАЯ СБОРКА НА НЕСКОЛЬКО ЯДЕР
+            // Запускаем новые задачи, пока не упремся в лимит потоков
+            while (activeMeshTasks < MAX_MESH_TASKS && chunksToBuildMesh.Count > 0)
             {
                 Chunk c = chunksToBuildMesh.Dequeue();
-                isMeshing = true;
+                System.Threading.Interlocked.Increment(ref activeMeshTasks); // Безопасно +1
 
-                // Запускаем сборку в параллельном потоке процессора
                 Task.Run(() =>
                 {
                     try
                     {
-                        c.BuildMesh(this);
-                        chunksReadyToUpload.Enqueue(c); // Отправляем на отрисовку
+                        c.BuildMesh(this); // Выполняется на свободном ядре!
+                        chunksReadyToUpload.Enqueue(c);
                     }
                     catch (Exception ex)
                     {
@@ -272,7 +273,7 @@ namespace EarthBound.World
                     }
                     finally
                     {
-                        isMeshing = false; // Освобождаем воркер
+                        System.Threading.Interlocked.Decrement(ref activeMeshTasks); // Безопасно -1
                     }
                 });
             }
