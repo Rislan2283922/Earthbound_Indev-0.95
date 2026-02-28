@@ -42,6 +42,9 @@ namespace EarthBound.World
         private ChunkBlock[,,] chunkBlocks;
         public bool HasFire = false;
 
+        public bool HasSolidMesh = false;
+        public bool HasWaterMesh = false;
+
         public Chunk(Vector2i coord)
         {
             this.Coord = coord;
@@ -254,7 +257,10 @@ namespace EarthBound.World
 
         public void UploadBuffers()
         {
-            if (solidVerts.Count > 0)
+            HasSolidMesh = solidVerts.Count > 0;
+            HasWaterMesh = waterVerts.Count > 0;
+
+            if (HasSolidMesh)
             {
                 if (vaoSolid == null) vaoSolid = new VAO();
                 vaoSolid.Bind();
@@ -265,7 +271,7 @@ namespace EarthBound.World
                 if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
                 vaoSolid.Unbind();
             }
-            if (waterVerts.Count > 0)
+            if (HasWaterMesh)
             {
                 if (vaoWater == null) vaoWater = new VAO();
                 vaoWater.Bind();

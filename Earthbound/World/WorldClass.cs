@@ -4,6 +4,8 @@ using OpenTK.Mathematics;
 using System.Collections.Generic;
 using System;
 using System.IO;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
 
 namespace EarthBound.World
 {
@@ -25,6 +27,11 @@ namespace EarthBound.World
         public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
         private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
         private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
+
+        // --- МУЛЬТИПОТОЧНОСТЬ ---
+        private ConcurrentQueue<Chunk> chunksReadyToUpload = new ConcurrentQueue<Chunk>();
+        private bool isMeshing = false;
+        // ------------------------
         private ViewFrustum viewFrustum = new ViewFrustum();
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
@@ -235,13 +242,42 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            if (chunksToBuildMesh.Count > 0)
+            // 1. ВЫГРУЗКА В ВИДЕОКАРТУ (Выполняется в главном потоке мгновенно)
+            // Выгружаем максимум 2 чанка за кадр, чтобы не нагружать шину слабой видеокарты
+            int uploadsThisFrame = 0;
+            while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
-                Chunk c = chunksToBuildMesh.Dequeue();
-                c.BuildMesh(this);
-                c.UploadBuffers();
+                readyChunk.UploadBuffers();
+                uploadsThisFrame++;
             }
 
+            // 2. ФОНОВАЯ СБОРКА МЕША (Не тормозит игру!)
+            // Если сейчас ничего не собирается и есть чанки в очереди
+            if (!isMeshing && chunksToBuildMesh.Count > 0)
+            {
+                Chunk c = chunksToBuildMesh.Dequeue();
+                isMeshing = true;
+
+                // Запускаем сборку в параллельном потоке процессора
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        c.BuildMesh(this);
+                        chunksReadyToUpload.Enqueue(c); // Отправляем на отрисовку
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[ASYNC MESH ERROR] {ex.Message}");
+                    }
+                    finally
+                    {
+                        isMeshing = false; // Освобождаем воркер
+                    }
+                });
+            }
+
+            // 3. ПОИСК НОВЫХ ЧАНКОВ (Осталось как было)
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
@@ -250,12 +286,12 @@ namespace EarthBound.World
                     if (!Chunks.ContainsKey(coord))
                     {
                         LoadOrGenerateChunk(coord);
-                        chunksToBuildMesh.Enqueue(Chunks[coord]);
+                        QueueUpdate(Chunks[coord].Coord); // Отправляем на пересчет
                         QueueUpdate(new Vector2i(x + 1, z));
                         QueueUpdate(new Vector2i(x - 1, z));
                         QueueUpdate(new Vector2i(x, z + 1));
                         QueueUpdate(new Vector2i(x, z - 1));
-                        return;
+                        return; // Загружаем по 1 чанку за кадр
                     }
                 }
             }
@@ -529,24 +565,23 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            // Оптимизация: квадрат дистанции рендера
             float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
             float maxSq = maxDist * maxDist;
 
             foreach (var c in Chunks.Values)
             {
-                // 1. Проверка дистанции (быстро)
-                // Используем центр чанка по X/Z и высоту игрока для Y, чтобы не отсекать чанки под ногами
+                if (!c.HasSolidMesh) continue; // ОПТИМИЗАЦИЯ: ПРОПУСКАЕМ ПУСТЫЕ ЧАНКИ СРАЗУ
+
                 Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
                 if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
 
-                // 2. Frustum Culling по AABB (быстро)
                 if (viewFrustum.Intersects(c.AABB))
                 {
                     c.RenderSolid(shader);
                 }
             }
         }
+
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             shader.Bind();
@@ -557,6 +592,8 @@ namespace EarthBound.World
 
             foreach (var c in Chunks.Values)
             {
+                if (!c.HasWaterMesh) continue; // ОПТИМИЗАЦИЯ: ПРОПУСКАЕМ СУХИЕ ЧАНКИ СРАЗУ
+
                 Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
                 if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
 
