@@ -156,7 +156,11 @@ namespace EarthBound
             DamageFlash = 0.8f; // Bright red flash
             DamageTilt = 10.0f; // Tilt left
         }
-
+        // Сброс мыши при выходе из меню, чтобы камеру не дергало
+        public void ResetMouse()
+        {
+            firstMove = true;
+        }
         public void Reset()
         {
             velocity = Vector3.Zero;

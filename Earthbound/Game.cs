@@ -879,6 +879,7 @@ namespace EarthBound
                             {
                                 inventory.AddItem(inventory.CraftingGrid[i].Type, inventory.CraftingGrid[i].Count);
                                 inventory.CraftingGrid[i] = null;
+
                             }
                         }
                         inventory.CraftResult = null;
@@ -891,6 +892,7 @@ namespace EarthBound
                         }
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
                     }
                     if (inventory.DragStack != null)
                     {
@@ -913,6 +915,7 @@ namespace EarthBound
                         }
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
                     }
                     // Render dragged item on top
                     if (inventory.DragStack != null)
@@ -927,6 +930,7 @@ namespace EarthBound
                     {
                         CurrentState = GameState.Playing;
                         CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
                     }
                     break;
             }
@@ -2001,6 +2005,7 @@ namespace EarthBound
             {
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
+                camera.ResetMouse();
             }
 
             // --- NEW SETTINGS BUTTON ---
