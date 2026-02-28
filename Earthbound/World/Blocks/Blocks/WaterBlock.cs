@@ -25,7 +25,7 @@ namespace EarthBound.World.Blocks
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
             ChunkBlock me = chunk.GetChunkBlockData(localPos.X, localPos.Y, localPos.Z);
-            float drop = (me.Data > 0 && me.Data < 8) ? me.Data * 0.1f : 0.0f;
+            float drop = (me.Data > 0 && me.Data < 8) ? (8 - me.Data) * 0.12f : 0.0f;
 
             CheckFluidFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
             CheckFluidFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);

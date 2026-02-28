@@ -22,18 +22,21 @@ namespace EarthBound.World
     }
 
     public class WorldClass
-
     {
+        // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
-        private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
-        private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
 
-        // --- МУЛЬТИПОТОЧНОСТЬ НА 4 ЯДРА ---
+        // 2. Потокобезопасные очереди для полной фоновой работы (СТАРЫЕ QUEUE УДАЛЕНЫ)
+        private ConcurrentQueue<Vector2i> chunksToGenerate = new ConcurrentQueue<Vector2i>();
+        private ConcurrentDictionary<Vector2i, byte> chunksBeingProcessed = new ConcurrentDictionary<Vector2i, byte>();
         private ConcurrentQueue<Chunk> chunksReadyToUpload = new ConcurrentQueue<Chunk>();
+        private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
+
+        // 3. Лимит потоков
         private int activeMeshTasks = 0;
-        private const int MAX_MESH_TASKS = 3; // 3 ядра пашут над чанками, 1 ядро тащит саму игру
-        // ----------------------------------
-        
+        private const int MAX_MESH_TASKS = 3;
+
+        // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
@@ -55,10 +58,9 @@ namespace EarthBound.World
         {
             this.worldName = worldName;
             lighting = new LightingEngine(this);
-
-            // Инициализация нового генератора
             Generator = new TerrainGenerator(seed);
         }
+
 
         public BiomeType GetBiome(float temp, float humidity, float heightNoise)
         {
@@ -119,9 +121,9 @@ namespace EarthBound.World
             }
             for (int i = 0; i < 4; i++)
             {
-                if (chunksToGenerate.Count > 0)
+                // Используем безопасный поточный метод TryDequeue
+                if (chunksToGenerate.TryDequeue(out Vector2i coord))
                 {
-                    Vector2i coord = chunksToGenerate.Dequeue();
                     LoadOrGenerateChunk(coord);
                     startGenCurrent++;
                 }
@@ -244,8 +246,7 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // 1. ВЫГРУЗКА В ВИДЕОКАРТУ (Выполняется в главном потоке мгновенно)
-            // Выгружаем максимум 2 чанка за кадр, чтобы не нагружать шину слабой видеокарты
+            // 1. ВЫГРУЗКА В GPU (Мгновенно, в главном потоке)
             int uploadsThisFrame = 0;
             while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
@@ -253,48 +254,84 @@ namespace EarthBound.World
                 uploadsThisFrame++;
             }
 
-            // 2. МУЛЬТИПОТОЧНАЯ СБОРКА НА НЕСКОЛЬКО ЯДЕР
-            // Запускаем новые задачи, пока не упремся в лимит потоков
-            while (activeMeshTasks < MAX_MESH_TASKS && chunksToBuildMesh.Count > 0)
-            {
-                Chunk c = chunksToBuildMesh.Dequeue();
-                System.Threading.Interlocked.Increment(ref activeMeshTasks); // Безопасно +1
-
-                Task.Run(() =>
-                {
-                    try
-                    {
-                        c.BuildMesh(this); // Выполняется на свободном ядре!
-                        chunksReadyToUpload.Enqueue(c);
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"[ASYNC MESH ERROR] {ex.Message}");
-                    }
-                    finally
-                    {
-                        System.Threading.Interlocked.Decrement(ref activeMeshTasks); // Безопасно -1
-                    }
-                });
-            }
-
-            // 3. ПОИСК НОВЫХ ЧАНКОВ (Осталось как было)
+            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Только сканируем)
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                 {
                     Vector2i coord = new Vector2i(x, z);
-                    if (!Chunks.ContainsKey(coord))
+                    // Если чанка нет и он еще не в процессе генерации
+                    if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
                     {
-                        LoadOrGenerateChunk(coord);
-                        QueueUpdate(Chunks[coord].Coord); // Отправляем на пересчет
-                        QueueUpdate(new Vector2i(x + 1, z));
-                        QueueUpdate(new Vector2i(x - 1, z));
-                        QueueUpdate(new Vector2i(x, z + 1));
-                        QueueUpdate(new Vector2i(x, z - 1));
-                        return; // Загружаем по 1 чанку за кадр
+                        chunksBeingProcessed.TryAdd(coord, 1);
+                        chunksToGenerate.Enqueue(coord);
                     }
                 }
+            }
+
+            // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
+            while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
+            {
+                cToUpdate.IsQueuedForRemesh = false; // СНИМАЕМ МЕТКУ! Теперь его можно будет обновить снова в будущем.
+
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        cToUpdate.BuildMesh(this);
+                        chunksReadyToUpload.Enqueue(cToUpdate);
+                    }
+                    catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
+                    finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
+                });
+            }
+
+            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
+            while (activeMeshTasks < MAX_MESH_TASKS && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            {
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        Chunk c = new Chunk(targetCoord);
+
+                        // Пытаемся загрузить из файла (если ты добавил чтение RegionManager)
+                        // Если нет, генерируем с нуля:
+                        c.GenerateBlocks(this);
+                        Chunks.TryAdd(targetCoord, c);
+                        // --- ФИКС ЩЕЛЕЙ: Заставляем старых соседей перерисовать свои границы ---
+                        QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
+                        QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
+                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
+                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
+                        // -----------------------------------------------------------------------
+                        // Просчет света (Самая тяжелая часть, теперь она в фоне!)
+                        lighting.InitializeSunlight(c);
+                        UpdateBorderLight(targetCoord, new Vector2i(1, 0));
+                        UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
+                        UpdateBorderLight(targetCoord, new Vector2i(0, 1));
+                        UpdateBorderLight(targetCoord, new Vector2i(0, -1));
+
+                        // Сборка 3D модели
+                        c.BuildMesh(this);
+
+                        // Отправляем готовый чанк в главный поток для отрисовки
+                        chunksReadyToUpload.Enqueue(c);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[WORKER ERROR] {ex.Message}");
+                    }
+                    finally
+                    {
+                        // Снимаем блок
+                        chunksBeingProcessed.TryRemove(targetCoord, out _);
+                        System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                    }
+                });
             }
         }
 
@@ -446,7 +483,7 @@ namespace EarthBound.World
 
             if (!BlocksManager.GetBlock(downBlock).IsSolid && downBlock != type)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 8);
+                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
                 return;
             }
             else if (downBlock == type) return;
@@ -527,8 +564,14 @@ namespace EarthBound.World
 
         private void QueueUpdate(Vector2i coord)
         {
-            if (Chunks.ContainsKey(coord) && !chunksToBuildMesh.Contains(Chunks[coord]))
-                chunksToBuildMesh.Enqueue(Chunks[coord]);
+            if (Chunks.TryGetValue(coord, out Chunk c))
+            {
+                if (!c.IsQueuedForRemesh) // Если он еще не в очереди
+                {
+                    c.IsQueuedForRemesh = true; // Ставим метку
+                    chunksToRemesh.Enqueue(c);
+                }
+            }
         }
 
         public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
@@ -566,15 +609,18 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
-            float maxSq = maxDist * maxDist;
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE + 16f);
+            maxDistSq *= maxDistSq;
 
-            foreach (var c in Chunks.Values)
+            foreach (var kvp in Chunks)
             {
-                if (!c.HasSolidMesh) continue; // ОПТИМИЗАЦИЯ: ПРОПУСКАЕМ ПУСТЫЕ ЧАНКИ СРАЗУ
+                Chunk c = kvp.Value;
+                if (!c.HasSolidMesh) continue; // Пропуск пустых чанков
 
-                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
-                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+                // Упрощенная проверка дистанции (2D, без учета высоты)
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
                 {
@@ -588,15 +634,17 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
-            float maxSq = maxDist * maxDist;
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE + 16f);
+            maxDistSq *= maxDistSq;
 
-            foreach (var c in Chunks.Values)
+            foreach (var kvp in Chunks)
             {
-                if (!c.HasWaterMesh) continue; // ОПТИМИЗАЦИЯ: ПРОПУСКАЕМ СУХИЕ ЧАНКИ СРАЗУ
+                Chunk c = kvp.Value;
+                if (!c.HasWaterMesh) continue; // Пропуск сухих чанков
 
-                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
-                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
                 {

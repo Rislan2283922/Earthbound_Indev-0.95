@@ -23,5 +23,18 @@ namespace EarthBound.Graphics
         public void Bind() { GL.BindBuffer(BufferTarget.ArrayBuffer, ID); }
         public void Unbind() { GL.BindBuffer(BufferTarget.ArrayBuffer, 0); }
         public void Delete() { GL.DeleteBuffer(ID); }
+        public void UpdateData(List<Vector3> data)
+        {
+            Bind();
+            var arr = data.ToArray();
+            GL.BufferData(BufferTarget.ArrayBuffer, arr.Length * Vector3.SizeInBytes, arr, BufferUsageHint.DynamicDraw);
+        }
+
+        public void UpdateData(List<Vector2> data)
+        {
+            Bind();
+            var arr = data.ToArray();
+            GL.BufferData(BufferTarget.ArrayBuffer, arr.Length * Vector2.SizeInBytes, arr, BufferUsageHint.DynamicDraw);
+        }
     }
 }

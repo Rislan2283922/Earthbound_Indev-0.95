@@ -45,6 +45,10 @@ namespace EarthBound.World
         public bool HasSolidMesh = false;
         public bool HasWaterMesh = false;
 
+        public bool IsQueuedForRemesh = false; // Защита от бесконечного обновления
+        private readonly object meshLock = new object(); // Блокировка для потоков
+
+
         public Chunk(Vector2i coord)
         {
             this.Coord = coord;
@@ -200,11 +204,22 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
-            solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear(); solidLightLevels.Clear();
-            solidIndexCount = 0;
-            waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear(); waterLightLevels.Clear();
-            waterIndexCount = 0;
-            HasFire = false;
+            // Создаем временные списки, чтобы не сломать рендер в главном потоке
+            List<Vector3> tSolidVerts = new List<Vector3>();
+            List<Vector3> tSolidUVs = new List<Vector3>();
+            List<Vector3> tSolidColors = new List<Vector3>();
+            List<Vector2> tSolidLightLevels = new List<Vector2>();
+            List<uint> tSolidIndices = new List<uint>();
+            uint tSolidIndexCount = 0;
+
+            List<Vector3> tWaterVerts = new List<Vector3>();
+            List<Vector3> tWaterUVs = new List<Vector3>();
+            List<Vector3> tWaterColors = new List<Vector3>();
+            List<Vector2> tWaterLightLevels = new List<Vector2>();
+            List<uint> tWaterIndices = new List<uint>();
+            uint tWaterIndexCount = 0;
+
+            bool tHasFire = false;
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -212,7 +227,7 @@ namespace EarthBound.World
                     {
                         ChunkBlock data = chunkBlocks[x, y, z];
                         if (data.Type == BlockType.AIR) continue;
-                        if (data.Type == BlockType.FIRE) HasFire = true;
+                        if (data.Type == BlockType.FIRE) tHasFire = true;
 
                         Block blockLogic = BlocksManager.GetBlock(data.Type);
                         Vector3 wPos = Position + new Vector3(x, y, z);
@@ -220,67 +235,113 @@ namespace EarthBound.World
 
                         if (blockLogic.IsTransparent && !blockLogic.IsSolid && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA))
                         {
-                            int startV = waterVerts.Count;
-                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, waterVerts, waterUVs, waterColors, waterLightLevels, world);
-                            int added = waterVerts.Count - startV;
+                            int startV = tWaterVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, tWaterVerts, tWaterUVs, tWaterColors, tWaterLightLevels, world);
+                            int added = tWaterVerts.Count - startV;
                             for (int i = 0; i < added; i += 4)
                             {
-                                waterIndices.Add(waterIndexCount + 0);
-                                waterIndices.Add(waterIndexCount + 1);
-                                waterIndices.Add(waterIndexCount + 2);
-                                waterIndices.Add(waterIndexCount + 2);
-                                waterIndices.Add(waterIndexCount + 3);
-                                waterIndices.Add(waterIndexCount + 0);
-                                waterIndexCount += 4;
+                                tWaterIndices.Add(tWaterIndexCount + 0);
+                                tWaterIndices.Add(tWaterIndexCount + 1);
+                                tWaterIndices.Add(tWaterIndexCount + 2);
+                                tWaterIndices.Add(tWaterIndexCount + 2);
+                                tWaterIndices.Add(tWaterIndexCount + 3);
+                                tWaterIndices.Add(tWaterIndexCount + 0);
+                                tWaterIndexCount += 4;
                             }
                         }
                         else
                         {
-                            int startV = solidVerts.Count;
-                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, solidVerts, solidUVs, solidColors, solidLightLevels, world);
-                            int added = solidVerts.Count - startV;
+                            int startV = tSolidVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, tSolidVerts, tSolidUVs, tSolidColors, tSolidLightLevels, world);
+                            int added = tSolidVerts.Count - startV;
                             for (int i = 0; i < added; i += 4)
                             {
-                                solidIndices.Add(solidIndexCount + 0);
-                                solidIndices.Add(solidIndexCount + 1);
-                                solidIndices.Add(solidIndexCount + 2);
-                                solidIndices.Add(solidIndexCount + 2);
-                                solidIndices.Add(solidIndexCount + 3);
-                                solidIndices.Add(solidIndexCount + 0);
-                                solidIndexCount += 4;
+                                tSolidIndices.Add(tSolidIndexCount + 0);
+                                tSolidIndices.Add(tSolidIndexCount + 1);
+                                tSolidIndices.Add(tSolidIndexCount + 2);
+                                tSolidIndices.Add(tSolidIndexCount + 2);
+                                tSolidIndices.Add(tSolidIndexCount + 3);
+                                tSolidIndices.Add(tSolidIndexCount + 0);
+                                tSolidIndexCount += 4;
                             }
                         }
                     }
+
+            // БЕЗОПАСНАЯ ПОДМЕНА ДАННЫХ (Блокируем поток на долю секунды)
+            lock (meshLock)
+            {
+                solidVerts = tSolidVerts;
+                solidUVs = tSolidUVs;
+                solidColors = tSolidColors;
+                solidLightLevels = tSolidLightLevels;
+                solidIndices = tSolidIndices;
+                solidIndexCount = tSolidIndexCount;
+
+                waterVerts = tWaterVerts;
+                waterUVs = tWaterUVs;
+                waterColors = tWaterColors;
+                waterLightLevels = tWaterLightLevels;
+                waterIndices = tWaterIndices;
+                waterIndexCount = tWaterIndexCount;
+
+                HasFire = tHasFire;
+            }
         }
 
         public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
         public void UploadBuffers()
         {
-            HasSolidMesh = solidVerts.Count > 0;
-            HasWaterMesh = waterVerts.Count > 0;
+            lock (meshLock)
+            {
+                HasSolidMesh = solidIndices.Count > 0;
+                HasWaterMesh = waterIndices.Count > 0;
 
-            if (HasSolidMesh)
-            {
-                if (vaoSolid == null) vaoSolid = new VAO();
-                vaoSolid.Bind();
-                if (vboSolidPos != null) vboSolidPos.Delete(); vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
-                if (vboSolidUV != null) vboSolidUV.Delete(); vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
-                if (vboSolidColor != null) vboSolidColor.Delete(); vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
-                if (vboSolidLight != null) vboSolidLight.Delete(); vboSolidLight = new VBO(solidLightLevels); vaoSolid.LinkToVAO(3, 2, vboSolidLight);
-                if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
-                vaoSolid.Unbind();
-            }
-            if (HasWaterMesh)
-            {
-                if (vaoWater == null) vaoWater = new VAO();
-                vaoWater.Bind();
-                if (vboWaterPos != null) vboWaterPos.Delete(); vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
-                if (vboWaterUV != null) vboWaterUV.Delete(); vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
-                if (vboWaterColor != null) vboWaterColor.Delete(); vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
-                if (vboWaterLight != null) vboWaterLight.Delete(); vboWaterLight = new VBO(waterLightLevels); vaoWater.LinkToVAO(3, 2, vboWaterLight);
-                if (iboWater != null) iboWater.Delete(); iboWater = new IBO(waterIndices);
-                vaoWater.Unbind();
+                if (HasSolidMesh)
+                {
+                    if (vaoSolid == null)
+                    {
+                        vaoSolid = new VAO();
+                        vaoSolid.Bind();
+                        vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
+                        vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
+                        vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
+                        vboSolidLight = new VBO(solidLightLevels); vaoSolid.LinkToVAO(3, 2, vboSolidLight);
+                        iboSolid = new IBO(solidIndices);
+                        vaoSolid.Unbind();
+                    }
+                    else
+                    {
+                        vboSolidPos.UpdateData(solidVerts);
+                        vboSolidUV.UpdateData(solidUVs);
+                        vboSolidColor.UpdateData(solidColors);
+                        vboSolidLight.UpdateData(solidLightLevels);
+                        iboSolid.UpdateData(solidIndices);
+                    }
+                }
+
+                if (HasWaterMesh)
+                {
+                    if (vaoWater == null)
+                    {
+                        vaoWater = new VAO();
+                        vaoWater.Bind();
+                        vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
+                        vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
+                        vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
+                        vboWaterLight = new VBO(waterLightLevels); vaoWater.LinkToVAO(3, 2, vboWaterLight);
+                        iboWater = new IBO(waterIndices);
+                        vaoWater.Unbind();
+                    }
+                    else
+                    {
+                        vboWaterPos.UpdateData(waterVerts);
+                        vboWaterUV.UpdateData(waterUVs);
+                        vboWaterColor.UpdateData(waterColors);
+                        vboWaterLight.UpdateData(waterLightLevels);
+                        iboWater.UpdateData(waterIndices);
+                    }
+                }
             }
         }
 

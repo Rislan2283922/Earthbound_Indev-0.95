@@ -589,6 +589,16 @@ namespace EarthBound
         private double oneSecondTimer = 0.0;
 
         private bool showDebugInfo = false; // Переключатель F3
+
+        // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! 
+        private System.Diagnostics.Stopwatch frameTimer = new System.Diagnostics.Stopwatch();
+        private System.Diagnostics.Stopwatch renderTimer = new System.Diagnostics.Stopwatch();
+        private System.Diagnostics.Stopwatch chunkUpdateTimer = new System.Diagnostics.Stopwatch();
+        private double totalUpdateTimeMs = 0;
+        private double totalRenderTimeMs = 0;
+        private double totalChunkUpdateTimeMs = 0;
+        // -----------------------------
+
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
         List<LicenseFile> licenseFiles = new List<LicenseFile>();
@@ -891,6 +901,7 @@ namespace EarthBound
 
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
+            frameTimer.Restart();
             base.OnUpdateFrame(args);
             bool isMenu = (CurrentState != GameState.Playing && CurrentState != GameState.Paused && CurrentState != GameState.InventoryOpen && CurrentState != GameState.Dead);
             audio.UpdateMusic((float)args.Time, isMenu, Settings.MusicVolume);
@@ -912,10 +923,24 @@ namespace EarthBound
             {
                 fps = frames;
                 tps = tickCounter;
+
+                // --- ПРОФИЛИРОВАНИЕ: ЛОГ КАЖДУЮ СЕКУНДУ ---
+                double avgUpdate = frames > 0 ? totalUpdateTimeMs / frames : 0;
+                double avgRender = frames > 0 ? totalRenderTimeMs / frames : 0;
+                double avgChunkUpdate = frames > 0 ? totalChunkUpdateTimeMs / frames : 0;
+
+                Console.WriteLine($"[PERFORMANCE] FPS: {fps} | TPS: {tps} | Update: {avgUpdate:0.00}ms | Render(CPU): {avgRender:0.00}ms | Chunks(Build Mesh): {avgChunkUpdate:0.00}ms");
+
+                totalUpdateTimeMs = 0;
+                totalRenderTimeMs = 0;
+                totalChunkUpdateTimeMs = 0;
+                // -------------------------------------------
+
                 frames = 0;
                 tickCounter = 0;
                 oneSecondTimer = 0;
             }
+
 
             // Переключение F3
             if (KeyboardState.IsKeyPressed(Keys.F3))
@@ -1114,8 +1139,12 @@ namespace EarthBound
                             audio.UpdateWaterAmbience(targetVol);
                         }
                         // Чанки обновляем каждый кадр для плавности загрузки
+                        chunkUpdateTimer.Restart();
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
+                        chunkUpdateTimer.Stop();
+                        totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
                     }
+
 
                     // Время обновляем плавно для неба
                     worldTime.Update(dt);
@@ -1467,6 +1496,9 @@ namespace EarthBound
                     }
                     break;
             }
+
+            frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
+            totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
         }
         private void ApplyDamage(float dmg)
         {
@@ -1787,6 +1819,7 @@ namespace EarthBound
 
         protected override void OnRenderFrame(FrameEventArgs args)
         {
+            renderTimer.Restart(); // СТАРТ ТАЙМЕРА РЕНДЕРА
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
             switch (CurrentState)
@@ -1844,7 +1877,10 @@ namespace EarthBound
             RenderVersionWatermark();
             // --------------------------------------------------------
 
-            Context.SwapBuffers();
+            renderTimer.Stop(); // ОСТАНАВЛИВАЕМ ДО VSYNC
+            totalRenderTimeMs += renderTimer.Elapsed.TotalMilliseconds;
+
+            Context.SwapBuffers(); // (VSync может тормозить поток, поэтому время замеряем до него)
         }
         private void RenderGame()
         {
@@ -2786,19 +2822,69 @@ namespace EarthBound
 START OF FILE "Program.cs"
 Program.cs
 "
-﻿namespace EarthBound
+﻿using System;
+using System.IO;
+using System.Text;
+
+namespace EarthBound
 {
+    public class DualWriter : TextWriter
+    {
+        private TextWriter originalOut;
+        private StreamWriter fileOut;
+
+        public DualWriter(string filePath)
+        {
+            originalOut = Console.Out;
+            fileOut = new StreamWriter(filePath, false, Encoding.UTF8) { AutoFlush = true };
+        }
+
+        public override Encoding Encoding => originalOut.Encoding;
+
+        public override void Write(char value)
+        {
+            originalOut.Write(value);
+            fileOut.Write(value);
+        }
+
+        public override void Write(string value)
+        {
+            originalOut.Write(value);
+            fileOut.Write(value);
+        }
+
+        public override void WriteLine(string? value)
+        {
+            string log = $"[{DateTime.Now:HH:mm:ss.fff}] {value}";
+            originalOut.WriteLine(log);
+            fileOut.WriteLine(log);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) fileOut.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     public class Program
     {
-        // Entry point of the program
+        static DualWriter dualWriter;
+
         static void Main(string[] args)
         {
-            // Creates game object and disposes of it after leaving the scope
-            using(Game game = new Game(1280, 720))
+            // Перехватываем вывод в лог-файл
+            dualWriter = new DualWriter("performance_log.txt");
+            Console.SetOut(dualWriter);
+            Console.WriteLine("=== GAME STARTED ===");
+
+            using (Game game = new Game(1280, 720))
             {
-                // running the game
                 game.Run();
             }
+
+            Console.WriteLine("=== GAME EXITED ===");
+            dualWriter.Dispose();
         }
     }
 }
@@ -3478,6 +3564,16 @@ namespace EarthBound.Audio
 }
 "
 
+START OF FILE "info.txt"
+f\assets\info.txt
+"
+Carbone Textures
+Use Carbone's texture
+anywhere.
+(16 × 16)
+
+"
+
 START OF FILE "IBO.cs"
 Graphics\IBO.cs
 "
@@ -3502,6 +3598,13 @@ namespace EarthBound.Graphics
         public void Bind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID); }
         public void Unbind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0); }
         public void Delete() { GL.DeleteBuffer(ID); }
+        public void UpdateData(List<uint> data)
+        {
+            Bind();
+            var arr = data.ToArray();
+            GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), arr, BufferUsageHint.DynamicDraw);
+        }
+
     }
 }
 
@@ -4608,6 +4711,19 @@ namespace EarthBound.Graphics
         public void Bind() { GL.BindBuffer(BufferTarget.ArrayBuffer, ID); }
         public void Unbind() { GL.BindBuffer(BufferTarget.ArrayBuffer, 0); }
         public void Delete() { GL.DeleteBuffer(ID); }
+        public void UpdateData(List<Vector3> data)
+        {
+            Bind();
+            var arr = data.ToArray();
+            GL.BufferData(BufferTarget.ArrayBuffer, arr.Length * Vector3.SizeInBytes, arr, BufferUsageHint.DynamicDraw);
+        }
+
+        public void UpdateData(List<Vector2> data)
+        {
+            Bind();
+            var arr = data.ToArray();
+            GL.BufferData(BufferTarget.ArrayBuffer, arr.Length * Vector2.SizeInBytes, arr, BufferUsageHint.DynamicDraw);
+        }
     }
 }
 "
@@ -5712,6 +5828,13 @@ namespace EarthBound.World
         private ChunkBlock[,,] chunkBlocks;
         public bool HasFire = false;
 
+        public bool HasSolidMesh = false;
+        public bool HasWaterMesh = false;
+
+        public bool IsQueuedForRemesh = false; // Защита от бесконечного обновления
+        private readonly object meshLock = new object(); // Блокировка для потоков
+
+
         public Chunk(Vector2i coord)
         {
             this.Coord = coord;
@@ -5867,11 +5990,22 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
-            solidVerts.Clear(); solidUVs.Clear(); solidColors.Clear(); solidIndices.Clear(); solidLightLevels.Clear();
-            solidIndexCount = 0;
-            waterVerts.Clear(); waterUVs.Clear(); waterColors.Clear(); waterIndices.Clear(); waterLightLevels.Clear();
-            waterIndexCount = 0;
-            HasFire = false;
+            // Создаем временные списки, чтобы не сломать рендер в главном потоке
+            List<Vector3> tSolidVerts = new List<Vector3>();
+            List<Vector3> tSolidUVs = new List<Vector3>();
+            List<Vector3> tSolidColors = new List<Vector3>();
+            List<Vector2> tSolidLightLevels = new List<Vector2>();
+            List<uint> tSolidIndices = new List<uint>();
+            uint tSolidIndexCount = 0;
+
+            List<Vector3> tWaterVerts = new List<Vector3>();
+            List<Vector3> tWaterUVs = new List<Vector3>();
+            List<Vector3> tWaterColors = new List<Vector3>();
+            List<Vector2> tWaterLightLevels = new List<Vector2>();
+            List<uint> tWaterIndices = new List<uint>();
+            uint tWaterIndexCount = 0;
+
+            bool tHasFire = false;
 
             for (int x = 0; x < SIZE; x++)
                 for (int y = 0; y < HEIGHT; y++)
@@ -5879,7 +6013,7 @@ namespace EarthBound.World
                     {
                         ChunkBlock data = chunkBlocks[x, y, z];
                         if (data.Type == BlockType.AIR) continue;
-                        if (data.Type == BlockType.FIRE) HasFire = true;
+                        if (data.Type == BlockType.FIRE) tHasFire = true;
 
                         Block blockLogic = BlocksManager.GetBlock(data.Type);
                         Vector3 wPos = Position + new Vector3(x, y, z);
@@ -5887,64 +6021,113 @@ namespace EarthBound.World
 
                         if (blockLogic.IsTransparent && !blockLogic.IsSolid && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA))
                         {
-                            int startV = waterVerts.Count;
-                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, waterVerts, waterUVs, waterColors, waterLightLevels, world);
-                            int added = waterVerts.Count - startV;
+                            int startV = tWaterVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, tWaterVerts, tWaterUVs, tWaterColors, tWaterLightLevels, world);
+                            int added = tWaterVerts.Count - startV;
                             for (int i = 0; i < added; i += 4)
                             {
-                                waterIndices.Add(waterIndexCount + 0);
-                                waterIndices.Add(waterIndexCount + 1);
-                                waterIndices.Add(waterIndexCount + 2);
-                                waterIndices.Add(waterIndexCount + 2);
-                                waterIndices.Add(waterIndexCount + 3);
-                                waterIndices.Add(waterIndexCount + 0);
-                                waterIndexCount += 4;
+                                tWaterIndices.Add(tWaterIndexCount + 0);
+                                tWaterIndices.Add(tWaterIndexCount + 1);
+                                tWaterIndices.Add(tWaterIndexCount + 2);
+                                tWaterIndices.Add(tWaterIndexCount + 2);
+                                tWaterIndices.Add(tWaterIndexCount + 3);
+                                tWaterIndices.Add(tWaterIndexCount + 0);
+                                tWaterIndexCount += 4;
                             }
                         }
                         else
                         {
-                            int startV = solidVerts.Count;
-                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, solidVerts, solidUVs, solidColors, solidLightLevels, world);
-                            int added = solidVerts.Count - startV;
+                            int startV = tSolidVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, tSolidVerts, tSolidUVs, tSolidColors, tSolidLightLevels, world);
+                            int added = tSolidVerts.Count - startV;
                             for (int i = 0; i < added; i += 4)
                             {
-                                solidIndices.Add(solidIndexCount + 0);
-                                solidIndices.Add(solidIndexCount + 1);
-                                solidIndices.Add(solidIndexCount + 2);
-                                solidIndices.Add(solidIndexCount + 2);
-                                solidIndices.Add(solidIndexCount + 3);
-                                solidIndices.Add(solidIndexCount + 0);
-                                solidIndexCount += 4;
+                                tSolidIndices.Add(tSolidIndexCount + 0);
+                                tSolidIndices.Add(tSolidIndexCount + 1);
+                                tSolidIndices.Add(tSolidIndexCount + 2);
+                                tSolidIndices.Add(tSolidIndexCount + 2);
+                                tSolidIndices.Add(tSolidIndexCount + 3);
+                                tSolidIndices.Add(tSolidIndexCount + 0);
+                                tSolidIndexCount += 4;
                             }
                         }
                     }
+
+            // БЕЗОПАСНАЯ ПОДМЕНА ДАННЫХ (Блокируем поток на долю секунды)
+            lock (meshLock)
+            {
+                solidVerts = tSolidVerts;
+                solidUVs = tSolidUVs;
+                solidColors = tSolidColors;
+                solidLightLevels = tSolidLightLevels;
+                solidIndices = tSolidIndices;
+                solidIndexCount = tSolidIndexCount;
+
+                waterVerts = tWaterVerts;
+                waterUVs = tWaterUVs;
+                waterColors = tWaterColors;
+                waterLightLevels = tWaterLightLevels;
+                waterIndices = tWaterIndices;
+                waterIndexCount = tWaterIndexCount;
+
+                HasFire = tHasFire;
+            }
         }
 
         public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
         public void UploadBuffers()
         {
-            if (solidVerts.Count > 0)
+            lock (meshLock)
             {
-                if (vaoSolid == null) vaoSolid = new VAO();
-                vaoSolid.Bind();
-                if (vboSolidPos != null) vboSolidPos.Delete(); vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
-                if (vboSolidUV != null) vboSolidUV.Delete(); vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
-                if (vboSolidColor != null) vboSolidColor.Delete(); vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
-                if (vboSolidLight != null) vboSolidLight.Delete(); vboSolidLight = new VBO(solidLightLevels); vaoSolid.LinkToVAO(3, 2, vboSolidLight);
-                if (iboSolid != null) iboSolid.Delete(); iboSolid = new IBO(solidIndices);
-                vaoSolid.Unbind();
-            }
-            if (waterVerts.Count > 0)
-            {
-                if (vaoWater == null) vaoWater = new VAO();
-                vaoWater.Bind();
-                if (vboWaterPos != null) vboWaterPos.Delete(); vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
-                if (vboWaterUV != null) vboWaterUV.Delete(); vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
-                if (vboWaterColor != null) vboWaterColor.Delete(); vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
-                if (vboWaterLight != null) vboWaterLight.Delete(); vboWaterLight = new VBO(waterLightLevels); vaoWater.LinkToVAO(3, 2, vboWaterLight);
-                if (iboWater != null) iboWater.Delete(); iboWater = new IBO(waterIndices);
-                vaoWater.Unbind();
+                HasSolidMesh = solidIndices.Count > 0;
+                HasWaterMesh = waterIndices.Count > 0;
+
+                if (HasSolidMesh)
+                {
+                    if (vaoSolid == null)
+                    {
+                        vaoSolid = new VAO();
+                        vaoSolid.Bind();
+                        vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
+                        vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
+                        vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
+                        vboSolidLight = new VBO(solidLightLevels); vaoSolid.LinkToVAO(3, 2, vboSolidLight);
+                        iboSolid = new IBO(solidIndices);
+                        vaoSolid.Unbind();
+                    }
+                    else
+                    {
+                        vboSolidPos.UpdateData(solidVerts);
+                        vboSolidUV.UpdateData(solidUVs);
+                        vboSolidColor.UpdateData(solidColors);
+                        vboSolidLight.UpdateData(solidLightLevels);
+                        iboSolid.UpdateData(solidIndices);
+                    }
+                }
+
+                if (HasWaterMesh)
+                {
+                    if (vaoWater == null)
+                    {
+                        vaoWater = new VAO();
+                        vaoWater.Bind();
+                        vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
+                        vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
+                        vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
+                        vboWaterLight = new VBO(waterLightLevels); vaoWater.LinkToVAO(3, 2, vboWaterLight);
+                        iboWater = new IBO(waterIndices);
+                        vaoWater.Unbind();
+                    }
+                    else
+                    {
+                        vboWaterPos.UpdateData(waterVerts);
+                        vboWaterUV.UpdateData(waterUVs);
+                        vboWaterColor.UpdateData(waterColors);
+                        vboWaterLight.UpdateData(waterLightLevels);
+                        iboWater.UpdateData(waterIndices);
+                    }
+                }
             }
         }
 
@@ -6544,6 +6727,8 @@ namespace EarthBound.World
         private Queue<Vector3i> sunLightQueue = new Queue<Vector3i>();
         private Queue<LightNode> sunLightRemovalQueue = new Queue<LightNode>();
 
+        private readonly object lightLock = new object();
+
         private struct LightNode
         {
             public Vector3i Pos;
@@ -6558,71 +6743,77 @@ namespace EarthBound.World
 
         public void InitializeSunlight(Chunk chunk)
         {
-            for (int x = 0; x < Chunk.SIZE; x++)
+            lock (lightLock)
             {
-                for (int z = 0; z < Chunk.SIZE; z++)
+                for (int x = 0; x < Chunk.SIZE; x++)
                 {
-                    int currentLight = 15;
-                    for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+                    for (int z = 0; z < Chunk.SIZE; z++)
                     {
-                        BlockType type = chunk.GetBlockType(x, y, z);
-                        // Using 'type' here because we are iterating chunks
-                        int opacity = BlocksManager.GetBlock(type).Opacity;
-
-                        if (opacity > 0)
+                        int currentLight = 15;
+                        for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                         {
-                            currentLight -= opacity;
-                            if (currentLight < 0) currentLight = 0;
-                        }
+                            BlockType type = chunk.GetBlockType(x, y, z);
+                            // Using 'type' here because we are iterating chunks
+                            int opacity = BlocksManager.GetBlock(type).Opacity;
 
-                        chunk.SetSunLight(x, y, z, currentLight);
+                            if (opacity > 0)
+                            {
+                                currentLight -= opacity;
+                                if (currentLight < 0) currentLight = 0;
+                            }
 
-                        if (currentLight < 15 && currentLight > 0)
-                        {
-                            int wx = (int)chunk.Position.X + x;
-                            int wz = (int)chunk.Position.Z + z;
-                            sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
+                            chunk.SetSunLight(x, y, z, currentLight);
+
+                            if (currentLight < 15 && currentLight > 0)
+                            {
+                                int wx = (int)chunk.Position.X + x;
+                                int wz = (int)chunk.Position.Z + z;
+                                sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
+                            }
                         }
                     }
                 }
+                PropagateSunLight();
             }
-            PropagateSunLight();
         }
 
         public void UpdateLightAt(Vector3i pos)
         {
-            BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-            Block block = BlocksManager.GetBlock(type);
-            int opacity = block.Opacity;
-            int emission = block.LightEmission;
-
-            int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-            world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
-            blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
-            ProcessBlockLightRemoval();
-
-            if (emission > 0)
+            lock (lightLock)
             {
-                world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
-                blockLightQueue.Enqueue(pos);
-            }
-            PropagateBlockLight();
+                BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+                Block block = BlocksManager.GetBlock(type);
+                int opacity = block.Opacity;
+                int emission = block.LightEmission;
 
-            int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
-            world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
-            sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
-            ProcessSunLightRemoval();
+                int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
+                world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
+                blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
+                ProcessBlockLightRemoval();
 
-            if (opacity == 0)
-            {
-                int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
-                if (valAbove > 0)
+                if (emission > 0)
                 {
-                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove);
-                    sunLightQueue.Enqueue(pos);
+                    world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
+                    blockLightQueue.Enqueue(pos);
                 }
+                PropagateBlockLight();
+
+                int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
+                world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
+                sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
+                ProcessSunLightRemoval();
+
+                if (opacity == 0)
+                {
+                    int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
+                    if (valAbove > 0)
+                    {
+                        world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove);
+                        sunLightQueue.Enqueue(pos);
+                    }
+                }
+                PropagateSunLight();
             }
-            PropagateSunLight();
         }
 
         private void ProcessBlockLightRemoval()
@@ -6969,6 +7160,7 @@ World\RegionManager.cs
 "
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using OpenTK.Mathematics;
 
@@ -6977,7 +7169,7 @@ namespace EarthBound.World
     internal static class RegionManager
     {
         // === СОХРАНЕНИЕ ===
-        public static void SaveChunks(string worldFolder, Dictionary<Vector2i, Chunk> activeChunks)
+        public static void SaveChunks(string worldFolder, ConcurrentDictionary<Vector2i, Chunk> activeChunks)
         {
             string regionPath = Path.Combine("saves", worldFolder, "regions");
             if (!Directory.Exists(regionPath)) Directory.CreateDirectory(regionPath);
@@ -7069,7 +7261,7 @@ namespace EarthBound.World
         }
 
         // === ЗАГРУЗКА ===
-        public static void LoadRegion(string worldFolder, int rX, int rZ, Dictionary<Vector2i, Chunk> loadedChunks)
+        public static void LoadRegion(string worldFolder, int rX, int rZ, ConcurrentDictionary<Vector2i, Chunk> loadedChunks)
         {
             string path = Path.Combine("saves", worldFolder, "regions", $"r.{rX}.{rZ}.bin");
             if (!File.Exists(path)) return;
@@ -7366,7 +7558,17 @@ namespace EarthBound.World
     public class TerrainGenerator
     {
         private int m_seed;
-        private FastNoiseLite m_noise;
+
+        // Каждое ядро получит свою независимую копию шума!
+        [ThreadStatic]
+        private static FastNoiseLite _threadNoise;
+
+        private FastNoiseLite GetSafeNoise()
+        {
+            if (_threadNoise == null) _threadNoise = new FastNoiseLite(m_seed);
+            _threadNoise.SetSeed(m_seed);
+            return _threadNoise;
+        }
 
         // Константы из Survivalcraft (Оригинальные значения)
         public const int OceanLevel = 64;
@@ -7388,8 +7590,6 @@ namespace EarthBound.World
         public TerrainGenerator(int seed)
         {
             m_seed = seed;
-            m_noise = new FastNoiseLite(seed);
-
             Random rnd = new Random(seed);
             m_mountainsOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
             m_temperatureOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
@@ -7932,35 +8132,39 @@ namespace EarthBound.World
         }
 
         // --- WRAPPERS ---
+        // --- WRAPPERS (ПОТОКОБЕЗОПАСНЫЕ) ---
         private float GetNoise(float x, float z, float freq, int octaves)
         {
-            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            m_noise.SetFrequency(freq);
-            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            m_noise.SetFractalOctaves(octaves);
-            return (m_noise.GetNoise(x, z) + 1f) * 0.5f;
+            var noise = GetSafeNoise(); // Берем личный шум ядра
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(freq);
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            noise.SetFractalOctaves(octaves);
+            return (noise.GetNoise(x, z) + 1f) * 0.5f;
         }
 
         // Возвращает от -1 до 1
         private float GetNoiseSC(float x, float z, float freq, int octaves)
         {
-            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            m_noise.SetFrequency(freq);
-            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            m_noise.SetFractalOctaves(octaves);
-            return m_noise.GetNoise(x, z);
+            var noise = GetSafeNoise();
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(freq);
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            noise.SetFractalOctaves(octaves);
+            return noise.GetNoise(x, z);
         }
 
         private float GetNoise3D(float x, float y, float z, float freq, int octaves)
         {
-            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            m_noise.SetFrequency(freq);
-            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            m_noise.SetFractalOctaves(octaves);
-            return (m_noise.GetNoise(x, y, z) + 1f) * 0.5f;
+            var noise = GetSafeNoise();
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(freq);
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            noise.SetFractalOctaves(octaves);
+            return (noise.GetNoise(x, y, z) + 1f) * 0.5f;
         }
-    
-    // --- ГЕНЕРАЦИЯ РУД ---
+
+        // --- ГЕНЕРАЦИЯ РУД ---
         private void GenerateOres(Chunk chunk)
         {
             Random rnd = new Random(m_seed + chunk.Coord.GetHashCode());
@@ -8203,6 +8407,8 @@ using OpenTK.Mathematics;
 using System.Collections.Generic;
 using System;
 using System.IO;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
 
 namespace EarthBound.World
 {
@@ -8219,11 +8425,21 @@ namespace EarthBound.World
     }
 
     public class WorldClass
-
     {
-        public Dictionary<Vector2i, Chunk> Chunks = new Dictionary<Vector2i, Chunk>();
-        private Queue<Vector2i> chunksToGenerate = new Queue<Vector2i>();
-        private Queue<Chunk> chunksToBuildMesh = new Queue<Chunk>();
+        // 1. Потокобезопасный словарь чанков
+        public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
+
+        // 2. Потокобезопасные очереди для полной фоновой работы (СТАРЫЕ QUEUE УДАЛЕНЫ)
+        private ConcurrentQueue<Vector2i> chunksToGenerate = new ConcurrentQueue<Vector2i>();
+        private ConcurrentDictionary<Vector2i, byte> chunksBeingProcessed = new ConcurrentDictionary<Vector2i, byte>();
+        private ConcurrentQueue<Chunk> chunksReadyToUpload = new ConcurrentQueue<Chunk>();
+        private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
+
+        // 3. Лимит потоков
+        private int activeMeshTasks = 0;
+        private const int MAX_MESH_TASKS = 3;
+
+        // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
         private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
 
@@ -8245,10 +8461,9 @@ namespace EarthBound.World
         {
             this.worldName = worldName;
             lighting = new LightingEngine(this);
-
-            // Инициализация нового генератора
             Generator = new TerrainGenerator(seed);
         }
+
 
         public BiomeType GetBiome(float temp, float humidity, float heightNoise)
         {
@@ -8309,9 +8524,9 @@ namespace EarthBound.World
             }
             for (int i = 0; i < 4; i++)
             {
-                if (chunksToGenerate.Count > 0)
+                // Используем безопасный поточный метод TryDequeue
+                if (chunksToGenerate.TryDequeue(out Vector2i coord))
                 {
-                    Vector2i coord = chunksToGenerate.Dequeue();
                     LoadOrGenerateChunk(coord);
                     startGenCurrent++;
                 }
@@ -8342,7 +8557,7 @@ namespace EarthBound.World
                 Chunk c = new Chunk(coord);
                 // Генерация блоков (ландшафт, руды, пещеры)
                 c.GenerateBlocks(this);
-                Chunks.Add(coord, c);
+                Chunks.TryAdd(coord, c);
                 justCreated = true;
                 needsLightCalc = true;
             }
@@ -8434,29 +8649,92 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            if (chunksToBuildMesh.Count > 0)
+            // 1. ВЫГРУЗКА В GPU (Мгновенно, в главном потоке)
+            int uploadsThisFrame = 0;
+            while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
-                Chunk c = chunksToBuildMesh.Dequeue();
-                c.BuildMesh(this);
-                c.UploadBuffers();
+                readyChunk.UploadBuffers();
+                uploadsThisFrame++;
             }
 
+            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Только сканируем)
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                 {
                     Vector2i coord = new Vector2i(x, z);
-                    if (!Chunks.ContainsKey(coord))
+                    // Если чанка нет и он еще не в процессе генерации
+                    if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
                     {
-                        LoadOrGenerateChunk(coord);
-                        chunksToBuildMesh.Enqueue(Chunks[coord]);
-                        QueueUpdate(new Vector2i(x + 1, z));
-                        QueueUpdate(new Vector2i(x - 1, z));
-                        QueueUpdate(new Vector2i(x, z + 1));
-                        QueueUpdate(new Vector2i(x, z - 1));
-                        return;
+                        chunksBeingProcessed.TryAdd(coord, 1);
+                        chunksToGenerate.Enqueue(coord);
                     }
                 }
+            }
+
+            // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
+            while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
+            {
+                cToUpdate.IsQueuedForRemesh = false; // СНИМАЕМ МЕТКУ! Теперь его можно будет обновить снова в будущем.
+
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        cToUpdate.BuildMesh(this);
+                        chunksReadyToUpload.Enqueue(cToUpdate);
+                    }
+                    catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
+                    finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
+                });
+            }
+
+            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
+            while (activeMeshTasks < MAX_MESH_TASKS && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            {
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        Chunk c = new Chunk(targetCoord);
+
+                        // Пытаемся загрузить из файла (если ты добавил чтение RegionManager)
+                        // Если нет, генерируем с нуля:
+                        c.GenerateBlocks(this);
+                        Chunks.TryAdd(targetCoord, c);
+                        // --- ФИКС ЩЕЛЕЙ: Заставляем старых соседей перерисовать свои границы ---
+                        QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
+                        QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
+                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
+                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
+                        // -----------------------------------------------------------------------
+                        // Просчет света (Самая тяжелая часть, теперь она в фоне!)
+                        lighting.InitializeSunlight(c);
+                        UpdateBorderLight(targetCoord, new Vector2i(1, 0));
+                        UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
+                        UpdateBorderLight(targetCoord, new Vector2i(0, 1));
+                        UpdateBorderLight(targetCoord, new Vector2i(0, -1));
+
+                        // Сборка 3D модели
+                        c.BuildMesh(this);
+
+                        // Отправляем готовый чанк в главный поток для отрисовки
+                        chunksReadyToUpload.Enqueue(c);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[WORKER ERROR] {ex.Message}");
+                    }
+                    finally
+                    {
+                        // Снимаем блок
+                        chunksBeingProcessed.TryRemove(targetCoord, out _);
+                        System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                    }
+                });
             }
         }
 
@@ -8608,7 +8886,7 @@ namespace EarthBound.World
 
             if (!BlocksManager.GetBlock(downBlock).IsSolid && downBlock != type)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 8);
+                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
                 return;
             }
             else if (downBlock == type) return;
@@ -8689,8 +8967,14 @@ namespace EarthBound.World
 
         private void QueueUpdate(Vector2i coord)
         {
-            if (Chunks.ContainsKey(coord) && !chunksToBuildMesh.Contains(Chunks[coord]))
-                chunksToBuildMesh.Enqueue(Chunks[coord]);
+            if (Chunks.TryGetValue(coord, out Chunk c))
+            {
+                if (!c.IsQueuedForRemesh) // Если он еще не в очереди
+                {
+                    c.IsQueuedForRemesh = true; // Ставим метку
+                    chunksToRemesh.Enqueue(c);
+                }
+            }
         }
 
         public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
@@ -8728,36 +9012,42 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            // Оптимизация: квадрат дистанции рендера
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
-            float maxSq = maxDist * maxDist;
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE + 16f);
+            maxDistSq *= maxDistSq;
 
-            foreach (var c in Chunks.Values)
+            foreach (var kvp in Chunks)
             {
-                // 1. Проверка дистанции (быстро)
-                // Используем центр чанка по X/Z и высоту игрока для Y, чтобы не отсекать чанки под ногами
-                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
-                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+                Chunk c = kvp.Value;
+                if (!c.HasSolidMesh) continue; // Пропуск пустых чанков
 
-                // 2. Frustum Culling по AABB (быстро)
+                // Упрощенная проверка дистанции (2D, без учета высоты)
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
+
                 if (viewFrustum.Intersects(c.AABB))
                 {
                     c.RenderSolid(shader);
                 }
             }
         }
+
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            float maxDist = (Settings.RenderDistance * Chunk.SIZE) + 24.0f;
-            float maxSq = maxDist * maxDist;
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE + 16f);
+            maxDistSq *= maxDistSq;
 
-            foreach (var c in Chunks.Values)
+            foreach (var kvp in Chunks)
             {
-                Vector3 chunkCenter = c.Position + new Vector3(8, camPos.Y, 8);
-                if (Vector3.DistanceSquared(camPos, chunkCenter) > maxSq) continue;
+                Chunk c = kvp.Value;
+                if (!c.HasWaterMesh) continue; // Пропуск сухих чанков
+
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
                 {
@@ -10714,7 +11004,7 @@ namespace EarthBound.World.Blocks
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
             ChunkBlock me = chunk.GetChunkBlockData(localPos.X, localPos.Y, localPos.Z);
-            float drop = (me.Data > 0 && me.Data < 8) ? me.Data * 0.1f : 0.0f;
+            float drop = (me.Data > 0 && me.Data < 8) ? (8 - me.Data) * 0.12f : 0.0f;
 
             CheckFluidFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
             CheckFluidFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);

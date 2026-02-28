@@ -12,6 +12,8 @@ namespace EarthBound.World
         private Queue<Vector3i> sunLightQueue = new Queue<Vector3i>();
         private Queue<LightNode> sunLightRemovalQueue = new Queue<LightNode>();
 
+        private readonly object lightLock = new object();
+
         private struct LightNode
         {
             public Vector3i Pos;
@@ -26,71 +28,77 @@ namespace EarthBound.World
 
         public void InitializeSunlight(Chunk chunk)
         {
-            for (int x = 0; x < Chunk.SIZE; x++)
+            lock (lightLock)
             {
-                for (int z = 0; z < Chunk.SIZE; z++)
+                for (int x = 0; x < Chunk.SIZE; x++)
                 {
-                    int currentLight = 15;
-                    for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+                    for (int z = 0; z < Chunk.SIZE; z++)
                     {
-                        BlockType type = chunk.GetBlockType(x, y, z);
-                        // Using 'type' here because we are iterating chunks
-                        int opacity = BlocksManager.GetBlock(type).Opacity;
-
-                        if (opacity > 0)
+                        int currentLight = 15;
+                        for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                         {
-                            currentLight -= opacity;
-                            if (currentLight < 0) currentLight = 0;
-                        }
+                            BlockType type = chunk.GetBlockType(x, y, z);
+                            // Using 'type' here because we are iterating chunks
+                            int opacity = BlocksManager.GetBlock(type).Opacity;
 
-                        chunk.SetSunLight(x, y, z, currentLight);
+                            if (opacity > 0)
+                            {
+                                currentLight -= opacity;
+                                if (currentLight < 0) currentLight = 0;
+                            }
 
-                        if (currentLight < 15 && currentLight > 0)
-                        {
-                            int wx = (int)chunk.Position.X + x;
-                            int wz = (int)chunk.Position.Z + z;
-                            sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
+                            chunk.SetSunLight(x, y, z, currentLight);
+
+                            if (currentLight < 15 && currentLight > 0)
+                            {
+                                int wx = (int)chunk.Position.X + x;
+                                int wz = (int)chunk.Position.Z + z;
+                                sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
+                            }
                         }
                     }
                 }
+                PropagateSunLight();
             }
-            PropagateSunLight();
         }
 
         public void UpdateLightAt(Vector3i pos)
         {
-            BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-            Block block = BlocksManager.GetBlock(type);
-            int opacity = block.Opacity;
-            int emission = block.LightEmission;
-
-            int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-            world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
-            blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
-            ProcessBlockLightRemoval();
-
-            if (emission > 0)
+            lock (lightLock)
             {
-                world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
-                blockLightQueue.Enqueue(pos);
-            }
-            PropagateBlockLight();
+                BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+                Block block = BlocksManager.GetBlock(type);
+                int opacity = block.Opacity;
+                int emission = block.LightEmission;
 
-            int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
-            world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
-            sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
-            ProcessSunLightRemoval();
+                int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
+                world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
+                blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
+                ProcessBlockLightRemoval();
 
-            if (opacity == 0)
-            {
-                int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
-                if (valAbove > 0)
+                if (emission > 0)
                 {
-                    world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove);
-                    sunLightQueue.Enqueue(pos);
+                    world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
+                    blockLightQueue.Enqueue(pos);
                 }
+                PropagateBlockLight();
+
+                int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
+                world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
+                sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
+                ProcessSunLightRemoval();
+
+                if (opacity == 0)
+                {
+                    int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
+                    if (valAbove > 0)
+                    {
+                        world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove);
+                        sunLightQueue.Enqueue(pos);
+                    }
+                }
+                PropagateSunLight();
             }
-            PropagateSunLight();
         }
 
         private void ProcessBlockLightRemoval()

@@ -7,7 +7,17 @@ namespace EarthBound.World
     public class TerrainGenerator
     {
         private int m_seed;
-        private FastNoiseLite m_noise;
+
+        // Каждое ядро получит свою независимую копию шума!
+        [ThreadStatic]
+        private static FastNoiseLite _threadNoise;
+
+        private FastNoiseLite GetSafeNoise()
+        {
+            if (_threadNoise == null) _threadNoise = new FastNoiseLite(m_seed);
+            _threadNoise.SetSeed(m_seed);
+            return _threadNoise;
+        }
 
         // Константы из Survivalcraft (Оригинальные значения)
         public const int OceanLevel = 64;
@@ -29,8 +39,6 @@ namespace EarthBound.World
         public TerrainGenerator(int seed)
         {
             m_seed = seed;
-            m_noise = new FastNoiseLite(seed);
-
             Random rnd = new Random(seed);
             m_mountainsOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
             m_temperatureOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
@@ -573,35 +581,39 @@ namespace EarthBound.World
         }
 
         // --- WRAPPERS ---
+        // --- WRAPPERS (ПОТОКОБЕЗОПАСНЫЕ) ---
         private float GetNoise(float x, float z, float freq, int octaves)
         {
-            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            m_noise.SetFrequency(freq);
-            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            m_noise.SetFractalOctaves(octaves);
-            return (m_noise.GetNoise(x, z) + 1f) * 0.5f;
+            var noise = GetSafeNoise(); // Берем личный шум ядра
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(freq);
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            noise.SetFractalOctaves(octaves);
+            return (noise.GetNoise(x, z) + 1f) * 0.5f;
         }
 
         // Возвращает от -1 до 1
         private float GetNoiseSC(float x, float z, float freq, int octaves)
         {
-            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            m_noise.SetFrequency(freq);
-            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            m_noise.SetFractalOctaves(octaves);
-            return m_noise.GetNoise(x, z);
+            var noise = GetSafeNoise();
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(freq);
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            noise.SetFractalOctaves(octaves);
+            return noise.GetNoise(x, z);
         }
 
         private float GetNoise3D(float x, float y, float z, float freq, int octaves)
         {
-            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            m_noise.SetFrequency(freq);
-            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            m_noise.SetFractalOctaves(octaves);
-            return (m_noise.GetNoise(x, y, z) + 1f) * 0.5f;
+            var noise = GetSafeNoise();
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(freq);
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            noise.SetFractalOctaves(octaves);
+            return (noise.GetNoise(x, y, z) + 1f) * 0.5f;
         }
-    
-    // --- ГЕНЕРАЦИЯ РУД ---
+
+        // --- ГЕНЕРАЦИЯ РУД ---
         private void GenerateOres(Chunk chunk)
         {
             Random rnd = new Random(m_seed + chunk.Coord.GetHashCode());
