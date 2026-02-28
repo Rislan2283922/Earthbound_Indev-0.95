@@ -55,6 +55,16 @@ namespace EarthBound
         private double oneSecondTimer = 0.0;
 
         private bool showDebugInfo = false; // Переключатель F3
+
+        // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! 
+        private System.Diagnostics.Stopwatch frameTimer = new System.Diagnostics.Stopwatch();
+        private System.Diagnostics.Stopwatch renderTimer = new System.Diagnostics.Stopwatch();
+        private System.Diagnostics.Stopwatch chunkUpdateTimer = new System.Diagnostics.Stopwatch();
+        private double totalUpdateTimeMs = 0;
+        private double totalRenderTimeMs = 0;
+        private double totalChunkUpdateTimeMs = 0;
+        // -----------------------------
+
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
         List<LicenseFile> licenseFiles = new List<LicenseFile>();
@@ -357,6 +367,7 @@ namespace EarthBound
 
         protected override void OnUpdateFrame(FrameEventArgs args)
         {
+            frameTimer.Restart();
             base.OnUpdateFrame(args);
             bool isMenu = (CurrentState != GameState.Playing && CurrentState != GameState.Paused && CurrentState != GameState.InventoryOpen && CurrentState != GameState.Dead);
             audio.UpdateMusic((float)args.Time, isMenu, Settings.MusicVolume);
@@ -378,10 +389,24 @@ namespace EarthBound
             {
                 fps = frames;
                 tps = tickCounter;
+
+                // --- ПРОФИЛИРОВАНИЕ: ЛОГ КАЖДУЮ СЕКУНДУ ---
+                double avgUpdate = frames > 0 ? totalUpdateTimeMs / frames : 0;
+                double avgRender = frames > 0 ? totalRenderTimeMs / frames : 0;
+                double avgChunkUpdate = frames > 0 ? totalChunkUpdateTimeMs / frames : 0;
+
+                Console.WriteLine($"[PERFORMANCE] FPS: {fps} | TPS: {tps} | Update: {avgUpdate:0.00}ms | Render(CPU): {avgRender:0.00}ms | Chunks(Build Mesh): {avgChunkUpdate:0.00}ms");
+
+                totalUpdateTimeMs = 0;
+                totalRenderTimeMs = 0;
+                totalChunkUpdateTimeMs = 0;
+                // -------------------------------------------
+
                 frames = 0;
                 tickCounter = 0;
                 oneSecondTimer = 0;
             }
+
 
             // Переключение F3
             if (KeyboardState.IsKeyPressed(Keys.F3))
@@ -580,8 +605,12 @@ namespace EarthBound
                             audio.UpdateWaterAmbience(targetVol);
                         }
                         // Чанки обновляем каждый кадр для плавности загрузки
+                        chunkUpdateTimer.Restart();
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
+                        chunkUpdateTimer.Stop();
+                        totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
                     }
+
 
                     // Время обновляем плавно для неба
                     worldTime.Update(dt);
@@ -933,6 +962,9 @@ namespace EarthBound
                     }
                     break;
             }
+
+            frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
+            totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
         }
         private void ApplyDamage(float dmg)
         {
@@ -1253,6 +1285,7 @@ namespace EarthBound
 
         protected override void OnRenderFrame(FrameEventArgs args)
         {
+            renderTimer.Restart(); // СТАРТ ТАЙМЕРА РЕНДЕРА
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
             switch (CurrentState)
@@ -1310,7 +1343,10 @@ namespace EarthBound
             RenderVersionWatermark();
             // --------------------------------------------------------
 
-            Context.SwapBuffers();
+            renderTimer.Stop(); // ОСТАНАВЛИВАЕМ ДО VSYNC
+            totalRenderTimeMs += renderTimer.Elapsed.TotalMilliseconds;
+
+            Context.SwapBuffers(); // (VSync может тормозить поток, поэтому время замеряем до него)
         }
         private void RenderGame()
         {

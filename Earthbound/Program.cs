@@ -1,16 +1,66 @@
-﻿namespace EarthBound
+﻿using System;
+using System.IO;
+using System.Text;
+
+namespace EarthBound
 {
+    public class DualWriter : TextWriter
+    {
+        private TextWriter originalOut;
+        private StreamWriter fileOut;
+
+        public DualWriter(string filePath)
+        {
+            originalOut = Console.Out;
+            fileOut = new StreamWriter(filePath, false, Encoding.UTF8) { AutoFlush = true };
+        }
+
+        public override Encoding Encoding => originalOut.Encoding;
+
+        public override void Write(char value)
+        {
+            originalOut.Write(value);
+            fileOut.Write(value);
+        }
+
+        public override void Write(string value)
+        {
+            originalOut.Write(value);
+            fileOut.Write(value);
+        }
+
+        public override void WriteLine(string value)
+        {
+            string log = $"[{DateTime.Now:HH:mm:ss.fff}] {value}";
+            originalOut.WriteLine(log);
+            fileOut.WriteLine(log);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) fileOut.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     public class Program
     {
-        // Entry point of the program
+        static DualWriter dualWriter;
+
         static void Main(string[] args)
         {
-            // Creates game object and disposes of it after leaving the scope
-            using(Game game = new Game(1280, 720))
+            // Перехватываем вывод в лог-файл
+            dualWriter = new DualWriter("performance_log.txt");
+            Console.SetOut(dualWriter);
+            Console.WriteLine("=== GAME STARTED ===");
+
+            using (Game game = new Game(1280, 720))
             {
-                // running the game
                 game.Run();
             }
+
+            Console.WriteLine("=== GAME EXITED ===");
+            dualWriter.Dispose();
         }
     }
 }
