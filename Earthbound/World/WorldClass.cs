@@ -468,26 +468,22 @@ namespace EarthBound.World
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
 
             byte currentData = GetBlockData(pos);
+            if (currentData == 0) currentData = 8; // 8 - Источник
 
-            // ФИКС: Природная вода генерируется с data = 0. Делаем её источником (8)
-            if (currentData == 0) currentData = 8;
-
-            if (type == BlockType.LAVA && new Random().NextDouble() > 0.25)
-            {
-                ScheduleFluidUpdate(pos);
-                return;
-            }
-
+            // Падение вниз
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            if (!BlocksManager.GetBlock(downBlock).IsSolid && downBlock != type)
+            if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
+                SetBlockSimple(down.X, down.Y, down.Z, type, 8); // Падает полным блоком
                 return;
             }
-            else if (downBlock == type) return;
 
+            // Если внизу уже вода/лава, ничего не делаем с низом, но растекаемся в стороны, если мы на земле
+            if (downBlock == type) return;
+
+            // Растекание в стороны
             int decay = (type == BlockType.LAVA) ? 2 : 1;
             if (currentData > decay)
             {
@@ -505,11 +501,6 @@ namespace EarthBound.World
             if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
             {
                 SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
-            }
-            else if (target == fluidType)
-            {
-                byte targetLevel = GetBlockData(pos);
-                if (targetLevel < level) SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
         }
 

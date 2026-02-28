@@ -71,8 +71,10 @@ namespace EarthBound.Audio
                 waterSource = AL.GenSource();
                 AL.Source(waterSource, ALSourceb.Looping, true);
                 AL.Source(waterSource, ALSourceb.SourceRelative, false); // ВАЖНО: false делает звук 3D (привязанным к миру)
-                AL.Source(waterSource, ALSourcef.ReferenceDistance, 3.0f); // На каком расстоянии звук начинает затухать
-                AL.Source(waterSource, ALSourcef.MaxDistance, 15.0f); // Максимальный радиус звука воды (после этого тишина)
+                AL.Source(waterSource, ALSourcef.ReferenceDistance, 1.0f); // Начинает затухать сразу (в 1 блоке)
+                AL.Source(waterSource, ALSourcef.MaxDistance, 5.0f); // Дальше 5 блоков ручей уже не слышно вообще
+                AL.Source(waterSource, ALSourcef.RolloffFactor, 2.0f); // Затухает резко!
+
 
 
                 // Загружаем звук (Убедись, что файл существует и он .ogg!)

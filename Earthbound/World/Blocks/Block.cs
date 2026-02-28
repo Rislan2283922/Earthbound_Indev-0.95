@@ -165,8 +165,8 @@ namespace EarthBound.World.Blocks
         }
 
         protected virtual void AddFaceGeometry(Faces face, Vector3 wPos,
-            List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
-            Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
+    List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
+    Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
         {
             var rawVertices = FaceDataRaw.rawVertexData[face];
             int layer = GetTextureLayer(face, 0);
@@ -188,14 +188,37 @@ namespace EarthBound.World.Blocks
 
             if (LightEmission > 0) blockL = 15;
 
-            Vector3 color = Vector3.One;
-            if (face == Faces.BOTTOM) color *= 0.5f;
-            else if (face != Faces.TOP) color *= 0.8f;
+            Vector3 baseColor = Vector3.One;
+            if (face == Faces.BOTTOM) baseColor *= 0.5f;
+            else if (face != Faces.TOP) baseColor *= 0.8f;
 
-            foreach (var v in rawVertices) verts.Add(v + wPos);
+            // Расчет Voxel AO для каждой вершины (упрощенная, но эффективная версия)
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 vertex = rawVertices[i];
+                verts.Add(vertex + wPos);
+
+                // Определяем соседей для конкретного угла
+                Vector3 checkPos = wPos + vertex + (Vector3)nOff * 0.5f;
+                int solidCount = 0;
+
+                // Быстрая проверка соседей вокруг вершины (грубая аппроксимация для скорости)
+                if (world.IsBlockSolid(checkPos.X + 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X - 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y + 0.5f, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y - 0.5f, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z + 0.5f)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z - 0.5f)) solidCount++;
+
+                // Высчитываем фактор затенения (от 1.0 до 0.4)
+                float aoFactor = 1.0f - (Math.Min(solidCount, 3) * 0.2f);
+
+                colors.Add(baseColor * aoFactor);
+                lights.Add(new Vector2(sunL, blockL));
+            }
+
             uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
             uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-            for (int i = 0; i < 4; i++) { colors.Add(color); lights.Add(new Vector2(sunL, blockL)); }
         }
     }
 }
