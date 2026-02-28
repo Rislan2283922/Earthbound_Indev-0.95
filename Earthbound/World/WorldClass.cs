@@ -80,16 +80,20 @@ namespace EarthBound.World
 
         public Vector3 GetBiomeColor(float x, float z)
         {
-            // Используем новые методы GetTemperature / GetHumidity (float)
             float temp = Generator.GetTemperature(x, z);
             float hum = Generator.GetHumidity(x, z);
 
-            // Логика цветов под новые значения (0.0 ... 1.0)
-            if (temp < 0.3f) return new Vector3(1.2f, 1.2f, 1.2f); // Снег
-            if (temp > 0.7f && hum < 0.3f) return new Vector3(0.76f, 0.65f, 0.35f); // Пустыня
-            if (hum > 0.6f && temp > 0.4f) return new Vector3(0.2f, 0.5f, 0.2f); // Лес
+            // Плавный Lerp для цветов травы
+            Vector3 colorPlains = new Vector3(0.5f, 0.85f, 0.3f); // Яркая салатовая
+            Vector3 colorForest = new Vector3(0.2f, 0.6f, 0.2f);  // Темно-зеленая
+            Vector3 colorDesert = new Vector3(0.7f, 0.7f, 0.3f);  // Желтоватая сухая
+            Vector3 colorSnow = new Vector3(0.9f, 0.95f, 1.0f); // Слегка голубоватая для снега
 
-            return new Vector3(0.4f, 0.8f, 0.3f); // Равнина
+            if (temp < 0.35f) return colorSnow;
+            if (temp > 0.65f && hum < 0.4f) return colorDesert;
+
+            // Плавный переход между лесом и равниной в зависимости от влажности
+            return Vector3.Lerp(colorPlains, colorForest, hum);
         }
 
 

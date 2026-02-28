@@ -9,20 +9,22 @@ namespace EarthBound.World
         private int m_seed;
         private FastNoiseLite m_noise;
 
-        // Константы из Survivalcraft (Active Provider)
+        // Константы из Survivalcraft (Оригинальные значения)
         public const int OceanLevel = 64;
-        private const float TGOceanSlope = 0.006f;
-        private const float TGOceanSlopeVariation = 0.004f;
-        private const float TGIslandsFrequency = 0.01f;
-        private const float TGHillsStrength = 32f;
-        private const float TGMountainsStrength = 220f;
-        private const float TGTurbulenceStrength = 20f;
+        private const float TGDensityBias = 57f;
+        private const float TGHeightBias = 12f; // БЫЛО 1f. ТЕПЕРЬ МАТЕРИКИ ВЫСОКО! (Никаких случайных морей на равнинах)
+        private const float TGHillsStrength = 18f;
+        private const float TGMountainsStrength = 65f;
+        private const float TGTurbulenceStrength = 13f;
+        private const float TGTurbulenceTopOffset = 3f;
+        private const float TGTurbulencePower = 0.5f;
+
 
         // Смещения
         private Vector2 m_mountainsOffset;
         private Vector2 m_temperatureOffset;
         private Vector2 m_humidityOffset;
-        private Vector2 m_oceanCorner = new Vector2(-200, -200);
+        private Vector2 m_oceanCorner;
 
         public TerrainGenerator(int seed)
         {
@@ -33,6 +35,9 @@ namespace EarthBound.World
             m_mountainsOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
             m_temperatureOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
             m_humidityOffset = new Vector2(rnd.Next(-5000, 5000), rnd.Next(-5000, 5000));
+
+            // ЖЕСТКО ГАРАНТИРУЕМ, ЧТО ТОЧКА 0,0 ЭТО ЦЕНТР МАТЕРИКА
+            m_oceanCorner = new Vector2(-5000, -5000);
         }
 
         // === ПУБЛИЧНЫЕ МЕТОДЫ ДЛЯ WorldClass ===
@@ -69,7 +74,6 @@ namespace EarthBound.World
             int chunkX = (int)chunk.Position.X;
             int chunkZ = (int)chunk.Position.Z;
 
-            // Интерполяция 4x4x8 (как в SC)
             int stepX = 4;
             int stepZ = 4;
             int stepY = 8;
@@ -80,7 +84,6 @@ namespace EarthBound.World
 
             float[,,] densityGrid = new float[nodesX, nodesY, nodesZ];
 
-            // Заполняем узлы сетки
             for (int x = 0; x < nodesX; x++)
             {
                 for (int z = 0; z < nodesZ; z++)
@@ -91,7 +94,6 @@ namespace EarthBound.World
                     float height = CalculateHeightSC(wx, wz);
                     float mountainFactor = CalculateMountainRangeFactor(wx, wz);
 
-                    // Турбулентность (создает навесы и искажения)
                     float turbulenceZero = 0.84f;
                     float minTurbulence = 0.04f;
                     float turbulenceFactor = MathUtils.Lerp(minTurbulence, 1f, MathUtils.Squish(mountainFactor, turbulenceZero, 1f));
@@ -100,22 +102,23 @@ namespace EarthBound.World
                     {
                         int wy = y * stepY;
 
-                        // 3D шум для турбулентности
-                        float noiseVal = GetNoise3D(wx, wy, wz, 0.03f, 4) * 2f - 1f;
-                        float turbulence = TGTurbulenceStrength * turbulenceFactor * MathUtils.Saturate(height - wy) * noiseVal;
+                        // 3D шум для турбулентности (создает навесы)
+                        float noiseVal = GetNoise3D(wx, wy + 1000, wz, 0.008f, 3) * 2f - 1f;
+                        float heightDiff = height - TGTurbulenceTopOffset - wy;
 
-                        // Главная формула плотности SC
+                        float turbulence = MathUtils.Lerp(0f, TGTurbulenceStrength * turbulenceFactor, MathUtils.Saturate(heightDiff * 0.2f))
+                                           * MathUtils.PowSign(noiseVal, TGTurbulencePower);
+
+                        // Главная формула плотности
                         float density = height - (wy + turbulence);
+                        density += MathUtils.Max(4f * (TGDensityBias - wy), 0f);
 
-                        // Уплотнение дна
-                        density += MathUtils.Max(4f * (30f - wy), 0f);
-
+                        // ВОТ ОНА СУКА! ТА САМАЯ СТРОЧКА!
                         densityGrid[x, y, z] = density;
                     }
                 }
             }
 
-            // Трилинейная интерполяция
             for (int x = 0; x < sizeX; x++)
             {
                 int gX = x / stepX; float fX = (float)(x % stepX) / stepX;
@@ -139,7 +142,6 @@ namespace EarthBound.World
                         float lerpY1 = MathUtils.Lerp(MathUtils.Lerp(d001, d101, fX), MathUtils.Lerp(d011, d111, fX), fY);
                         float density = MathUtils.Lerp(lerpY0, lerpY1, fZ);
 
-                        // УСТАНОВКА БЛОКОВ
                         BlockType type = BlockType.AIR;
 
                         if (density > 0)
@@ -148,7 +150,6 @@ namespace EarthBound.World
                         }
                         else
                         {
-                            // Если плотность низкая (воздух), но мы ниже уровня моря -> ВОДА
                             if (y <= OceanLevel) type = BlockType.WATER;
                         }
 
@@ -386,26 +387,71 @@ namespace EarthBound.World
         private void GenerateTree(Chunk chunk, int x, int y, int z, Random rnd, bool snowy)
         {
             int h = rnd.Next(4, 7);
+
+            // Проверка, влезет ли дерево по высоте
+            if (y + h + 2 >= Chunk.HEIGHT) return;
+
+            // Ствол
             for (int i = 0; i < h; i++) chunk.SetBlock(x, y + i, z, BlockType.LOG);
 
-            int start = y + h - 2;
-            int end = y + h + 1;
-            for (int ly = start; ly <= end; ly++)
+            if (snowy)
             {
-                int r = (ly == end) ? 1 : 2;
-                if (ly == start) r = 2;
-                for (int lx = x - r; lx <= x + r; lx++)
+                // ЁЛКА (Для снежных биомов)
+                int leafStart = y + 1;
+                int top = y + h + 1;
+                int radius = 2;
+
+                for (int ly = leafStart; ly <= top; ly++)
                 {
-                    for (int lz = z - r; lz <= z + r; lz++)
+                    if (ly == top) radius = 0;
+                    else if ((ly - leafStart) % 2 == 0) radius = 2;
+                    else radius = 1;
+
+                    for (int lx = x - radius; lx <= x + radius; lx++)
                     {
-                        if (Math.Abs(lx - x) == r && Math.Abs(lz - z) == r && rnd.NextDouble() > 0.5) continue;
-                        if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                        for (int lz = z - radius; lz <= z + radius; lz++)
                         {
-                            if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
+                            if (lx == x && lz == z && ly < y + h) continue;
+                            if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius && radius > 0 && rnd.NextDouble() > 0.5) continue; // Срезаем углы
+
+                            if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
                             {
-                                chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
-                                if (snowy && ly + 1 < Chunk.HEIGHT && chunk.GetBlockType(lx, ly + 1, lz) == BlockType.AIR && rnd.NextDouble() < 0.4)
-                                    chunk.SetBlock(lx, ly + 1, lz, BlockType.SNOW_LAYER);
+                                if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
+                                {
+                                    chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
+                                    if (ly + 1 < Chunk.HEIGHT && rnd.NextDouble() < 0.6)
+                                        chunk.SetBlock(lx, ly + 1, lz, BlockType.SNOW_LAYER);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // ДУБ (Для обычных биомов)
+                int leafStart = y + h - 3;
+                int top = y + h + 1;
+
+                for (int ly = leafStart; ly <= top; ly++)
+                {
+                    int radius = (ly >= top - 1) ? 1 : 2;
+
+                    for (int lx = x - radius; lx <= x + radius; lx++)
+                    {
+                        for (int lz = z - radius; lz <= z + radius; lz++)
+                        {
+                            if (lx == x && lz == z && ly < y + h) continue;
+                            // Срезаем углы у кроны
+                            if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius)
+                            {
+                                if (ly == top || rnd.NextDouble() > 0.5) continue;
+                            }
+
+                            if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                            {
+                                if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
+                                    chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
                             }
                         }
                     }
@@ -433,27 +479,48 @@ namespace EarthBound.World
 
         private float CalculateHeightSC(float x, float z)
         {
-            float slope = TGOceanSlope + TGOceanSlopeVariation * MathUtils.PowSign(2f * GetNoise(x + 123, z + 456, 0.01f, 1) - 1f, 0.5f);
+            // Расстояние до океана
+            float shoreX = CalculateOceanShoreX(z);
+            float shoreZ = CalculateOceanShoreZ(x);
+            float dist = MathUtils.Min(x - shoreX, z - shoreZ);
 
-            float sx = CalculateOceanShoreX(z);
-            float sz = CalculateOceanShoreZ(x);
-            float dist = MathUtils.Min(x - sx, z - sz);
+            // Факторы сглаживания берега
+            float oceanFactor = MathUtils.Saturate(1f - 0.05f * MathUtils.Abs(dist));
+            float islands = MathUtils.Saturate(MathUtils.Sin(0.017f * dist));
+            float oceanDepth = MathUtils.Saturate(MathUtils.Saturate(-0.015f * dist) - 0.85f * islands);
+            float coastalFlatness = MathUtils.Saturate(MathUtils.Saturate(0.05f * (-dist - 10f)) - islands);
 
-            float islands = MathUtils.Saturate(MathUtils.Sin(TGIslandsFrequency * dist));
-            float baseH = -50f * MathUtils.Saturate(MathUtils.Saturate((0f - slope) * dist) - 0.85f * islands) + OceanLevel + 2;
-
+            // Где находятся горные хребты? (от 0 до 1)
             float mountainFactor = CalculateMountainRangeFactor(x, z);
-            float hills = TGHillsStrength * GetNoise(x, z, 0.014f, 1);
-            float mountains = TGMountainsStrength * MathUtils.Squish(mountainFactor, 0.85f, 1f) * (GetNoise(x, z, 0.003f, 3) * 2f - 1f);
 
-            if (dist < -50) baseH -= 20;
+            // Базовые неровности равнин
+            float n1 = (1f - oceanFactor) * (GetNoiseSC(x, z, 0.001f, 2) * 0.5f + 0.5f);
+            float n2 = (1f - oceanFactor) * (GetNoiseSC(x, z, 0.0017f, 2) * 0.5f + 0.5f);
 
-            return baseH + hills + mountains;
+            // Ограничители для холмов и гор (горы растут только там, где mountainFactor > 0.85)
+            float hillsMultiplier = (1f - coastalFlatness) * (1f - oceanFactor) * MathUtils.Clamp((mountainFactor - 0.6f) / 0.4f, 0f, 1f);
+            float mountainsMultiplier = (1f - coastalFlatness) * MathUtils.Clamp((mountainFactor - 0.85f) / 0.15f, 0f, 1f);
+
+            // Шумы для рельефа гор
+            float hillsNoise = GetNoiseSC(x, z, 0.02f, 3);
+            float mountainsNoise = GetNoiseSC(x, z, 0.004f, 4) * 1.5f;
+
+            // Сборка высоты
+            float baseH = -50f * oceanDepth + TGHeightBias;
+            float plainsH = MathUtils.Lerp(0f, 8f, n1);
+            float trenchesH = MathUtils.Lerp(0f, -6f, n2);
+
+            float hills = TGHillsStrength * hillsMultiplier * hillsNoise;
+            float mountains = TGMountainsStrength * mountainsMultiplier * mountainsNoise;
+
+            return OceanLevel + baseH + plainsH + trenchesH + mountains + hills;
         }
 
         private float CalculateMountainRangeFactor(float x, float z)
         {
-            return GetNoise(x + m_mountainsOffset.X, z + m_mountainsOffset.Y, 0.0006f, 3) * 1.91f;
+            // Использует "Ridge Noise" - хребты (модуль шума)
+            float n = GetNoiseSC(x + m_mountainsOffset.X, z + m_mountainsOffset.Y, 0.0014f, 3);
+            return 1f - MathUtils.Abs(n);
         }
 
         private int CalculateTemperature(float x, float z)
@@ -485,6 +552,16 @@ namespace EarthBound.World
             m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
             m_noise.SetFractalOctaves(octaves);
             return (m_noise.GetNoise(x, z) + 1f) * 0.5f;
+        }
+
+        // Возвращает от -1 до 1
+        private float GetNoiseSC(float x, float z, float freq, int octaves)
+        {
+            m_noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            m_noise.SetFrequency(freq);
+            m_noise.SetFractalType(FastNoiseLite.FractalType.FBm);
+            m_noise.SetFractalOctaves(octaves);
+            return m_noise.GetNoise(x, z);
         }
 
         private float GetNoise3D(float x, float y, float z, float freq, int octaves)

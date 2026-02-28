@@ -85,7 +85,7 @@ namespace EarthBound.World
                 SkyColor = Vector3.Lerp(colSunset, colNight, t);
                 lightIntensity = MathHelper.Lerp(0.8f, 0.25f, t);
                 StarAlpha = MathHelper.Lerp(0.3f, 1.0f, t);
-            }
+            } 
             else // 6. НОЧЬ
             {
                 SkyColor = colNight;

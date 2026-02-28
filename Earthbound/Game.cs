@@ -177,6 +177,44 @@ namespace EarthBound
                 return null;
             }
         }
+
+        private Vector3 FindSafeSpawn()
+        {
+            // Ищем по спирали от центра мира
+            for (int radius = 0; radius < 100; radius += 4)
+            {
+                for (int x = -radius; x <= radius; x += 4)
+                {
+                    for (int z = -radius; z <= radius; z += 4)
+                    {
+                        // Ищем только по периметру текущего квадрата
+                        if (Math.Abs(x) != radius && Math.Abs(z) != radius) continue;
+
+                        // Сканируем высоту (начиная выше уровня моря!)
+                        for (int y = 120; y > TerrainGenerator.OceanLevel; y--)
+                        {
+                            BlockType b = world.GetBlock(new Vector3(x, y, z));
+                            // Ищем твердый блок
+                            if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
+                            {
+                                BlockType up1 = world.GetBlock(new Vector3(x, y + 1, z));
+                                BlockType up2 = world.GetBlock(new Vector3(x, y + 2, z));
+
+                                // Если над нами 2 блока воздуха — место найдено!
+                                if (up1 == BlockType.AIR && up2 == BlockType.AIR)
+                                {
+                                    return new Vector3(x + 0.5f, y + 1.5f, z + 0.5f);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Если вся загруженная зона — море, спавним высоко, парашют спасет
+            return new Vector3(0.5f, 100f, 0.5f);
+        }
+
+
         protected override void OnFocusedChanged(FocusedChangedEventArgs e)
         {
             base.OnFocusedChanged(e);
