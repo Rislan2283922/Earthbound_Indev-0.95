@@ -409,8 +409,15 @@ namespace EarthBound.World
 
                 if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
+                // --- ИСПРАВЛЕНИЕ: Запоминаем старые данные ДО перезаписи ---
+                BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
+                byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
+
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
-                lighting.UpdateLightAt(new Vector3i(x, y, z));
+
+                // Передаем старые данные в движок освещения
+                lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
+
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
@@ -582,8 +589,12 @@ private void ProcessSingleLiquidBlock(Vector3i pos)
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
+                // --- ИСПРАВЛЕНИЕ: Запоминаем старые данные ---
+                BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
+                byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
+
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
-                lighting.UpdateLightAt(new Vector3i(x, y, z));
+                lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
 
                 QueueUpdate(coord);
 
@@ -594,7 +605,6 @@ private void ProcessSingleLiquidBlock(Vector3i pos)
                 ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
                 ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
                 ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
-                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
             }
         }
 
@@ -793,7 +803,7 @@ private void ProcessSingleLiquidBlock(Vector3i pos)
                 if (lz < 0) lz += Chunk.SIZE;
                 return Chunks[coord].GetSunLight(lx, y, lz);
             }
-            return 15;
+            return 0; // ИСПРАВЛЕНИЕ: Было 15. Теперь 0, чтобы пустота не светилась.
         }
 
         public void SetSunLight(int x, int y, int z, int val)

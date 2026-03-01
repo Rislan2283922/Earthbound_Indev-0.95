@@ -1,230 +1,237 @@
-using OpenTK.Mathematics;
+using System;
 using System.Collections.Generic;
+using OpenTK.Mathematics;
 using EarthBound.World.Blocks;
 
 namespace EarthBound.World
 {
-    internal class LightingEngine
+    public struct LightNode
+    {
+        public Vector3i Pos;
+        public int Light;
+        public LightNode(Vector3i pos, int light) { Pos = pos; Light = light; }
+    }
+
+    public class LightingEngine
     {
         private WorldClass world;
-        private Queue<Vector3i> blockLightQueue = new Queue<Vector3i>();
-        private Queue<LightNode> blockLightRemovalQueue = new Queue<LightNode>();
-        private Queue<Vector3i> sunLightQueue = new Queue<Vector3i>();
-        private Queue<LightNode> sunLightRemovalQueue = new Queue<LightNode>();
-
-        private readonly object lightLock = new object();
-
-        private struct LightNode
-        {
-            public Vector3i Pos;
-            public int Val;
-            public LightNode(Vector3i p, int v) { Pos = p; Val = v; }
-        }
+        private static readonly Vector3i[] dirs = {
+            Vector3i.UnitX, -Vector3i.UnitX,
+            Vector3i.UnitY, -Vector3i.UnitY,
+            Vector3i.UnitZ, -Vector3i.UnitZ
+        };
 
         public LightingEngine(WorldClass world)
         {
             this.world = world;
         }
 
+        // Вызывается при генерации чанка
         public void InitializeSunlight(Chunk chunk)
         {
-            lock (lightLock)
+            Queue<Vector3i> sunSpread = new Queue<Vector3i>();
+            Queue<Vector3i> blockSpread = new Queue<Vector3i>();
+
+            int cx = (int)chunk.Position.X;
+            int cz = (int)chunk.Position.Z;
+
+            for (int x = 0; x < Chunk.SIZE; x++)
             {
-                for (int x = 0; x < Chunk.SIZE; x++)
+                for (int z = 0; z < Chunk.SIZE; z++)
                 {
-                    for (int z = 0; z < Chunk.SIZE; z++)
+                    int currentSun = 15;
+                    for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
                     {
-                        int currentLight = 15;
-                        for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+                        BlockType type = chunk.GetBlockType(x, y, z);
+                        Block b = BlocksManager.GetBlock(type);
+
+                        // Если блок плотный (Opacity = 15), свет солнца обрывается
+                        if (b.Opacity == 15) currentSun = 0;
+                        else currentSun = Math.Max(0, currentSun - b.Opacity);
+
+                        chunk.SetSunLight(x, y, z, currentSun);
+
+                        if (currentSun > 0)
+                            sunSpread.Enqueue(new Vector3i(cx + x, y, cz + z));
+
+                        if (b.LightEmission > 0)
                         {
-                            BlockType type = chunk.GetBlockType(x, y, z);
-                            // Using 'type' here because we are iterating chunks
-                            int opacity = BlocksManager.GetBlock(type).Opacity;
-
-                            if (opacity > 0)
-                            {
-                                currentLight -= opacity;
-                                if (currentLight < 0) currentLight = 0;
-                            }
-
-                            chunk.SetSunLight(x, y, z, currentLight);
-
-                            if (currentLight < 15 && currentLight > 0)
-                            {
-                                int wx = (int)chunk.Position.X + x;
-                                int wz = (int)chunk.Position.Z + z;
-                                sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
-                            }
+                            chunk.SetBlockLight(x, y, z, b.LightEmission);
+                            blockSpread.Enqueue(new Vector3i(cx + x, y, cz + z));
                         }
                     }
                 }
-                PropagateSunLight();
             }
+
+            ProcessLightSpread(sunSpread, true);
+            ProcessLightSpread(blockSpread, false);
         }
 
+        // Перегрузка для сшивания границ чанков
         public void UpdateLightAt(Vector3i pos)
         {
-            lock (lightLock)
+            Queue<Vector3i> sunQ = new Queue<Vector3i>();
+            Queue<Vector3i> blockQ = new Queue<Vector3i>();
+            sunQ.Enqueue(pos);
+            blockQ.Enqueue(pos);
+            ProcessLightSpread(sunQ, true);
+            ProcessLightSpread(blockQ, false);
+        }
+
+        // Главный метод при УСТАНОВКЕ или РАЗРУШЕНИИ блока
+        public void UpdateLightAt(Vector3i pos, BlockType oldType, byte oldLightData)
+        {
+            int oldSun = (oldLightData >> 4) & 0x0F;
+            int oldBlock = oldLightData & 0x0F;
+
+            BlockType newType = world.GetBlock(pos);
+            Block newBlock = BlocksManager.GetBlock(newType);
+
+            Queue<LightNode> sunRem = new Queue<LightNode>();
+            Queue<Vector3i> sunAdd = new Queue<Vector3i>();
+
+            Queue<LightNode> blockRem = new Queue<LightNode>();
+            Queue<Vector3i> blockAdd = new Queue<Vector3i>();
+
+            // --- СОЛНЕЧНЫЙ СВЕТ ---
+            if (newBlock.Opacity == 15) // Поставили твердый блок -> нужно создать тень
             {
-                BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-                Block block = BlocksManager.GetBlock(type);
-                int opacity = block.Opacity;
-                int emission = block.LightEmission;
-
-                int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-                world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
-                blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
-                ProcessBlockLightRemoval();
-
-                if (emission > 0)
-                {
-                    world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
-                    blockLightQueue.Enqueue(pos);
-                }
-                PropagateBlockLight();
-
-                int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
                 world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
-                sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
-                ProcessSunLightRemoval();
+                sunRem.Enqueue(new LightNode(pos, oldSun));
 
-                if (opacity == 0)
+                // Если перекрыли прямой луч света с неба, пускаем тень вниз
+                if (oldSun == 15)
                 {
-                    int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
-                    if (valAbove > 0)
+                    Vector3i down = pos - Vector3i.UnitY;
+                    while (down.Y >= 0 && world.GetSunLight(down.X, down.Y, down.Z) == 15)
                     {
-                        world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove);
-                        sunLightQueue.Enqueue(pos);
+                        world.SetSunLight(down.X, down.Y, down.Z, 0);
+                        sunRem.Enqueue(new LightNode(down, 15));
+                        down.Y--;
                     }
                 }
-                PropagateSunLight();
             }
-        }
-
-        private void ProcessBlockLightRemoval()
-        {
-            while (blockLightRemovalQueue.Count > 0)
+            else // Сломали блок -> пускаем свет
             {
-                LightNode node = blockLightRemovalQueue.Dequeue();
-                Vector3i pos = node.Pos;
-                int val = node.Val;
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
+                if (pos.Y == Chunk.HEIGHT - 1 || world.GetSunLight(pos.X, pos.Y + 1, pos.Z) == 15)
                 {
-                    int neighborLevel = world.GetBlockLight(n.X, n.Y, n.Z);
-                    if (neighborLevel != 0 && neighborLevel < val)
+                    world.SetSunLight(pos.X, pos.Y, pos.Z, 15);
+                    sunAdd.Enqueue(pos);
+
+                    // Пускаем прямой луч вниз
+                    Vector3i down = pos - Vector3i.UnitY;
+                    while (down.Y >= 0)
                     {
-                        world.SetBlockLight(n.X, n.Y, n.Z, 0);
-                        blockLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
-                    }
-                    else if (neighborLevel >= val)
-                    {
-                        blockLightQueue.Enqueue(n);
+                        Block dBlock = BlocksManager.GetBlock(world.GetBlock(down));
+                        if (dBlock.Opacity == 15) break;
+                        world.SetSunLight(down.X, down.Y, down.Z, 15);
+                        sunAdd.Enqueue(down);
+                        down.Y--;
                     }
                 }
+                else
+                {
+                    world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
+                }
             }
-        }
 
-        private void PropagateBlockLight()
-        {
-            while (blockLightQueue.Count > 0)
+            // --- СВЕТ ОТ БЛОКОВ (Факелы) ---
+            if (oldBlock > 0)
             {
-                Vector3i pos = blockLightQueue.Dequeue();
-                int val = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
-                {
-                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    // Using 'nType' here because we are checking neighbor
-                    int opacity = BlocksManager.GetBlock(nType).Opacity;
-                    if (opacity >= 15) continue;
-
-                    int expectedVal = val - 1 - opacity;
-                    if (world.GetBlockLight(n.X, n.Y, n.Z) < expectedVal && expectedVal > 0)
-                    {
-                        world.SetBlockLight(n.X, n.Y, n.Z, expectedVal);
-                        blockLightQueue.Enqueue(n);
-                    }
-                }
+                world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
+                blockRem.Enqueue(new LightNode(pos, oldBlock));
             }
-        }
-
-        private void ProcessSunLightRemoval()
-        {
-            while (sunLightRemovalQueue.Count > 0)
+            if (newBlock.LightEmission > 0)
             {
-                LightNode node = sunLightRemovalQueue.Dequeue();
-                Vector3i pos = node.Pos;
-                int val = node.Val;
-
-                foreach (Vector3i n in GetNeighbors(pos))
-                {
-                    int neighborLevel = world.GetSunLight(n.X, n.Y, n.Z);
-                    if (neighborLevel == 0) continue;
-
-                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    int opacity = BlocksManager.GetBlock(nType).Opacity;
-
-                    // Если свет ниже удаляемого и не является вертикальным "чистым 15"
-                    if (neighborLevel < val)
-                    {
-                        world.SetSunLight(n.X, n.Y, n.Z, 0);
-                        sunLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
-                    }
-                    else
-                    {
-                        // Если сосед светился так же или сильнее —
-                        // проверяем, не приходит ли свет сверху
-                        int aboveVal = world.GetSunLight(n.X, n.Y + 1, n.Z);
-
-                        if (aboveVal == 15 && opacity == 0)
-                        {
-                            world.SetSunLight(n.X, n.Y, n.Z, 15);
-                            sunLightQueue.Enqueue(n);
-                        }
-                        else
-                        {
-                            sunLightQueue.Enqueue(n);
-                        }
-                    }
-                }
+                world.SetBlockLight(pos.X, pos.Y, pos.Z, newBlock.LightEmission);
+                blockAdd.Enqueue(pos);
             }
-        }
 
-        private void PropagateSunLight()
-        {
-            while (sunLightQueue.Count > 0)
+            // Запускаем удаление (оно само найдет края тени и добавит их в AddQueue)
+            ProcessLightRemoval(sunRem, sunAdd, true);
+            ProcessLightRemoval(blockRem, blockAdd, false);
+
+            // Если блок стал прозрачным, затягиваем свет от соседей
+            if (newBlock.Opacity < 15)
             {
-                Vector3i pos = sunLightQueue.Dequeue();
-                int val = world.GetSunLight(pos.X, pos.Y, pos.Z);
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
+                foreach (var d in dirs)
                 {
-                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    // Using 'nType' here
-                    int opacity = BlocksManager.GetBlock(nType).Opacity;
-                    if (opacity >= 15) continue;
+                    sunAdd.Enqueue(pos + d);
+                    blockAdd.Enqueue(pos + d);
+                }
+            }
 
-                    int currentNVal = world.GetSunLight(n.X, n.Y, n.Z);
-                    int expectedVal = val - 1 - opacity;
-                    if (n.Y == pos.Y - 1 && opacity == 0 && val == 15) expectedVal = 15;
+            // Запускаем заливку светом
+            ProcessLightSpread(sunAdd, true);
+            ProcessLightSpread(blockAdd, false);
+        }
 
-                    if (currentNVal < expectedVal && expectedVal > 0)
+        private void ProcessLightRemoval(Queue<LightNode> removeQueue, Queue<Vector3i> addQueue, bool isSun)
+        {
+            while (removeQueue.Count > 0)
+            {
+                LightNode node = removeQueue.Dequeue();
+
+                foreach (var d in dirs)
+                {
+                    Vector3i nPos = node.Pos + d;
+                    if (nPos.Y < 0 || nPos.Y >= Chunk.HEIGHT) continue;
+
+                    int neighborLight = isSun ? world.GetSunLight(nPos.X, nPos.Y, nPos.Z) : world.GetBlockLight(nPos.X, nPos.Y, nPos.Z);
+
+                    // Условие: если соседний свет меньше нашего, значит он светился от нас (мы его гасим).
+                    // Для солнца прямой луч вниз (15 -> 15) тоже считается.
+                    bool wasLitByUs = (neighborLight != 0 && neighborLight < node.Light);
+                    if (isSun && d.Y == -1 && neighborLight == 15 && node.Light == 15) wasLitByUs = true;
+
+                    if (wasLitByUs)
                     {
-                        world.SetSunLight(n.X, n.Y, n.Z, expectedVal);
-                        sunLightQueue.Enqueue(n);
+                        if (isSun) world.SetSunLight(nPos.X, nPos.Y, nPos.Z, 0);
+                        else world.SetBlockLight(nPos.X, nPos.Y, nPos.Z, 0);
+
+                        removeQueue.Enqueue(new LightNode(nPos, neighborLight));
+                    }
+                    else if (neighborLight >= node.Light)
+                    {
+                        // Сосед светится сам по себе, добавляем его в очередь, чтобы он осветил образовавшуюся тень
+                        addQueue.Enqueue(nPos);
                     }
                 }
             }
         }
 
-        private Vector3i[] GetNeighbors(Vector3i pos)
+        private void ProcessLightSpread(Queue<Vector3i> addQueue, bool isSun)
         {
-            return new Vector3i[] {
-                pos + Vector3i.UnitX, pos - Vector3i.UnitX,
-                pos + Vector3i.UnitY, pos - Vector3i.UnitY,
-                pos + Vector3i.UnitZ, pos - Vector3i.UnitZ
-            };
+            while (addQueue.Count > 0)
+            {
+                Vector3i pos = addQueue.Dequeue();
+                int light = isSun ? world.GetSunLight(pos.X, pos.Y, pos.Z) : world.GetBlockLight(pos.X, pos.Y, pos.Z);
+
+                foreach (var d in dirs)
+                {
+                    Vector3i nPos = pos + d;
+                    if (nPos.Y < 0 || nPos.Y >= Chunk.HEIGHT) continue;
+
+                    BlockType type = world.GetBlock(new Vector3(nPos.X, nPos.Y, nPos.Z));
+                    Block block = BlocksManager.GetBlock(type);
+
+                    // Свет не затухает, если это солнце и оно падает вертикально вниз
+                    int decrement = (isSun && d.Y == -1 && block.Opacity < 15) ? 0 : Math.Max(1, block.Opacity);
+
+                    int newLight = light - decrement;
+                    if (newLight <= 0) continue;
+
+                    int neighborLight = isSun ? world.GetSunLight(nPos.X, nPos.Y, nPos.Z) : world.GetBlockLight(nPos.X, nPos.Y, nPos.Z);
+
+                    if (newLight > neighborLight)
+                    {
+                        if (isSun) world.SetSunLight(nPos.X, nPos.Y, nPos.Z, newLight);
+                        else world.SetBlockLight(nPos.X, nPos.Y, nPos.Z, newLight);
+
+                        addQueue.Enqueue(nPos);
+                    }
+                }
+            }
         }
     }
 }
