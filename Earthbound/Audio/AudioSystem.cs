@@ -16,6 +16,8 @@ namespace EarthBound.Audio
         private int waterBuffer;
         private bool isWaterPlaying = false;
 
+        private int waterStreamSource;
+        private int waterStreamBuffer;
         // Cache for loaded sound buffers (FilePath -> BufferID)
         private Dictionary<string, int> bufferCache = new Dictionary<string, int>();
 
@@ -79,6 +81,16 @@ namespace EarthBound.Audio
 
                 // Загружаем звук (Убедись, что файл существует и он .ogg!)
                 waterBuffer = GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.ogg");
+                waterStreamSource = AL.GenSource();
+                AL.Source(waterStreamSource, ALSourceb.Looping, true);
+                AL.Source(waterStreamSource, ALSourceb.SourceRelative, false);
+                // Делаем так, чтобы ручей было слышно ТОЛЬКО вблизи (затухает от 1 до 6 блоков)
+                AL.Source(waterStreamSource, ALSourcef.ReferenceDistance, 1.0f);
+                AL.Source(waterStreamSource, ALSourcef.MaxDistance, 6.0f);
+                AL.Source(waterStreamSource, ALSourcef.RolloffFactor, 2.0f);
+
+                waterStreamBuffer = GetBuffer("assets/audio/sfx/water/01.ogg");
+
                 // ------------------
                 musicSource = AL.GenSource();
                 AL.Source(musicSource, ALSourceb.Looping, false);
@@ -88,6 +100,42 @@ namespace EarthBound.Audio
             catch (Exception ex)
             {
                 Console.WriteLine($"[AUDIO CRITICAL] {ex.Message}");
+            }
+        }
+
+        public void UpdateWaterStream(float volumeTarget, Vector3 playerPos)
+        {
+            if (waterStreamBuffer == 0) return;
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+
+            // ИСПРАВЛЕНИЕ 1: Обновляем позицию плавно каждый кадр
+            AL.Source(waterStreamSource, ALSource3f.Position, playerPos.X, playerPos.Y, playerPos.Z);
+
+            if (finalVolume > 0.01f)
+            {
+                if (AL.GetSource(waterStreamSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)
+                {
+                    AL.Source(waterStreamSource, ALSourcei.Buffer, waterStreamBuffer);
+                    AL.SourcePlay(waterStreamSource);
+                }
+
+                // ИСПРАВЛЕНИЕ 2: Плавная интерполяция громкости вместо скачков
+                AL.GetSource(waterStreamSource, ALSourcef.Gain, out float currentVol);
+                float smoothVol = MathHelper.Lerp(currentVol, finalVolume, 0.1f);
+                AL.Source(waterStreamSource, ALSourcef.Gain, smoothVol);
+            }
+            else
+            {
+                // ИСПРАВЛЕНИЕ 3: Вместо резкого Stop, плавно уводим звук в ноль
+                AL.GetSource(waterStreamSource, ALSourcef.Gain, out float currentVol);
+                if (currentVol > 0.05f)
+                {
+                    AL.Source(waterStreamSource, ALSourcef.Gain, currentVol * 0.8f);
+                }
+                else
+                {
+                    AL.SourceStop(waterStreamSource);
+                }
             }
         }
 
@@ -478,7 +526,9 @@ namespace EarthBound.Audio
         }
         public void Dispose()
         {
+            AL.DeleteSource(waterStreamSource);
             // 1. Сначала удаляем обычные источники
+
             foreach (var s in sources) AL.DeleteSource(s);
 
             // 2. Удаляем источник воды (ВСТАВЛЯЕМ СЮДА)

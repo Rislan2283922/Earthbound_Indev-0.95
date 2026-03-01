@@ -18,7 +18,9 @@ namespace EarthBound.World.Blocks
             if (face == Faces.TOP) tint = world.GetBiomeColor(wPos.X, wPos.Z);
             else if (face != Faces.BOTTOM) tint = world.GetBiomeColor(wPos.X, wPos.Z) * 0.85f;
             else tint = new Vector3(0.5f);
-            for (int i = 1; i <= 4; i++) colors[colors.Count - i] = tint;
+
+            // ИСПРАВЛЕНИЕ: Используем умножение (*=), чтобы не затирать Ambient Occlusion
+            for (int i = 1; i <= 4; i++) colors[colors.Count - i] *= tint;
         }
     }
 }

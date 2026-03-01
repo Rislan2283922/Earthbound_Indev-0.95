@@ -468,22 +468,23 @@ namespace EarthBound.World
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
 
             byte currentData = GetBlockData(pos);
-            if (currentData == 0) currentData = 8; // 8 - Источник
+            if (currentData == 0) currentData = 8; // Источник
 
-            // Падение вниз
+            // 1. Проверяем блок снизу
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
+            // Если снизу воздух или заменяемый блок - ПАДАЕМ ВНИЗ
             if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 8); // Падает полным блоком
-                return;
+                SetBlockSimple(down.X, down.Y, down.Z, type, 8); // Падающая вода всегда сильная
+                return; // Важно: пока падаем вниз, в стороны не течем! (как в Майне)
             }
 
-            // Если внизу уже вода/лава, ничего не делаем с низом, но растекаемся в стороны, если мы на земле
-            if (downBlock == type) return;
+            // Если снизу уже такая же жидкость - просто игнорим низ и течем в стороны
+            // Если снизу земля/камень - течем в стороны
 
-            // Растекание в стороны
+            // 2. Течем в стороны
             int decay = (type == BlockType.LAVA) ? 2 : 1;
             if (currentData > decay)
             {

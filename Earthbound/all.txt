@@ -1103,41 +1103,42 @@ namespace EarthBound
 
                         // --- WATER AMBIENCE LOGIC (Continuous) ---
                         waterAmbienceTimer += dt;
-                        if (waterAmbienceTimer > 0.2f) // Проверяем 5 раз в секунду, чтобы не сажать FPS
+                        if (waterAmbienceTimer > 0.2f)
                         {
                             waterAmbienceTimer = 0;
+                            int waterSourceCount = 0;
+                            int waterFlowCount = 0; // Считаем ручьи!
+                            int radius = 4;
 
-                            int waterBlocksCount = 0;
-                            int radius = 4; // Радиус проверки
-
-                            // Быстрая проверка вокруг игрока
                             int px = (int)camera.position.X;
                             int py = (int)camera.position.Y;
                             int pz = (int)camera.position.Z;
 
                             for (int x = -radius; x <= radius; x++)
                             {
-                                for (int y = -2; y <= 2; y++) // По высоте проверяем меньше
+                                for (int y = -2; y <= 2; y++)
                                 {
                                     for (int z = -radius; z <= radius; z++)
                                     {
                                         if (world.GetBlock(new Vector3(px + x, py + y, pz + z)) == BlockType.WATER)
                                         {
-                                            waterBlocksCount++;
-                                            // Если нашли достаточно много воды, выходим из циклов для оптимизации
-                                            if (waterBlocksCount >= 10) goto MaxWaterFound;
+                                            byte data = world.GetBlockData(new Vector3(px + x, py + y, pz + z));
+                                            if (data == 8 || data == 0) waterSourceCount++; // Стоячая вода
+                                            else waterFlowCount++; // Ручей!
                                         }
                                     }
                                 }
                             }
 
-                        MaxWaterFound:
-                            // Рассчитываем громкость: 0 блоков = 0.0, 10 блоков = 0.5 (макс громкость для фона)
-                            float targetVol = Math.Clamp(waterBlocksCount / 20.0f, 0.0f, 0.5f);
-
-                            // Передаем в аудиосистему
+                            // Фоновое море
+                            float targetVol = Math.Clamp(waterSourceCount / 20.0f, 0.0f, 0.5f);
                             audio.UpdateWaterAmbience(targetVol);
+
+                            // РУЧЕЙ (громкость от 0 до 0.8)
+                            float streamVol = Math.Clamp(waterFlowCount / 5.0f, 0.0f, 0.8f);
+                            audio.UpdateWaterStream(streamVol, camera.position);
                         }
+
                         // Чанки обновляем каждый кадр для плавности загрузки
                         chunkUpdateTimer.Restart();
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
@@ -3075,6 +3076,8 @@ namespace EarthBound.Audio
         private int waterBuffer;
         private bool isWaterPlaying = false;
 
+        private int waterStreamSource;
+        private int waterStreamBuffer;
         // Cache for loaded sound buffers (FilePath -> BufferID)
         private Dictionary<string, int> bufferCache = new Dictionary<string, int>();
 
@@ -3130,12 +3133,24 @@ namespace EarthBound.Audio
                 waterSource = AL.GenSource();
                 AL.Source(waterSource, ALSourceb.Looping, true);
                 AL.Source(waterSource, ALSourceb.SourceRelative, false); // ВАЖНО: false делает звук 3D (привязанным к миру)
-                AL.Source(waterSource, ALSourcef.ReferenceDistance, 3.0f); // На каком расстоянии звук начинает затухать
-                AL.Source(waterSource, ALSourcef.MaxDistance, 15.0f); // Максимальный радиус звука воды (после этого тишина)
+                AL.Source(waterSource, ALSourcef.ReferenceDistance, 1.0f); // Начинает затухать сразу (в 1 блоке)
+                AL.Source(waterSource, ALSourcef.MaxDistance, 5.0f); // Дальше 5 блоков ручей уже не слышно вообще
+                AL.Source(waterSource, ALSourcef.RolloffFactor, 2.0f); // Затухает резко!
+
 
 
                 // Загружаем звук (Убедись, что файл существует и он .ogg!)
                 waterBuffer = GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.ogg");
+                waterStreamSource = AL.GenSource();
+                AL.Source(waterStreamSource, ALSourceb.Looping, true);
+                AL.Source(waterStreamSource, ALSourceb.SourceRelative, false);
+                // Делаем так, чтобы ручей было слышно ТОЛЬКО вблизи (затухает от 1 до 6 блоков)
+                AL.Source(waterStreamSource, ALSourcef.ReferenceDistance, 1.0f);
+                AL.Source(waterStreamSource, ALSourcef.MaxDistance, 6.0f);
+                AL.Source(waterStreamSource, ALSourcef.RolloffFactor, 2.0f);
+
+                waterStreamBuffer = GetBuffer("assets/audio/sfx/water/01.ogg");
+
                 // ------------------
                 musicSource = AL.GenSource();
                 AL.Source(musicSource, ALSourceb.Looping, false);
@@ -3145,6 +3160,28 @@ namespace EarthBound.Audio
             catch (Exception ex)
             {
                 Console.WriteLine($"[AUDIO CRITICAL] {ex.Message}");
+            }
+        }
+
+        public void UpdateWaterStream(float volumeTarget, Vector3 playerPos)
+        {
+            if (waterStreamBuffer == 0) return;
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+
+            if (finalVolume > 0.01f)
+            {
+                // Привязываем звук ручья прямо к игроку, чтобы он обволакивал
+                AL.Source(waterStreamSource, ALSource3f.Position, playerPos.X, playerPos.Y, playerPos.Z);
+                if (AL.GetSource(waterStreamSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)
+                {
+                    AL.Source(waterStreamSource, ALSourcei.Buffer, waterStreamBuffer);
+                    AL.SourcePlay(waterStreamSource);
+                }
+                AL.Source(waterStreamSource, ALSourcef.Gain, finalVolume);
+            }
+            else
+            {
+                AL.SourceStop(waterStreamSource);
             }
         }
 
@@ -3535,7 +3572,9 @@ namespace EarthBound.Audio
         }
         public void Dispose()
         {
+            AL.DeleteSource(waterStreamSource);
             // 1. Сначала удаляем обычные источники
+
             foreach (var s in sources) AL.DeleteSource(s);
 
             // 2. Удаляем источник воды (ВСТАВЛЯЕМ СЮДА)
@@ -8871,26 +8910,23 @@ namespace EarthBound.World
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
 
             byte currentData = GetBlockData(pos);
+            if (currentData == 0) currentData = 8; // Источник
 
-            // ФИКС: Природная вода генерируется с data = 0. Делаем её источником (8)
-            if (currentData == 0) currentData = 8;
-
-            if (type == BlockType.LAVA && new Random().NextDouble() > 0.25)
-            {
-                ScheduleFluidUpdate(pos);
-                return;
-            }
-
+            // 1. Проверяем блок снизу
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            if (!BlocksManager.GetBlock(downBlock).IsSolid && downBlock != type)
+            // Если снизу воздух или заменяемый блок - ПАДАЕМ ВНИЗ
+            if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
-                return;
+                SetBlockSimple(down.X, down.Y, down.Z, type, 8); // Падающая вода всегда сильная
+                return; // Важно: пока падаем вниз, в стороны не течем! (как в Майне)
             }
-            else if (downBlock == type) return;
 
+            // Если снизу уже такая же жидкость - просто игнорим низ и течем в стороны
+            // Если снизу земля/камень - течем в стороны
+
+            // 2. Течем в стороны
             int decay = (type == BlockType.LAVA) ? 2 : 1;
             if (currentData > decay)
             {
@@ -8908,11 +8944,6 @@ namespace EarthBound.World
             if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
             {
                 SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
-            }
-            else if (target == fluidType)
-            {
-                byte targetLevel = GetBlockData(pos);
-                if (targetLevel < level) SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
         }
 
@@ -9476,8 +9507,8 @@ namespace EarthBound.World.Blocks
         }
 
         protected virtual void AddFaceGeometry(Faces face, Vector3 wPos,
-            List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
-            Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
+    List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
+    Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
         {
             var rawVertices = FaceDataRaw.rawVertexData[face];
             int layer = GetTextureLayer(face, 0);
@@ -9499,14 +9530,37 @@ namespace EarthBound.World.Blocks
 
             if (LightEmission > 0) blockL = 15;
 
-            Vector3 color = Vector3.One;
-            if (face == Faces.BOTTOM) color *= 0.5f;
-            else if (face != Faces.TOP) color *= 0.8f;
+            Vector3 baseColor = Vector3.One;
+            if (face == Faces.BOTTOM) baseColor *= 0.5f;
+            else if (face != Faces.TOP) baseColor *= 0.8f;
 
-            foreach (var v in rawVertices) verts.Add(v + wPos);
+            // Расчет Voxel AO для каждой вершины (упрощенная, но эффективная версия)
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 vertex = rawVertices[i];
+                verts.Add(vertex + wPos);
+
+                // Определяем соседей для конкретного угла
+                Vector3 checkPos = wPos + vertex + (Vector3)nOff * 0.5f;
+                int solidCount = 0;
+
+                // Быстрая проверка соседей вокруг вершины (грубая аппроксимация для скорости)
+                if (world.IsBlockSolid(checkPos.X + 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X - 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y + 0.5f, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y - 0.5f, checkPos.Z)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z + 0.5f)) solidCount++;
+                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z - 0.5f)) solidCount++;
+
+                // Высчитываем фактор затенения (от 1.0 до 0.4)
+                float aoFactor = 1.0f - (Math.Min(solidCount, 3) * 0.2f);
+
+                colors.Add(baseColor * aoFactor);
+                lights.Add(new Vector2(sunL, blockL));
+            }
+
             uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
             uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-            for (int i = 0; i < 4; i++) { colors.Add(color); lights.Add(new Vector2(sunL, blockL)); }
         }
     }
 }
@@ -10977,78 +11031,7 @@ namespace EarthBound.World.Blocks
 START OF FILE "WaterBlock.cs"
 World\Blocks\Blocks\WaterBlock.cs
 "
-using System;
-using OpenTK.Mathematics;
-using System.Collections.Generic;
-
-namespace EarthBound.World.Blocks
-{
-    public class WaterBlock : Block
-    {
-        public const int Index = 12;
-
-        public override bool IsSolid => false;
-        public override bool IsTransparent => true;
-        public override string DisplayName => "Water";
-        public override string SoundCategory => "water";
-        public override float Hardness => 100f;
-        public override int LightEmission => 0;
-
-        public override int Opacity => 2;
-        protected override bool ShouldDrawFace(Block neighbor)
-        {
-            if (neighbor.GetType() == this.GetType()) return false;
-            return !neighbor.IsSolid || neighbor.IsTransparent;
-        }
-
-        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
-        {
-            ChunkBlock me = chunk.GetChunkBlockData(localPos.X, localPos.Y, localPos.Z);
-            float drop = (me.Data > 0 && me.Data < 8) ? (8 - me.Data) * 0.12f : 0.0f;
-
-            CheckFluidFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.LEFT, localPos, worldPos, new Vector3i(-1, 0, 0), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.RIGHT, localPos, worldPos, new Vector3i(1, 0, 0), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.TOP, localPos, worldPos, new Vector3i(0, 1, 0), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world, drop);
-        }
-
-        private void CheckFluidFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i off, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float drop)
-        {
-            int nx = localPos.X + off.X;
-            int ny = localPos.Y + off.Y;
-            int nz = localPos.Z + off.Z;
-            BlockType nt;
-            if (nx >= 0 && nx < Chunk.SIZE && ny >= 0 && ny < Chunk.HEIGHT && nz >= 0 && nz < Chunk.SIZE)
-                nt = chunk.GetChunkBlockData(nx, ny, nz).Type;
-            else
-                nt = world.GetBlock(worldPos + new Vector3(off.X, off.Y, off.Z));
-
-            if (nt != (BlockType)Index && (BlocksManager.GetBlock(nt).IsTransparent || !BlocksManager.GetBlock(nt).IsSolid))
-            {
-                var raw = FaceDataRaw.rawVertexData[face];
-                int layer = GetTextureLayer(face, 0);
-                Vector3 tint = (Index == 12) ? new Vector3(0.3f, 0.5f, 0.9f) : Vector3.One;
-                
-                Vector3 nw = worldPos + new Vector3(off.X, off.Y, off.Z);
-                int sunL = world.GetSunLight((int)nw.X, (int)nw.Y, (int)nw.Z);
-                int blockL = world.GetBlockLight((int)nw.X, (int)nw.Y, (int)nw.Z);
-                if (LightEmission > 0) blockL = 15;
-
-                foreach (var v in raw)
-                {
-                    float vy = v.Y;
-                    if (vy > 0) vy -= drop;
-                    verts.Add(new Vector3(v.X, vy, v.Z) + worldPos);
-                }
-                uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
-                uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-                for (int i = 0; i < 4; i++) { colors.Add(tint); lights.Add(new Vector2(sunL, blockL)); }
-            }
-        }
-    }
-}
+[ERROR: не удалось прочитать файл]
 
 "
 

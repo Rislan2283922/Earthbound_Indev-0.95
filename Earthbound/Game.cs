@@ -53,7 +53,8 @@ namespace EarthBound
         private int tps = 20;
         private int tickCounter = 0;
         private double oneSecondTimer = 0.0;
-
+        //нев хуета
+        float currentStreamVol = 0f;
         private bool showDebugInfo = false; // Переключатель F3
 
         // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! 
@@ -569,41 +570,45 @@ namespace EarthBound
 
                         // --- WATER AMBIENCE LOGIC (Continuous) ---
                         waterAmbienceTimer += dt;
-                        if (waterAmbienceTimer > 0.2f) // Проверяем 5 раз в секунду, чтобы не сажать FPS
+                        if (waterAmbienceTimer > 0.2f)
                         {
                             waterAmbienceTimer = 0;
+                            int waterSourceCount = 0;
+                            int waterFlowCount = 0; // Считаем ручьи!
+                            int radius = 4;
 
-                            int waterBlocksCount = 0;
-                            int radius = 4; // Радиус проверки
-
-                            // Быстрая проверка вокруг игрока
                             int px = (int)camera.position.X;
                             int py = (int)camera.position.Y;
                             int pz = (int)camera.position.Z;
 
                             for (int x = -radius; x <= radius; x++)
                             {
-                                for (int y = -2; y <= 2; y++) // По высоте проверяем меньше
+                                for (int y = -2; y <= 2; y++)
                                 {
                                     for (int z = -radius; z <= radius; z++)
                                     {
                                         if (world.GetBlock(new Vector3(px + x, py + y, pz + z)) == BlockType.WATER)
                                         {
-                                            waterBlocksCount++;
-                                            // Если нашли достаточно много воды, выходим из циклов для оптимизации
-                                            if (waterBlocksCount >= 10) goto MaxWaterFound;
+                                            byte data = world.GetBlockData(new Vector3(px + x, py + y, pz + z));
+                                            if (data == 8 || data == 0) waterSourceCount++; // Стоячая вода
+                                            else waterFlowCount++; // Ручей!
                                         }
                                     }
                                 }
                             }
+                            // Обновляется каждый кадр для плавности!
+                            audio.UpdateWaterStream(currentStreamVol, camera.position);
 
-                        MaxWaterFound:
-                            // Рассчитываем громкость: 0 блоков = 0.0, 10 блоков = 0.5 (макс громкость для фона)
-                            float targetVol = Math.Clamp(waterBlocksCount / 20.0f, 0.0f, 0.5f);
-
-                            // Передаем в аудиосистему
+                            // Фоновое море
+                            float targetVol = Math.Clamp(waterSourceCount / 20.0f, 0.0f, 0.5f);
                             audio.UpdateWaterAmbience(targetVol);
+
+                            // РУЧЕЙ (громкость от 0 до 0.8)
+                            // Просто сохраняем цель громкости в таймере
+                            currentStreamVol = Math.Clamp(waterFlowCount / 5.0f, 0.0f, 0.8f);
+
                         }
+
                         // Чанки обновляем каждый кадр для плавности загрузки
                         chunkUpdateTimer.Restart();
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);

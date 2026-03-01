@@ -29,7 +29,6 @@ namespace EarthBound.World.Blocks
             int waterCount = 0;
             float totalHeight = 0;
 
-            // Проверяем 4 блока, которые сходятся в этом углу
             for (int dx = 0; dx <= 1; dx++)
             {
                 for (int dz = 0; dz <= 1; dz++)
@@ -40,24 +39,26 @@ namespace EarthBound.World.Blocks
                     BlockType type = world.GetBlock(new Vector3(wx, y, wz));
                     BlockType typeAbove = world.GetBlock(new Vector3(wx, y + 1, wz));
 
-                    if (typeAbove == BlockType.WATER)
-                    {
-                        return 1.0f; // Если сверху вода, этот угол полностью заполнен
-                    }
+                    if (typeAbove == BlockType.WATER) return 1.0f; // Сверху вода = полный блок
 
                     if (type == BlockType.WATER)
                     {
                         byte data = world.GetBlockData(new Vector3(wx, y, wz));
-                        data = data == 0 ? (byte)8 : data; // 8 - источник
-                        float h = (data / 8.0f);
-                        totalHeight += h;
+                        data = data == 0 ? (byte)8 : data;
+                        totalHeight += (data / 8.0f);
+                        waterCount++;
+                    }
+                    else if (BlocksManager.GetBlock(type).IsSolid)
+                    {
+                        // ФИКС ЩЕЛЕЙ: Если это стена, считаем, что вода у стены имеет максимальную высоту источника рядом
+                        totalHeight += 1.0f;
                         waterCount++;
                     }
                 }
             }
 
-            if (waterCount == 0) return 0.1f; // Минимум
-            return totalHeight / waterCount; // Усредняем высоту для плавного перехода
+            if (waterCount == 0) return 0.1f;
+            return totalHeight / waterCount;
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
