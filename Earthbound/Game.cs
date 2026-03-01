@@ -46,6 +46,8 @@ namespace EarthBound
         AudioSystem audio;
         float nextStepDistance = 0.0f;
         float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
+        // облака наконец тааааа
+        EarthBound.Particles.CloudRenderer cloudRenderer;
         // --- TICK SYSTEM & DEBUG ---
         private const double TIME_PER_TICK = 1.0 / 20.0; // 20 тиков в секунду (как в Minecraft)
         private double accumulatedTime = 0.0;
@@ -355,6 +357,9 @@ namespace EarthBound
             // Just ensuring we start clean
             isBurning = false;
             burnTimer = 0;
+            // Инициализация облаков (передаем текстурный массив)
+            cloudRenderer = new EarthBound.Particles.CloudRenderer();
+            cloudRenderer.Initialize(globalTextureArray);
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -415,11 +420,22 @@ namespace EarthBound
             {
                 showDebugInfo = !showDebugInfo;
             }
+            // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
+            // Нажми F5 для ясного неба, F6 для сильной облачности
+            if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
+            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.8f;
+            if (KeyboardState.IsKeyPressed(Keys.F7)) cloudRenderer.TargetCloudiness = 1.0f;
+            if (KeyboardState.IsKeyPressed(Keys.F8)) cloudRenderer.TargetCloudiness = 0.5f;
+            if (KeyboardState.IsKeyPressed(Keys.F2)) cloudRenderer.TargetCloudiness = 0.2f;
+
+
+
+
             // --- КНОПКА СПАСЕНИЯ (F4) ---
             if (KeyboardState.IsKeyPressed(Keys.F4))
             {
                 // 1. Тепаем высоко
-                camera.position = new Vector3(camera.position.X, 120, camera.position.Z);
+                camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
                 // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
                 camera.velocity = Vector3.Zero;
                 // 3. Сбрасываем логику падения
@@ -528,7 +544,8 @@ namespace EarthBound
                         // Если вышли на свет - слепнем (привыкаем) быстро. Если зашли в тьму - привыкаем медленно.
                         float adaptSpeed = (currentHeadLight > eyeAdaptation) ? 3.0f : 0.4f;
                         eyeAdaptation = MathHelper.Lerp(eyeAdaptation, currentHeadLight, dt * adaptSpeed);
-
+                        // Обновляем логику облаков
+                        cloudRenderer.Update(dt, camera.position);
                         // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
                         // Они теперь вызываются внутри GameTick() !!!
 
@@ -1393,6 +1410,13 @@ namespace EarthBound
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
 
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
+
+            // --- ТЕНЬ ОТ ОБЛАКОВ ---
+            // Если облачность выше 30%, мир начинает плавно темнеть. Максимальное затемнение 50%.
+            float cloudShadowFactor = Math.Clamp((cloudRenderer.CurrentCloudiness - 0.3f) * 1.5f, 0.0f, 0.5f);
+            globalLight *= (1.0f - cloudShadowFactor);
+            // -----------------------
+
             // Dim light if burning to make fire look brighter
             if (isBurning) globalLight *= 0.8f;
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
@@ -1430,7 +1454,7 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
-
+                cloudRenderer.Render(shader, camera, globalTextureArray);
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {

@@ -580,6 +580,8 @@ namespace EarthBound
         AudioSystem audio;
         float nextStepDistance = 0.0f;
         float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
+        // облака наконец тааааа
+        EarthBound.Particles.CloudRenderer cloudRenderer;
         // --- TICK SYSTEM & DEBUG ---
         private const double TIME_PER_TICK = 1.0 / 20.0; // 20 тиков в секунду (как в Minecraft)
         private double accumulatedTime = 0.0;
@@ -889,6 +891,9 @@ namespace EarthBound
             // Just ensuring we start clean
             isBurning = false;
             burnTimer = 0;
+            // Инициализация облаков (передаем текстурный массив)
+            cloudRenderer = new EarthBound.Particles.CloudRenderer();
+            cloudRenderer.Initialize(globalTextureArray);
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -949,11 +954,22 @@ namespace EarthBound
             {
                 showDebugInfo = !showDebugInfo;
             }
+            // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
+            // Нажми F5 для ясного неба, F6 для сильной облачности
+            if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
+            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.8f;
+            if (KeyboardState.IsKeyPressed(Keys.F7)) cloudRenderer.TargetCloudiness = 1.0f;
+            if (KeyboardState.IsKeyPressed(Keys.F8)) cloudRenderer.TargetCloudiness = 0.5f;
+            if (KeyboardState.IsKeyPressed(Keys.F2)) cloudRenderer.TargetCloudiness = 0.2f;
+
+
+
+
             // --- КНОПКА СПАСЕНИЯ (F4) ---
             if (KeyboardState.IsKeyPressed(Keys.F4))
             {
                 // 1. Тепаем высоко
-                camera.position = new Vector3(camera.position.X, 120, camera.position.Z);
+                camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
                 // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
                 camera.velocity = Vector3.Zero;
                 // 3. Сбрасываем логику падения
@@ -1062,7 +1078,8 @@ namespace EarthBound
                         // Если вышли на свет - слепнем (привыкаем) быстро. Если зашли в тьму - привыкаем медленно.
                         float adaptSpeed = (currentHeadLight > eyeAdaptation) ? 3.0f : 0.4f;
                         eyeAdaptation = MathHelper.Lerp(eyeAdaptation, currentHeadLight, dt * adaptSpeed);
-
+                        // Обновляем логику облаков
+                        cloudRenderer.Update(dt, camera.position);
                         // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
                         // Они теперь вызываются внутри GameTick() !!!
 
@@ -1927,6 +1944,13 @@ namespace EarthBound
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
 
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
+
+            // --- ТЕНЬ ОТ ОБЛАКОВ ---
+            // Если облачность выше 30%, мир начинает плавно темнеть. Максимальное затемнение 50%.
+            float cloudShadowFactor = Math.Clamp((cloudRenderer.CurrentCloudiness - 0.3f) * 1.5f, 0.0f, 0.5f);
+            globalLight *= (1.0f - cloudShadowFactor);
+            // -----------------------
+
             // Dim light if burning to make fire look brighter
             if (isBurning) globalLight *= 0.8f;
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
@@ -1964,7 +1988,7 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
-
+                cloudRenderer.Render(shader, camera, globalTextureArray);
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {
@@ -4916,157 +4940,7 @@ namespace EarthBound.Graphics
 START OF FILE "CloudRenderer.cs"
 Particles\CloudRenderer.cs
 "
-using OpenTK.Graphics.OpenGL4;
-using OpenTK.Mathematics;
-using EarthBound.Graphics;
-using EarthBound.World;
-using System;
-using System.Collections.Generic;
-
-namespace EarthBound.Particles
-{
-    public class CloudRenderer
-    {
-        private VAO cloudVAO;
-        private VBO cloudVBO, cloudUV;
-        private int cloudVertCount = 0;
-        private bool initialized = false;
-
-        private float cloudOffset = 0f;
-        private Vector3 currentCloudColor = Vector3.One;
-
-        public CloudRenderer()
-        {
-        }
-
-        public void Initialize()
-        {
-            if (initialized) return;
-
-            cloudVAO = new VAO();
-            cloudVAO.Bind();
-
-            cloudVBO = new VBO(new List<Vector3>());
-            cloudUV = new VBO(new List<Vector3>());
-
-            cloudVAO.LinkToVAO(0, 3, cloudVBO);
-            cloudVAO.LinkToVAO(1, 3, cloudUV);
-            cloudVAO.Unbind();
-
-            initialized = true;
-        }
-
-        public void SetCloudColor(Vector3 color)
-        {
-            currentCloudColor = color;
-        }
-
-        public void Update(float dt, WorldTime worldTime)
-        {
-            cloudOffset += dt * 5f; // Clouds move slowly
-            if (cloudOffset > 512f) cloudOffset -= 512f;
-
-            // Set cloud color based on time
-            Vector3 dayColor = new Vector3(1.0f, 1.0f, 1.0f);
-            Vector3 sunsetColor = new Vector3(1.0f, 0.6f, 0.3f);
-            Vector3 nightColor = new Vector3(0.3f, 0.3f, 0.4f);
-
-            float time = worldTime.CurrentTime % 1.0f;
-            Vector3 color;
-
-            if (time < 0.25f) // Night to day
-                color = Vector3.Lerp(nightColor, dayColor, time / 0.25f);
-            else if (time < 0.5f) // Day
-                color = dayColor;
-            else if (time < 0.75f) // Day to night
-                color = Vector3.Lerp(dayColor, sunsetColor, (time - 0.5f) / 0.25f);
-            else // Night
-                color = Vector3.Lerp(sunsetColor, nightColor, (time - 0.75f) / 0.25f);
-
-            currentCloudColor = color;
-        }
-
-        public void Render(ShaderProgram shader, Camera camera, TextureArray textureArray)
-        {
-            if (!initialized) Initialize();
-
-            List<Vector3> verts = new List<Vector3>();
-            List<Vector3> uvs = new List<Vector3>();
-
-            Vector3 camPos = camera.position;
-
-            // Generate 16 cloud quads in a sphere around player
-            for (int i = 0; i < 16; i++)
-            {
-                float angle = (i / 16f) * MathF.PI * 2;
-                float radius = 100f;
-
-                Vector3 cloudPos = camPos + new Vector3(
-                    MathF.Cos(angle) * radius,
-                    40f,
-                    MathF.Sin(angle) * radius
-                );
-
-                // Add cloud quad
-                float cloudSize = 20f;
-                AddCloudQuad(verts, uvs, cloudPos, cloudSize, i);
-            }
-
-            cloudVertCount = verts.Count;
-
-            if (cloudVertCount > 0)
-            {
-                cloudVAO.Bind();
-                GL.BindBuffer(BufferTarget.ArrayBuffer, cloudVBO.ID);
-                GL.BufferData(BufferTarget.ArrayBuffer, verts.Count * Vector3.SizeInBytes, verts.ToArray(), BufferUsageHint.StreamDraw);
-                GL.BindBuffer(BufferTarget.ArrayBuffer, cloudUV.ID);
-                GL.BufferData(BufferTarget.ArrayBuffer, uvs.Count * Vector3.SizeInBytes, uvs.ToArray(), BufferUsageHint.StreamDraw);
-
-                shader.Bind();
-                Matrix4 model = Matrix4.Identity;
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-                GL.Enable(EnableCap.Blend);
-                GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-
-                GL.DrawArrays(PrimitiveType.Triangles, 0, cloudVertCount);
-
-                GL.Disable(EnableCap.Blend);
-                cloudVAO.Unbind();
-            }
-        }
-
-        private void AddCloudQuad(List<Vector3> verts, List<Vector3> uvs, Vector3 center, float size, int index)
-        {
-            // Billboarded quad
-            Vector3 right = Vector3.UnitX;
-            Vector3 up = Vector3.UnitY;
-
-            Vector3 p1 = center - right * size - up * (size * 0.5f);
-            Vector3 p2 = center + right * size - up * (size * 0.5f);
-            Vector3 p3 = center + right * size + up * (size * 0.5f);
-            Vector3 p4 = center - right * size + up * (size * 0.5f);
-
-            // Triangle 1
-            verts.Add(p1); uvs.Add(new Vector3(0, 1, 0));
-            verts.Add(p2); uvs.Add(new Vector3(1, 1, 0));
-            verts.Add(p3); uvs.Add(new Vector3(1, 0, 0));
-
-            // Triangle 2
-            verts.Add(p3); uvs.Add(new Vector3(1, 0, 0));
-            verts.Add(p4); uvs.Add(new Vector3(0, 0, 0));
-            verts.Add(p1); uvs.Add(new Vector3(0, 1, 0));
-        }
-
-        public void Cleanup()
-        {
-            if (initialized && cloudVAO != null)
-            {
-                cloudVAO.Delete();
-            }
-        }
-    }
-}
+[ERROR: не удалось прочитать файл]
 
 "
 
@@ -6471,6 +6345,34 @@ namespace EarthBound.World
 
             return true;
         }
+    }
+}
+"
+
+START OF FILE "Entity.cs"
+World\Entity.cs
+"
+﻿using OpenTK.Mathematics;
+using EarthBound.Graphics;
+
+namespace EarthBound.World
+{
+    // Базовый класс для всех будущих мобов, падающих блоков, снарядов и т.д.
+    public abstract class Entity
+    {
+        public Vector3 Position;
+        public Vector3 Velocity;
+        public float Yaw;
+        public float Pitch;
+        public bool IsDead = false;
+
+        // Размеры хитбокса (для будущих коллизий)
+        public float Width = 0.6f;
+        public float Height = 1.8f;
+
+        // Базовые методы, которые будут переопределяться у конкретных мобов
+        public abstract void Update(float dt, WorldClass world);
+        public abstract void Render(ShaderProgram shader, TextureArray array);
     }
 }
 "
@@ -8306,6 +8208,8 @@ namespace EarthBound.World
         private int startGenCurrent = 0;
 
         public List<ItemEntity> ItemEntities = new List<ItemEntity>();
+        // Список для будущих мобов и динамических объектов
+        public List<Entity> Entities = new List<Entity>();
         private string worldName;
         private LightingEngine lighting;
 
@@ -9006,26 +8910,27 @@ namespace EarthBound.World
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
             Vector3 playerCenter = playerPos - new Vector3(0, 0.8f, 0);
+
+            // 1. Обновление предметов (дропа)
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
             {
                 var ent = ItemEntities[i];
                 ent.Update(dt, this);
-                // --- ГРАВИЙ В ВОДЕ -> КРЕМЕНЬ (25%) ---
+
+                // Гравий в воде -> кремень (25%)
                 if (ent.Type == BlockType.GRAVEL && !ent.Transformed && !ent.IsDead)
                 {
-                    // Проверяем, находится ли центр предмета в воде
                     if (IsWater(ent.Position.X, ent.Position.Y, ent.Position.Z))
                     {
-                        ent.Transformed = true; // Помечаем, что попытка была
-                        // Шанс 25%
+                        ent.Transformed = true;
                         if (new Random().NextDouble() < 0.25)
                         {
                             ent.SetType(BlockType.FLINT);
-                            // Можно добавить звук "пшик" или всплеск
                         }
                     }
                 }
-                // ---------------------------------------
+
+                // Подбор предметов
                 if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {
                     if (inventory.AddItem(ent.Type, ent.Count)) ent.IsDead = true;
@@ -9036,6 +8941,8 @@ namespace EarthBound.World
                     ItemEntities.RemoveAt(i);
                 }
             }
+
+            // Стакаем предметы
             for (int i = 0; i < ItemEntities.Count; i++)
             {
                 var entA = ItemEntities[i];
@@ -9045,6 +8952,17 @@ namespace EarthBound.World
                     var entB = ItemEntities[j];
                     if (entB.IsDead) continue;
                     if (entA.TryMerge(entB)) break;
+                }
+            }
+
+            // 2. ОБНОВЛЕНИЕ НОВЫХ СУЩНОСТЕЙ (МОБОВ)
+            for (int i = Entities.Count - 1; i >= 0; i--)
+            {
+                var ent = Entities[i];
+                ent.Update(dt, this);
+                if (ent.IsDead)
+                {
+                    Entities.RemoveAt(i);
                 }
             }
         }
@@ -9120,7 +9038,11 @@ namespace EarthBound.World
 
         public void RenderEntities(ShaderProgram shader, TextureArray array)
         {
+            // Рендер дропа
             foreach (var ent in ItemEntities) ent.Render(shader, array);
+
+            // Рендер мобов/живых сущностей
+            foreach (var ent in Entities) ent.Render(shader, array);
         }
     }
 }

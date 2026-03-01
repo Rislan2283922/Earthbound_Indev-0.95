@@ -51,6 +51,8 @@ namespace EarthBound.World
         private int startGenCurrent = 0;
 
         public List<ItemEntity> ItemEntities = new List<ItemEntity>();
+        // Список для будущих мобов и динамических объектов
+        public List<Entity> Entities = new List<Entity>();
         private string worldName;
         private LightingEngine lighting;
 
@@ -751,26 +753,27 @@ namespace EarthBound.World
         public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
         {
             Vector3 playerCenter = playerPos - new Vector3(0, 0.8f, 0);
+
+            // 1. Обновление предметов (дропа)
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
             {
                 var ent = ItemEntities[i];
                 ent.Update(dt, this);
-                // --- ГРАВИЙ В ВОДЕ -> КРЕМЕНЬ (25%) ---
+
+                // Гравий в воде -> кремень (25%)
                 if (ent.Type == BlockType.GRAVEL && !ent.Transformed && !ent.IsDead)
                 {
-                    // Проверяем, находится ли центр предмета в воде
                     if (IsWater(ent.Position.X, ent.Position.Y, ent.Position.Z))
                     {
-                        ent.Transformed = true; // Помечаем, что попытка была
-                        // Шанс 25%
+                        ent.Transformed = true;
                         if (new Random().NextDouble() < 0.25)
                         {
                             ent.SetType(BlockType.FLINT);
-                            // Можно добавить звук "пшик" или всплеск
                         }
                     }
                 }
-                // ---------------------------------------
+
+                // Подбор предметов
                 if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {
                     if (inventory.AddItem(ent.Type, ent.Count)) ent.IsDead = true;
@@ -781,6 +784,8 @@ namespace EarthBound.World
                     ItemEntities.RemoveAt(i);
                 }
             }
+
+            // Стакаем предметы
             for (int i = 0; i < ItemEntities.Count; i++)
             {
                 var entA = ItemEntities[i];
@@ -790,6 +795,17 @@ namespace EarthBound.World
                     var entB = ItemEntities[j];
                     if (entB.IsDead) continue;
                     if (entA.TryMerge(entB)) break;
+                }
+            }
+
+            // 2. ОБНОВЛЕНИЕ НОВЫХ СУЩНОСТЕЙ (МОБОВ)
+            for (int i = Entities.Count - 1; i >= 0; i--)
+            {
+                var ent = Entities[i];
+                ent.Update(dt, this);
+                if (ent.IsDead)
+                {
+                    Entities.RemoveAt(i);
                 }
             }
         }
@@ -865,7 +881,11 @@ namespace EarthBound.World
 
         public void RenderEntities(ShaderProgram shader, TextureArray array)
         {
+            // Рендер дропа
             foreach (var ent in ItemEntities) ent.Render(shader, array);
+
+            // Рендер мобов/живых сущностей
+            foreach (var ent in Entities) ent.Render(shader, array);
         }
     }
 }
