@@ -1454,7 +1454,15 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+                // Говорим шейдеру временно отключить туман, чтобы облака не "съедались" вдали
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), 0.0001f);
+
                 cloudRenderer.Render(shader, camera, globalTextureArray);
+
+                // Возвращаем туман обратно как было
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                // ===============================
+
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {
