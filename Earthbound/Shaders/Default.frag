@@ -13,7 +13,7 @@ uniform float fogDensity;
 uniform vec4 overlayColor;
 uniform vec3 globalLight; // x = Sun intensity
 uniform int isCrack;
-uniform float time; // <-- ADDED FOR ANIMATION
+uniform float time;
 uniform float eyeAdaptation;
 
 // Function to convert HSV to RGB (for rainbow effect)
@@ -72,24 +72,36 @@ void main()
         return;
     }
 
-    float sunRaw = lightLevels.x / 15.0;
-    float blockRaw = lightLevels.y / 15.0;
+    // === NEW LIGHTING SYSTEM ===
 
-    float sunFinal = sunRaw * globalLight.x;
-    float lightAmt = max(sunFinal, blockRaw);
+    float sunLevel = lightLevels.x;
+    float blockLevel = lightLevels.y;
 
-    float contrast = pow(lightAmt, 1.4);
-
-    // 0.003
-    float baseAmbient = 0.003; 
-    float adaptationBoost = (1.0 - eyeAdaptation) * 0.035; 
+    float sunCurve = 0.0;
+    if (sunLevel > 0.0) {
+        sunCurve = pow(0.8, 15.0 - sunLevel);
+    }
     
+    float blockCurve = 0.0;
+    if (blockLevel > 0.0) {
+        blockCurve = pow(0.8, 15.0 - blockLevel);
+    }
+
+    float sunFinal = sunCurve * globalLight.x;
+    float lightAmt = max(sunFinal, blockCurve);
+
+    float baseAmbient = 0.002;
+    float adaptationBoost = (1.0 - eyeAdaptation) * 0.035;
     float finalAmbient = baseAmbient + adaptationBoost;
-    float finalIntensity = max(contrast, finalAmbient);
+
+    float finalIntensity = max(lightAmt, finalAmbient);
 
     if (isCrack == 1) finalIntensity = 1.0;
 
     vec3 lighting = vertColor * vec3(finalIntensity);
+
+    // ============================
+
     vec3 finalObjColor = texColor.rgb * lighting;
 
     finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);

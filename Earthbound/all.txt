@@ -587,10 +587,12 @@ namespace EarthBound
         private int tps = 20;
         private int tickCounter = 0;
         private double oneSecondTimer = 0.0;
-
+        //нев хуета
+        float currentStreamVol = 0f;
         private bool showDebugInfo = false; // Переключатель F3
-
-        // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! 
+        // глаза
+        private float eyeAdaptation = 1.0f;
+        // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! ток вопрос схуяли  
         private System.Diagnostics.Stopwatch frameTimer = new System.Diagnostics.Stopwatch();
         private System.Diagnostics.Stopwatch renderTimer = new System.Diagnostics.Stopwatch();
         private System.Diagnostics.Stopwatch chunkUpdateTimer = new System.Diagnostics.Stopwatch();
@@ -1048,6 +1050,19 @@ namespace EarthBound
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
                         audio.UpdateAmbient((float)args.Time, world, camera.position);
 
+                        Vector3 headPos = camera.GetEyePosition();
+                        int headSunLight = world.GetSunLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
+                        int headBlockLight = world.GetBlockLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
+
+                        // Вычисляем, насколько светло сейчас голове игрока
+                        float ambientSun = (headSunLight / 15.0f) * worldTime.GlobalLight.X;
+                        float ambientBlock = headBlockLight / 15.0f;
+                        float currentHeadLight = Math.Max(ambientSun, ambientBlock);
+
+                        // Если вышли на свет - слепнем (привыкаем) быстро. Если зашли в тьму - привыкаем медленно.
+                        float adaptSpeed = (currentHeadLight > eyeAdaptation) ? 3.0f : 0.4f;
+                        eyeAdaptation = MathHelper.Lerp(eyeAdaptation, currentHeadLight, dt * adaptSpeed);
+
                         // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
                         // Они теперь вызываются внутри GameTick() !!!
 
@@ -1129,14 +1144,17 @@ namespace EarthBound
                                     }
                                 }
                             }
+                            // Обновляется каждый кадр для плавности!
+                            audio.UpdateWaterStream(currentStreamVol, camera.position);
 
                             // Фоновое море
                             float targetVol = Math.Clamp(waterSourceCount / 20.0f, 0.0f, 0.5f);
                             audio.UpdateWaterAmbience(targetVol);
 
                             // РУЧЕЙ (громкость от 0 до 0.8)
-                            float streamVol = Math.Clamp(waterFlowCount / 5.0f, 0.0f, 0.8f);
-                            audio.UpdateWaterStream(streamVol, camera.position);
+                            // Просто сохраняем цель громкости в таймере
+                            currentStreamVol = Math.Clamp(waterFlowCount / 5.0f, 0.0f, 0.8f);
+
                         }
 
                         // Чанки обновляем каждый кадр для плавности загрузки
@@ -1912,6 +1930,8 @@ namespace EarthBound
             // Dim light if burning to make fire look brighter
             if (isBurning) globalLight *= 0.8f;
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "eyeAdaptation"), eyeAdaptation);
+
 
             // Add RED overlay intensity if burning
             float flash = camera.DamageFlash;
@@ -3168,20 +3188,34 @@ namespace EarthBound.Audio
             if (waterStreamBuffer == 0) return;
             float finalVolume = volumeTarget * Settings.SoundVolume;
 
+            // ИСПРАВЛЕНИЕ 1: Обновляем позицию плавно каждый кадр
+            AL.Source(waterStreamSource, ALSource3f.Position, playerPos.X, playerPos.Y, playerPos.Z);
+
             if (finalVolume > 0.01f)
             {
-                // Привязываем звук ручья прямо к игроку, чтобы он обволакивал
-                AL.Source(waterStreamSource, ALSource3f.Position, playerPos.X, playerPos.Y, playerPos.Z);
                 if (AL.GetSource(waterStreamSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)
                 {
                     AL.Source(waterStreamSource, ALSourcei.Buffer, waterStreamBuffer);
                     AL.SourcePlay(waterStreamSource);
                 }
-                AL.Source(waterStreamSource, ALSourcef.Gain, finalVolume);
+
+                // ИСПРАВЛЕНИЕ 2: Плавная интерполяция громкости вместо скачков
+                AL.GetSource(waterStreamSource, ALSourcef.Gain, out float currentVol);
+                float smoothVol = MathHelper.Lerp(currentVol, finalVolume, 0.1f);
+                AL.Source(waterStreamSource, ALSourcef.Gain, smoothVol);
             }
             else
             {
-                AL.SourceStop(waterStreamSource);
+                // ИСПРАВЛЕНИЕ 3: Вместо резкого Stop, плавно уводим звук в ноль
+                AL.GetSource(waterStreamSource, ALSourcef.Gain, out float currentVol);
+                if (currentVol > 0.05f)
+                {
+                    AL.Source(waterStreamSource, ALSourcef.Gain, currentVol * 0.8f);
+                }
+                else
+                {
+                    AL.SourceStop(waterStreamSource);
+                }
             }
         }
 
@@ -6058,7 +6092,8 @@ namespace EarthBound.World
                         Vector3 wPos = Position + new Vector3(x, y, z);
                         Vector3i lPos = new Vector3i(x, y, z);
 
-                        if (blockLogic.IsTransparent && !blockLogic.IsSolid && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA))
+                        if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+
                         {
                             int startV = tWaterVerts.Count;
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, tWaterVerts, tWaterUVs, tWaterColors, tWaterLightLevels, world);
@@ -6752,218 +6787,7 @@ namespace EarthBound.World
 START OF FILE "LightingEngine.cs"
 World\LightingEngine.cs
 "
-using OpenTK.Mathematics;
-using System.Collections.Generic;
-using EarthBound.World.Blocks;
-
-namespace EarthBound.World
-{
-    internal class LightingEngine
-    {
-        private WorldClass world;
-        private Queue<Vector3i> blockLightQueue = new Queue<Vector3i>();
-        private Queue<LightNode> blockLightRemovalQueue = new Queue<LightNode>();
-        private Queue<Vector3i> sunLightQueue = new Queue<Vector3i>();
-        private Queue<LightNode> sunLightRemovalQueue = new Queue<LightNode>();
-
-        private readonly object lightLock = new object();
-
-        private struct LightNode
-        {
-            public Vector3i Pos;
-            public int Val;
-            public LightNode(Vector3i p, int v) { Pos = p; Val = v; }
-        }
-
-        public LightingEngine(WorldClass world)
-        {
-            this.world = world;
-        }
-
-        public void InitializeSunlight(Chunk chunk)
-        {
-            lock (lightLock)
-            {
-                for (int x = 0; x < Chunk.SIZE; x++)
-                {
-                    for (int z = 0; z < Chunk.SIZE; z++)
-                    {
-                        int currentLight = 15;
-                        for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
-                        {
-                            BlockType type = chunk.GetBlockType(x, y, z);
-                            // Using 'type' here because we are iterating chunks
-                            int opacity = BlocksManager.GetBlock(type).Opacity;
-
-                            if (opacity > 0)
-                            {
-                                currentLight -= opacity;
-                                if (currentLight < 0) currentLight = 0;
-                            }
-
-                            chunk.SetSunLight(x, y, z, currentLight);
-
-                            if (currentLight < 15 && currentLight > 0)
-                            {
-                                int wx = (int)chunk.Position.X + x;
-                                int wz = (int)chunk.Position.Z + z;
-                                sunLightQueue.Enqueue(new Vector3i(wx, y, wz));
-                            }
-                        }
-                    }
-                }
-                PropagateSunLight();
-            }
-        }
-
-        public void UpdateLightAt(Vector3i pos)
-        {
-            lock (lightLock)
-            {
-                BlockType type = world.GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-                Block block = BlocksManager.GetBlock(type);
-                int opacity = block.Opacity;
-                int emission = block.LightEmission;
-
-                int oldBlockLight = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-                world.SetBlockLight(pos.X, pos.Y, pos.Z, 0);
-                blockLightRemovalQueue.Enqueue(new LightNode(pos, oldBlockLight));
-                ProcessBlockLightRemoval();
-
-                if (emission > 0)
-                {
-                    world.SetBlockLight(pos.X, pos.Y, pos.Z, emission);
-                    blockLightQueue.Enqueue(pos);
-                }
-                PropagateBlockLight();
-
-                int oldSunLight = world.GetSunLight(pos.X, pos.Y, pos.Z);
-                world.SetSunLight(pos.X, pos.Y, pos.Z, 0);
-                sunLightRemovalQueue.Enqueue(new LightNode(pos, oldSunLight));
-                ProcessSunLightRemoval();
-
-                if (opacity == 0)
-                {
-                    int valAbove = world.GetSunLight(pos.X, pos.Y + 1, pos.Z);
-                    if (valAbove > 0)
-                    {
-                        world.SetSunLight(pos.X, pos.Y, pos.Z, valAbove);
-                        sunLightQueue.Enqueue(pos);
-                    }
-                }
-                PropagateSunLight();
-            }
-        }
-
-        private void ProcessBlockLightRemoval()
-        {
-            while (blockLightRemovalQueue.Count > 0)
-            {
-                LightNode node = blockLightRemovalQueue.Dequeue();
-                Vector3i pos = node.Pos;
-                int val = node.Val;
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
-                {
-                    int neighborLevel = world.GetBlockLight(n.X, n.Y, n.Z);
-                    if (neighborLevel != 0 && neighborLevel < val)
-                    {
-                        world.SetBlockLight(n.X, n.Y, n.Z, 0);
-                        blockLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
-                    }
-                    else if (neighborLevel >= val)
-                    {
-                        blockLightQueue.Enqueue(n);
-                    }
-                }
-            }
-        }
-
-        private void PropagateBlockLight()
-        {
-            while (blockLightQueue.Count > 0)
-            {
-                Vector3i pos = blockLightQueue.Dequeue();
-                int val = world.GetBlockLight(pos.X, pos.Y, pos.Z);
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
-                {
-                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    // Using 'nType' here because we are checking neighbor
-                    int opacity = BlocksManager.GetBlock(nType).Opacity;
-                    if (opacity >= 15) continue;
-
-                    int expectedVal = val - 1 - opacity;
-                    if (world.GetBlockLight(n.X, n.Y, n.Z) < expectedVal && expectedVal > 0)
-                    {
-                        world.SetBlockLight(n.X, n.Y, n.Z, expectedVal);
-                        blockLightQueue.Enqueue(n);
-                    }
-                }
-            }
-        }
-
-        private void ProcessSunLightRemoval()
-        {
-            while (sunLightRemovalQueue.Count > 0)
-            {
-                LightNode node = sunLightRemovalQueue.Dequeue();
-                Vector3i pos = node.Pos;
-                int val = node.Val;
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
-                {
-                    int neighborLevel = world.GetSunLight(n.X, n.Y, n.Z);
-                    if (neighborLevel != 0 && neighborLevel < val)
-                    {
-                        world.SetSunLight(n.X, n.Y, n.Z, 0);
-                        sunLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
-                    }
-                    else if (neighborLevel >= val)
-                    {
-                        sunLightQueue.Enqueue(n);
-                    }
-                }
-            }
-        }
-
-        private void PropagateSunLight()
-        {
-            while (sunLightQueue.Count > 0)
-            {
-                Vector3i pos = sunLightQueue.Dequeue();
-                int val = world.GetSunLight(pos.X, pos.Y, pos.Z);
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
-                {
-                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
-                    // Using 'nType' here
-                    int opacity = BlocksManager.GetBlock(nType).Opacity;
-                    if (opacity >= 15) continue;
-
-                    int currentNVal = world.GetSunLight(n.X, n.Y, n.Z);
-                    int expectedVal = val - 1 - opacity;
-                    if (n.Y == pos.Y - 1 && opacity == 0 && val == 15) expectedVal = 15;
-
-                    if (currentNVal < expectedVal && expectedVal > 0)
-                    {
-                        world.SetSunLight(n.X, n.Y, n.Z, expectedVal);
-                        sunLightQueue.Enqueue(n);
-                    }
-                }
-            }
-        }
-
-        private Vector3i[] GetNeighbors(Vector3i pos)
-        {
-            return new Vector3i[] {
-                pos + Vector3i.UnitX, pos - Vector3i.UnitX,
-                pos + Vector3i.UnitY, pos - Vector3i.UnitY,
-                pos + Vector3i.UnitZ, pos - Vector3i.UnitZ
-            };
-        }
-    }
-}
+[ERROR: не удалось прочитать файл]
 
 "
 
@@ -8487,7 +8311,7 @@ namespace EarthBound.World
         private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
         private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
         private float liquidTimer = 0.0f;
-        private const float LIQUID_TICK_RATE = 0.15f;
+        private const float LIQUID_TICK_RATE = 0.4f;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
@@ -8904,7 +8728,7 @@ namespace EarthBound.World
             foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos);
         }
 
-        private void ProcessSingleLiquidBlock(Vector3i pos)
+private void ProcessSingleLiquidBlock(Vector3i pos)
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
@@ -8912,25 +8736,89 @@ namespace EarthBound.World
             byte currentData = GetBlockData(pos);
             if (currentData == 0) currentData = 8; // Источник
 
-            // 1. Проверяем блок снизу
+            bool isSource = (currentData == 8);
+
+            // ===============================
+            // ФИКС БЕСКОНЕЧНОЙ ВОДЫ (ВЫСЫХАНИЕ)
+            // ===============================
+            if (!isSource)
+            {
+                bool hasSupport = false;
+
+                // 1. Проверяем сверху
+                Vector3i up = pos + Vector3i.UnitY;
+                if (GetBlock(up) == type)
+                {
+                    byte upData = GetBlockData(up);
+                    if (upData == 0) upData = 8;
+                    if (upData >= currentData)
+                        hasSupport = true;
+                }
+
+                // 2. Проверяем соседей сбоку
+                if (!hasSupport)
+                {
+                    Vector3i[] sides =
+                    {
+                pos + Vector3i.UnitX,
+                pos - Vector3i.UnitX,
+                pos + Vector3i.UnitZ,
+                pos - Vector3i.UnitZ
+            };
+
+                    foreach (var side in sides)
+                    {
+                        if (GetBlock(side) == type)
+                        {
+                            byte sideData = GetBlockData(side);
+                            if (sideData == 0) sideData = 8;
+
+                            if (sideData > currentData)
+                            {
+                                hasSupport = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // 3. Если подпитки нет — высыхаем
+                if (!hasSupport)
+                {
+                    if (currentData >= 8)
+                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                    else
+                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData + 1));
+
+                    return;
+                }
+            }
+
+            // ===============================
+            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
+            // ===============================
+
+            // 1. Проверяем вниз
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            // Если снизу воздух или заменяемый блок - ПАДАЕМ ВНИЗ
-            if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER)
+            if (downBlock == BlockType.AIR ||
+                downBlock == BlockType.DEAD_BUSH ||
+                downBlock == BlockType.FLOWER_RED ||
+                downBlock == BlockType.FLOWER_YELLOW ||
+                downBlock == BlockType.SNOW_LAYER)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 8); // Падающая вода всегда сильная
-                return; // Важно: пока падаем вниз, в стороны не течем! (как в Майне)
+                SetBlockSimple(down.X, down.Y, down.Z, type, 8);
+                return;
             }
-
-            // Если снизу уже такая же жидкость - просто игнорим низ и течем в стороны
-            // Если снизу земля/камень - течем в стороны
 
             // 2. Течем в стороны
             int decay = (type == BlockType.LAVA) ? 2 : 1;
+
             if (currentData > decay)
             {
                 byte nextData = (byte)(currentData - decay);
+
                 FlowTo(pos + Vector3i.UnitX, nextData, type);
                 FlowTo(pos - Vector3i.UnitX, nextData, type);
                 FlowTo(pos + Vector3i.UnitZ, nextData, type);
@@ -9507,61 +9395,70 @@ namespace EarthBound.World.Blocks
         }
 
         protected virtual void AddFaceGeometry(Faces face, Vector3 wPos,
-    List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
-    Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
+            List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
+            Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
         {
             var rawVertices = FaceDataRaw.rawVertexData[face];
             int layer = GetTextureLayer(face, 0);
 
-            int sunL = 15, blockL = 0;
-            Vector3i nPos = new Vector3i(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
+            int wx = (int)MathF.Round(wPos.X);
+            int wy = (int)MathF.Round(wPos.Y);
+            int wz = (int)MathF.Round(wPos.Z);
 
-            if (nPos.X >= 0 && nPos.X < Chunk.SIZE && nPos.Y >= 0 && nPos.Y < Chunk.HEIGHT && nPos.Z >= 0 && nPos.Z < Chunk.SIZE)
-            {
-                sunL = chunk.GetSunLight(nPos.X, nPos.Y, nPos.Z);
-                blockL = chunk.GetBlockLight(nPos.X, nPos.Y, nPos.Z);
-            }
-            else
-            {
-                Vector3 gw = wPos + new Vector3(nOff.X, nOff.Y, nOff.Z);
-                sunL = world.GetSunLight((int)gw.X, (int)gw.Y, (int)gw.Z);
-                blockL = world.GetBlockLight((int)gw.X, (int)gw.Y, (int)gw.Z);
-            }
+            int nx = wx + nOff.X;
+            int ny = wy + nOff.Y;
+            int nz = wz + nOff.Z;
 
+            int sunL = world.GetSunLight(nx, ny, nz);
+            int blockL = world.GetBlockLight(nx, ny, nz);
             if (LightEmission > 0) blockL = 15;
 
             Vector3 baseColor = Vector3.One;
             if (face == Faces.BOTTOM) baseColor *= 0.5f;
             else if (face != Faces.TOP) baseColor *= 0.8f;
 
-            // Расчет Voxel AO для каждой вершины (упрощенная, но эффективная версия)
             for (int i = 0; i < 4; i++)
             {
                 Vector3 vertex = rawVertices[i];
                 verts.Add(vertex + wPos);
 
-                // Определяем соседей для конкретного угла
-                Vector3 checkPos = wPos + vertex + (Vector3)nOff * 0.5f;
-                int solidCount = 0;
+                int dx = Math.Sign(vertex.X);
+                int dy = Math.Sign(vertex.Y);
+                int dz = Math.Sign(vertex.Z);
 
-                // Быстрая проверка соседей вокруг вершины (грубая аппроксимация для скорости)
-                if (world.IsBlockSolid(checkPos.X + 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X - 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y + 0.5f, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y - 0.5f, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z + 0.5f)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z - 0.5f)) solidCount++;
+                bool side1 = false, side2 = false, corner = false;
 
-                // Высчитываем фактор затенения (от 1.0 до 0.4)
-                float aoFactor = 1.0f - (Math.Min(solidCount, 3) * 0.2f);
+                if (face == Faces.TOP || face == Faces.BOTTOM)
+                {
+                    side1 = world.IsBlockSolid(wx + dx, ny, wz);
+                    side2 = world.IsBlockSolid(wx, ny, wz + dz);
+                    corner = world.IsBlockSolid(wx + dx, ny, wz + dz);
+                }
+                else if (face == Faces.FRONT || face == Faces.BACK)
+                {
+                    side1 = world.IsBlockSolid(wx + dx, ny, nz);
+                    side2 = world.IsBlockSolid(wx, wy + dy, nz);
+                    corner = world.IsBlockSolid(wx + dx, wy + dy, nz);
+                }
+                else
+                {
+                    side1 = world.IsBlockSolid(nx, ny, wz + dz);
+                    side2 = world.IsBlockSolid(nx, wy + dy, wz);
+                    corner = world.IsBlockSolid(nx, wy + dy, wz + dz);
+                }
 
+                int aoLevel = 0;
+                if (side1 && side2) aoLevel = 3;
+                else aoLevel = (side1 ? 1 : 0) + (side2 ? 1 : 0) + (corner ? 1 : 0);
+
+                float aoFactor = 1.0f - (aoLevel * 0.25f);
                 colors.Add(baseColor * aoFactor);
                 lights.Add(new Vector2(sunL, blockL));
             }
 
             uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
             uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-        }
+        } 
     }
 }
 "
@@ -10260,30 +10157,7 @@ namespace EarthBound.World.Blocks
 START OF FILE "GrassBlock.cs"
 World\Blocks\Blocks\GrassBlock.cs
 "
-using System;
-using OpenTK.Mathematics;
-using System.Collections.Generic;
-
-namespace EarthBound.World.Blocks
-{
-    public class GrassBlock : Block
-    {
-        public const int Index = 2;
-        public override string DisplayName => "Grass Block";
-        public override string SoundCategory => "grass";
-        public override float Hardness => 0.6f;
-
-        protected override void AddFaceGeometry(Faces face, Vector3 wPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
-        {
-            base.AddFaceGeometry(face, wPos, verts, uvs, colors, lights, chunk, localPos, world, nOff);
-            Vector3 tint = Vector3.One;
-            if (face == Faces.TOP) tint = world.GetBiomeColor(wPos.X, wPos.Z);
-            else if (face != Faces.BOTTOM) tint = world.GetBiomeColor(wPos.X, wPos.Z) * 0.85f;
-            else tint = new Vector3(0.5f);
-            for (int i = 1; i <= 4; i++) colors[colors.Count - i] = tint;
-        }
-    }
-}
+[ERROR: не удалось прочитать файл]
 
 "
 
@@ -10314,24 +10188,7 @@ namespace EarthBound.World.Blocks
 START OF FILE "IceBlock.cs"
 World\Blocks\Blocks\IceBlock.cs
 "
-using System;
-using OpenTK.Mathematics;
-using System.Collections.Generic;
-
-namespace EarthBound.World.Blocks
-{
-    public class IceBlock : Block
-    {
-        public const int Index = 14;
-        
-        public override string DisplayName => "Ice";
-        public override string SoundCategory => "ice";
-        public override float Hardness => 0.5f;
-        public override bool IsFlammable => false;
-        public override int LightEmission => 0;
-        public override bool IsTransparent => true;
-    }
-}
+[ERROR: не удалось прочитать файл]
 
 "
 
@@ -10362,77 +10219,7 @@ namespace EarthBound.World.Blocks
 START OF FILE "LavaBlock.cs"
 World\Blocks\Blocks\LavaBlock.cs
 "
-using System;
-using OpenTK.Mathematics;
-using System.Collections.Generic;
-
-namespace EarthBound.World.Blocks
-{
-    public class LavaBlock : Block
-    {
-        public const int Index = 13;
-
-        public override bool IsSolid => false;
-        public override bool IsTransparent => true;
-        public override string DisplayName => "Lava";
-        public override string SoundCategory => "water";
-        public override float Hardness => 100f;
-        public override int LightEmission => 15;
-
-        protected override bool ShouldDrawFace(Block neighbor)
-        {
-            if (neighbor.GetType() == this.GetType()) return false;
-            return !neighbor.IsSolid || neighbor.IsTransparent;
-        }
-
-        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
-        {
-            ChunkBlock me = chunk.GetChunkBlockData(localPos.X, localPos.Y, localPos.Z);
-            float drop = (me.Data > 0 && me.Data < 8) ? me.Data * 0.1f : 0.0f;
-
-            CheckFluidFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.LEFT, localPos, worldPos, new Vector3i(-1, 0, 0), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.RIGHT, localPos, worldPos, new Vector3i(1, 0, 0), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.TOP, localPos, worldPos, new Vector3i(0, 1, 0), verts, uvs, colors, lights, chunk, world, drop);
-            CheckFluidFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world, drop);
-        }
-
-        private void CheckFluidFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i off, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float drop)
-        {
-            int nx = localPos.X + off.X;
-            int ny = localPos.Y + off.Y;
-            int nz = localPos.Z + off.Z;
-            BlockType nt;
-            if (nx >= 0 && nx < Chunk.SIZE && ny >= 0 && ny < Chunk.HEIGHT && nz >= 0 && nz < Chunk.SIZE)
-                nt = chunk.GetChunkBlockData(nx, ny, nz).Type;
-            else
-                nt = world.GetBlock(worldPos + new Vector3(off.X, off.Y, off.Z));
-
-            if (nt != (BlockType)Index && (BlocksManager.GetBlock(nt).IsTransparent || !BlocksManager.GetBlock(nt).IsSolid))
-            {
-                var raw = FaceDataRaw.rawVertexData[face];
-                int layer = GetTextureLayer(face, 0);
-                Vector3 tint = (Index == 12) ? new Vector3(0.3f, 0.5f, 0.9f) : Vector3.One;
-                
-                Vector3 nw = worldPos + new Vector3(off.X, off.Y, off.Z);
-                int sunL = world.GetSunLight((int)nw.X, (int)nw.Y, (int)nw.Z);
-                int blockL = world.GetBlockLight((int)nw.X, (int)nw.Y, (int)nw.Z);
-                if (LightEmission > 0) blockL = 15;
-
-                foreach (var v in raw)
-                {
-                    float vy = v.Y;
-                    if (vy > 0) vy -= drop;
-                    verts.Add(new Vector3(v.X, vy, v.Z) + worldPos);
-                }
-                uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
-                uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-                for (int i = 0; i < 4; i++) { colors.Add(tint); lights.Add(new Vector2(sunL, blockL)); }
-            }
-        }
-    }
-}
+[ERROR: не удалось прочитать файл]
 
 "
 

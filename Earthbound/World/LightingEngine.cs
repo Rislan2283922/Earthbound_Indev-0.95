@@ -156,18 +156,36 @@ namespace EarthBound.World
                 LightNode node = sunLightRemovalQueue.Dequeue();
                 Vector3i pos = node.Pos;
                 int val = node.Val;
-                Vector3i[] neighbors = GetNeighbors(pos);
-                foreach (Vector3i n in neighbors)
+
+                foreach (Vector3i n in GetNeighbors(pos))
                 {
                     int neighborLevel = world.GetSunLight(n.X, n.Y, n.Z);
-                    if (neighborLevel != 0 && neighborLevel < val)
+                    if (neighborLevel == 0) continue;
+
+                    BlockType nType = world.GetBlock(new Vector3(n.X, n.Y, n.Z));
+                    int opacity = BlocksManager.GetBlock(nType).Opacity;
+
+                    // ≈сли свет ниже удал€емого и не €вл€етс€ вертикальным "чистым 15"
+                    if (neighborLevel < val)
                     {
                         world.SetSunLight(n.X, n.Y, n.Z, 0);
                         sunLightRemovalQueue.Enqueue(new LightNode(n, neighborLevel));
                     }
-                    else if (neighborLevel >= val)
+                    else
                     {
-                        sunLightQueue.Enqueue(n);
+                        // ≈сли сосед светилс€ так же или сильнее Ч
+                        // провер€ем, не приходит ли свет сверху
+                        int aboveVal = world.GetSunLight(n.X, n.Y + 1, n.Z);
+
+                        if (aboveVal == 15 && opacity == 0)
+                        {
+                            world.SetSunLight(n.X, n.Y, n.Z, 15);
+                            sunLightQueue.Enqueue(n);
+                        }
+                        else
+                        {
+                            sunLightQueue.Enqueue(n);
+                        }
                     }
                 }
             }

@@ -165,60 +165,69 @@ namespace EarthBound.World.Blocks
         }
 
         protected virtual void AddFaceGeometry(Faces face, Vector3 wPos,
-    List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
-    Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
+            List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
+            Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
         {
             var rawVertices = FaceDataRaw.rawVertexData[face];
             int layer = GetTextureLayer(face, 0);
 
-            int sunL = 15, blockL = 0;
-            Vector3i nPos = new Vector3i(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
+            int wx = (int)MathF.Round(wPos.X);
+            int wy = (int)MathF.Round(wPos.Y);
+            int wz = (int)MathF.Round(wPos.Z);
 
-            if (nPos.X >= 0 && nPos.X < Chunk.SIZE && nPos.Y >= 0 && nPos.Y < Chunk.HEIGHT && nPos.Z >= 0 && nPos.Z < Chunk.SIZE)
-            {
-                sunL = chunk.GetSunLight(nPos.X, nPos.Y, nPos.Z);
-                blockL = chunk.GetBlockLight(nPos.X, nPos.Y, nPos.Z);
-            }
-            else
-            {
-                Vector3 gw = wPos + new Vector3(nOff.X, nOff.Y, nOff.Z);
-                sunL = world.GetSunLight((int)gw.X, (int)gw.Y, (int)gw.Z);
-                blockL = world.GetBlockLight((int)gw.X, (int)gw.Y, (int)gw.Z);
-            }
+            int nx = wx + nOff.X;
+            int ny = wy + nOff.Y;
+            int nz = wz + nOff.Z;
 
+            int sunL = world.GetSunLight(nx, ny, nz);
+            int blockL = world.GetBlockLight(nx, ny, nz);
             if (LightEmission > 0) blockL = 15;
 
             Vector3 baseColor = Vector3.One;
             if (face == Faces.BOTTOM) baseColor *= 0.5f;
             else if (face != Faces.TOP) baseColor *= 0.8f;
 
-            // Расчет Voxel AO для каждой вершины (упрощенная, но эффективная версия)
             for (int i = 0; i < 4; i++)
             {
                 Vector3 vertex = rawVertices[i];
                 verts.Add(vertex + wPos);
 
-                // Определяем соседей для конкретного угла
-                Vector3 checkPos = wPos + vertex + (Vector3)nOff * 0.5f;
-                int solidCount = 0;
+                int dx = Math.Sign(vertex.X);
+                int dy = Math.Sign(vertex.Y);
+                int dz = Math.Sign(vertex.Z);
 
-                // Быстрая проверка соседей вокруг вершины (грубая аппроксимация для скорости)
-                if (world.IsBlockSolid(checkPos.X + 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X - 0.5f, checkPos.Y, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y + 0.5f, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y - 0.5f, checkPos.Z)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z + 0.5f)) solidCount++;
-                if (world.IsBlockSolid(checkPos.X, checkPos.Y, checkPos.Z - 0.5f)) solidCount++;
+                bool side1 = false, side2 = false, corner = false;
 
-                // Высчитываем фактор затенения (от 1.0 до 0.4)
-                float aoFactor = 1.0f - (Math.Min(solidCount, 3) * 0.2f);
+                if (face == Faces.TOP || face == Faces.BOTTOM)
+                {
+                    side1 = world.IsBlockSolid(wx + dx, ny, wz);
+                    side2 = world.IsBlockSolid(wx, ny, wz + dz);
+                    corner = world.IsBlockSolid(wx + dx, ny, wz + dz);
+                }
+                else if (face == Faces.FRONT || face == Faces.BACK)
+                {
+                    side1 = world.IsBlockSolid(wx + dx, ny, nz);
+                    side2 = world.IsBlockSolid(wx, wy + dy, nz);
+                    corner = world.IsBlockSolid(wx + dx, wy + dy, nz);
+                }
+                else
+                {
+                    side1 = world.IsBlockSolid(nx, ny, wz + dz);
+                    side2 = world.IsBlockSolid(nx, wy + dy, wz);
+                    corner = world.IsBlockSolid(nx, wy + dy, wz + dz);
+                }
 
+                int aoLevel = 0;
+                if (side1 && side2) aoLevel = 3;
+                else aoLevel = (side1 ? 1 : 0) + (side2 ? 1 : 0) + (corner ? 1 : 0);
+
+                float aoFactor = 1.0f - (aoLevel * 0.25f);
                 colors.Add(baseColor * aoFactor);
                 lights.Add(new Vector2(sunL, blockL));
             }
 
             uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
             uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-        }
+        } 
     }
 }
