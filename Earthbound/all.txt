@@ -7354,46 +7354,35 @@ namespace EarthBound.World
             {
                 string path = Path.Combine(SavesPath, worldFolder, "icon.png");
 
-                // 1. Определяем размер квадрата захвата (по меньшей стороне экрана)
-                // Чтобы иконка не была сплющенной, нам нужен квадрат 1:1.
                 int size = Math.Min(width, height);
-
-                // 2. Вычисляем смещение, чтобы взять центр экрана
                 int x = (width - size) / 2;
                 int y = (height - size) / 2;
 
-                using (Bitmap rawBmp = new Bitmap(size, size))
+                // ИСПОЛЬЗУЕМ 4 БАЙТА НА ПИКСЕЛЬ (BGRA) ДЛЯ ИСКЛЮЧЕНИЯ ПРОБЛЕМ СО STRIDE
+                byte[] pixels = new byte[size * size * 4];
+                GL.ReadPixels(x, y, size, size, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, pixels);
+
+                // Создаем битмап сразу в формате 32bpp
+                using (Bitmap rawBmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
                 {
                     BitmapData data = rawBmp.LockBits(
                         new Rectangle(0, 0, size, size),
                         ImageLockMode.WriteOnly,
-                        System.Drawing.Imaging.PixelFormat.Format24bppRgb
+                        System.Drawing.Imaging.PixelFormat.Format32bppArgb
                     );
 
-                    // ВАЖНО: Устанавливаем выравнивание байтов в 1, иначе картинка поедет или появятся черные полосы
-                    GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
-
-                    // Читаем только КВАДРАТНУЮ область по центру
-                    GL.ReadPixels(x, y, size, size, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.UnsignedByte, data.Scan0);
-
-                    // Возвращаем дефолтное выравнивание
-                    GL.PixelStore(PixelStoreParameter.PackAlignment, 4);
-
+                    // Копируем байты напрямую в память битмапа
+                    System.Runtime.InteropServices.Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
                     rawBmp.UnlockBits(data);
 
-                    // OpenGL отдает изображение перевернутым по Y -> Флипаем
                     rawBmp.RotateFlip(RotateFlipType.RotateNoneFlipY);
 
-                    // 3. Качественно уменьшаем до 64x64
                     using (Bitmap icon = new Bitmap(64, 64))
                     using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(icon))
                     {
-                        // Настройки максимального качества
                         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
                         g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                        g.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
-
                         g.DrawImage(rawBmp, 0, 0, 64, 64);
 
                         icon.Save(path, ImageFormat.Png);
@@ -8675,8 +8664,15 @@ namespace EarthBound.World
 
                 if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
+                // --- ИСПРАВЛЕНИЕ: Запоминаем старые данные ДО перезаписи ---
+                BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
+                byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
+
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
-                lighting.UpdateLightAt(new Vector3i(x, y, z));
+
+                // Передаем старые данные в движок освещения
+                lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
+
                 Chunks[coord].BuildMesh(this);
                 Chunks[coord].UploadBuffers();
 
@@ -8727,8 +8723,14 @@ namespace EarthBound.World
 
             foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos);
         }
+        public bool IsChunkLoaded(int x, int z)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            return Chunks.ContainsKey(new Vector2i(cx, cz));
+        }
 
-private void ProcessSingleLiquidBlock(Vector3i pos)
+        private void ProcessSingleLiquidBlock(Vector3i pos)
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
@@ -8848,8 +8850,12 @@ private void ProcessSingleLiquidBlock(Vector3i pos)
                 if (lx < 0) lx += Chunk.SIZE;
                 if (lz < 0) lz += Chunk.SIZE;
 
+                // --- ИСПРАВЛЕНИЕ: Запоминаем старые данные ---
+                BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
+                byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
+
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
-                lighting.UpdateLightAt(new Vector3i(x, y, z));
+                lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
 
                 QueueUpdate(coord);
 
@@ -8860,7 +8866,6 @@ private void ProcessSingleLiquidBlock(Vector3i pos)
                 ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
                 ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
                 ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
-                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
             }
         }
 
@@ -9059,7 +9064,7 @@ private void ProcessSingleLiquidBlock(Vector3i pos)
                 if (lz < 0) lz += Chunk.SIZE;
                 return Chunks[coord].GetSunLight(lx, y, lz);
             }
-            return 15;
+            return 0; // ИСПРАВЛЕНИЕ: Было 15. Теперь 0, чтобы пустота не светилась.
         }
 
         public void SetSunLight(int x, int y, int z, int val)
@@ -9409,13 +9414,25 @@ namespace EarthBound.World.Blocks
             int ny = wy + nOff.Y;
             int nz = wz + nOff.Z;
 
-            int sunL = world.GetSunLight(nx, ny, nz);
-            int blockL = world.GetBlockLight(nx, ny, nz);
-            if (LightEmission > 0) blockL = 15;
-
             Vector3 baseColor = Vector3.One;
             if (face == Faces.BOTTOM) baseColor *= 0.5f;
             else if (face != Faces.TOP) baseColor *= 0.8f;
+
+            int sun0 = world.GetSunLight(nx, ny, nz);
+            int blk0 = world.GetBlockLight(nx, ny, nz);
+
+            // ЛОКАЛЬНАЯ ФУНКЦИЯ ДЛЯ ПРАВИЛЬНОГО МЯГКОГО СВЕТА
+            int GetSmoothLight(Vector3i p, int baseL, bool isSun)
+            {
+                // Фикс треугольников: если соседний чанк еще не прогружен, берем свет текущего блока
+                if (!world.IsChunkLoaded(p.X, p.Z)) return baseL;
+
+                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(p.X, p.Y, p.Z)));
+                // Фикс черных гор: если соседний блок твердый, не берем из него 0 света
+                if (b.Opacity == 15) return baseL;
+
+                return isSun ? world.GetSunLight(p.X, p.Y, p.Z) : world.GetBlockLight(p.X, p.Y, p.Z);
+            }
 
             for (int i = 0; i < 4; i++)
             {
@@ -9426,39 +9443,61 @@ namespace EarthBound.World.Blocks
                 int dy = Math.Sign(vertex.Y);
                 int dz = Math.Sign(vertex.Z);
 
-                bool side1 = false, side2 = false, corner = false;
+                int s1x = 0, s1y = 0, s1z = 0;
+                int s2x = 0, s2y = 0, s2z = 0;
 
-                if (face == Faces.TOP || face == Faces.BOTTOM)
-                {
-                    side1 = world.IsBlockSolid(wx + dx, ny, wz);
-                    side2 = world.IsBlockSolid(wx, ny, wz + dz);
-                    corner = world.IsBlockSolid(wx + dx, ny, wz + dz);
-                }
-                else if (face == Faces.FRONT || face == Faces.BACK)
-                {
-                    side1 = world.IsBlockSolid(wx + dx, ny, nz);
-                    side2 = world.IsBlockSolid(wx, wy + dy, nz);
-                    corner = world.IsBlockSolid(wx + dx, wy + dy, nz);
-                }
-                else
-                {
-                    side1 = world.IsBlockSolid(nx, ny, wz + dz);
-                    side2 = world.IsBlockSolid(nx, wy + dy, wz);
-                    corner = world.IsBlockSolid(nx, wy + dy, wz + dz);
-                }
+                if (nOff.Y != 0) { s1x = dx; s2z = dz; }
+                else if (nOff.Z != 0) { s1x = dx; s2y = dy; }
+                else { s1y = dy; s2z = dz; }
 
-                int aoLevel = 0;
-                if (side1 && side2) aoLevel = 3;
-                else aoLevel = (side1 ? 1 : 0) + (side2 ? 1 : 0) + (corner ? 1 : 0);
+                Vector3i p0 = new Vector3i(nx, ny, nz);
+                Vector3i p1 = new Vector3i(nx + s1x, ny + s1y, nz + s1z);
+                Vector3i p2 = new Vector3i(nx + s2x, ny + s2y, nz + s2z);
+                Vector3i p3 = new Vector3i(nx + s1x + s2x, ny + s1y + s2y, nz + s1z + s2z);
 
-                float aoFactor = 1.0f - (aoLevel * 0.25f);
+                // Если чанк не загружен, эти блоки будут считаться воздухом (IsSolid = false)
+                Block b1 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p1.X, p1.Y, p1.Z)));
+                Block b2 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p2.X, p2.Y, p2.Z)));
+                Block b3 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p3.X, p3.Y, p3.Z)));
+
+                bool s1Solid = b1.Opacity > 0 && b1.IsSolid;
+                bool s2Solid = b2.Opacity > 0 && b2.IsSolid;
+                bool s3Solid = b3.Opacity > 0 && b3.IsSolid;
+
+                int aoLevel;
+                if (s1Solid && s2Solid) aoLevel = 3;
+                else aoLevel = (s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0);
+
+                // Делаем тени (AO) чуть мягче
+                float aoFactor = 1.0f - (aoLevel * 0.18f);
                 colors.Add(baseColor * aoFactor);
-                lights.Add(new Vector2(sunL, blockL));
+
+                int sun1 = GetSmoothLight(p1, sun0, true);
+                int sun2 = GetSmoothLight(p2, sun0, true);
+                int sun3 = GetSmoothLight(p3, sun0, true);
+
+                int blk1 = GetSmoothLight(p1, blk0, false);
+                int blk2 = GetSmoothLight(p2, blk0, false);
+                int blk3 = GetSmoothLight(p3, blk0, false);
+
+                if (s1Solid && s2Solid)
+                {
+                    sun3 = sun0;
+                    blk3 = blk0;
+                }
+
+                // Усредняем свет
+                float avgSun = (sun0 + sun1 + sun2 + sun3) / 4.0f;
+                float avgBlk = (blk0 + blk1 + blk2 + blk3) / 4.0f;
+
+                if (LightEmission > 0) avgBlk = 15f;
+
+                lights.Add(new Vector2(avgSun, avgBlk));
             }
 
             uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
             uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-        } 
+        }
     }
 }
 "
@@ -10226,29 +10265,8 @@ World\Blocks\Blocks\LavaBlock.cs
 START OF FILE "LeavesBlock.cs"
 World\Blocks\Blocks\LeavesBlock.cs
 "
-using System;
-using OpenTK.Mathematics;
-using System.Collections.Generic;
+[ERROR: не удалось прочитать файл]
 
-namespace EarthBound.World.Blocks
-{
-    public class LeavesBlock : Block
-    {
-        public const int Index = 6;
-        public override bool IsTransparent => true;
-        public override string DisplayName => "Leaves";
-        public override string SoundCategory => "foliage";
-        public override float Hardness => 0.2f;
-        public override bool IsFlammable => true;
-        
-        protected override void AddFaceGeometry(Faces face, Vector3 wPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
-        {
-            base.AddFaceGeometry(face, wPos, verts, uvs, colors, lights, chunk, localPos, world, nOff);
-            Vector3 tint = world.GetBiomeColor(wPos.X, wPos.Z);
-            for (int i = 1; i <= 4; i++) colors[colors.Count - i] *= tint;
-        }
-    }
-}
 "
 
 START OF FILE "LogBlock.cs"

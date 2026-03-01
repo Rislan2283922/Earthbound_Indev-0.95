@@ -468,8 +468,14 @@ namespace EarthBound.World
 
             foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos);
         }
+        public bool IsChunkLoaded(int x, int z)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            return Chunks.ContainsKey(new Vector2i(cx, cz));
+        }
 
-private void ProcessSingleLiquidBlock(Vector3i pos)
+        private void ProcessSingleLiquidBlock(Vector3i pos)
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;

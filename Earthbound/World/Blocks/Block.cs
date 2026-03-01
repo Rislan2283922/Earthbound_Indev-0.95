@@ -183,6 +183,22 @@ namespace EarthBound.World.Blocks
             if (face == Faces.BOTTOM) baseColor *= 0.5f;
             else if (face != Faces.TOP) baseColor *= 0.8f;
 
+            int sun0 = world.GetSunLight(nx, ny, nz);
+            int blk0 = world.GetBlockLight(nx, ny, nz);
+
+            // ЛОКАЛЬНАЯ ФУНКЦИЯ ДЛЯ ПРАВИЛЬНОГО МЯГКОГО СВЕТА
+            int GetSmoothLight(Vector3i p, int baseL, bool isSun)
+            {
+                // Фикс треугольников: если соседний чанк еще не прогружен, берем свет текущего блока
+                if (!world.IsChunkLoaded(p.X, p.Z)) return baseL;
+
+                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(p.X, p.Y, p.Z)));
+                // Фикс черных гор: если соседний блок твердый, не берем из него 0 света
+                if (b.Opacity == 15) return baseL;
+
+                return isSun ? world.GetSunLight(p.X, p.Y, p.Z) : world.GetBlockLight(p.X, p.Y, p.Z);
+            }
+
             for (int i = 0; i < 4; i++)
             {
                 Vector3 vertex = rawVertices[i];
@@ -192,7 +208,6 @@ namespace EarthBound.World.Blocks
                 int dy = Math.Sign(vertex.Y);
                 int dz = Math.Sign(vertex.Z);
 
-                // Вычисляем смещения для соседних блоков (для плавного света и AO)
                 int s1x = 0, s1y = 0, s1z = 0;
                 int s2x = 0, s2y = 0, s2z = 0;
 
@@ -205,6 +220,7 @@ namespace EarthBound.World.Blocks
                 Vector3i p2 = new Vector3i(nx + s2x, ny + s2y, nz + s2z);
                 Vector3i p3 = new Vector3i(nx + s1x + s2x, ny + s1y + s2y, nz + s1z + s2z);
 
+                // Если чанк не загружен, эти блоки будут считаться воздухом (IsSolid = false)
                 Block b1 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p1.X, p1.Y, p1.Z)));
                 Block b2 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p2.X, p2.Y, p2.Z)));
                 Block b3 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p3.X, p3.Y, p3.Z)));
@@ -213,42 +229,33 @@ namespace EarthBound.World.Blocks
                 bool s2Solid = b2.Opacity > 0 && b2.IsSolid;
                 bool s3Solid = b3.Opacity > 0 && b3.IsSolid;
 
-                // --- 1. МЯГКОЕ AMBIENT OCCLUSION (AO) ---
                 int aoLevel;
                 if (s1Solid && s2Solid) aoLevel = 3;
                 else aoLevel = (s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0);
 
-                // Делаем тени в углах чуть мягче (множитель 0.15 вместо 0.25)
-                float aoFactor = 1.0f - (aoLevel * 0.15f);
+                // Делаем тени (AO) чуть мягче
+                float aoFactor = 1.0f - (aoLevel * 0.18f);
                 colors.Add(baseColor * aoFactor);
 
-                // --- 2. SMOOTH LIGHTING (ПЛАВНЫЙ СВЕТ) ---
-                int sun0 = world.GetSunLight(p0.X, p0.Y, p0.Z);
-                int sun1 = world.GetSunLight(p1.X, p1.Y, p1.Z);
-                int sun2 = world.GetSunLight(p2.X, p2.Y, p2.Z);
-                int sun3 = world.GetSunLight(p3.X, p3.Y, p3.Z);
+                int sun1 = GetSmoothLight(p1, sun0, true);
+                int sun2 = GetSmoothLight(p2, sun0, true);
+                int sun3 = GetSmoothLight(p3, sun0, true);
 
-                int blk0 = world.GetBlockLight(p0.X, p0.Y, p0.Z);
-                int blk1 = world.GetBlockLight(p1.X, p1.Y, p1.Z);
-                int blk2 = world.GetBlockLight(p2.X, p2.Y, p2.Z);
-                int blk3 = world.GetBlockLight(p3.X, p3.Y, p3.Z);
+                int blk1 = GetSmoothLight(p1, blk0, false);
+                int blk2 = GetSmoothLight(p2, blk0, false);
+                int blk3 = GetSmoothLight(p3, blk0, false);
 
-                // Фикс "протекания" света по диагонали сквозь глухие углы
                 if (s1Solid && s2Solid)
                 {
                     sun3 = sun0;
                     blk3 = blk0;
                 }
 
-                // Усредняем свет между 4 блоками вокруг вершины
+                // Усредняем свет
                 float avgSun = (sun0 + sun1 + sun2 + sun3) / 4.0f;
                 float avgBlk = (blk0 + blk1 + blk2 + blk3) / 4.0f;
 
-                // Если блок сам светится (факел/лава), он не должен быть в тени
-                if (LightEmission > 0)
-                {
-                    avgBlk = 15f;
-                }
+                if (LightEmission > 0) avgBlk = 15f;
 
                 lights.Add(new Vector2(avgSun, avgBlk));
             }
