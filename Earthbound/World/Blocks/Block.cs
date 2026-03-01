@@ -179,10 +179,6 @@ namespace EarthBound.World.Blocks
             int ny = wy + nOff.Y;
             int nz = wz + nOff.Z;
 
-            int sunL = world.GetSunLight(nx, ny, nz);
-            int blockL = world.GetBlockLight(nx, ny, nz);
-            if (LightEmission > 0) blockL = 15;
-
             Vector3 baseColor = Vector3.One;
             if (face == Faces.BOTTOM) baseColor *= 0.5f;
             else if (face != Faces.TOP) baseColor *= 0.8f;
@@ -196,38 +192,69 @@ namespace EarthBound.World.Blocks
                 int dy = Math.Sign(vertex.Y);
                 int dz = Math.Sign(vertex.Z);
 
-                bool side1 = false, side2 = false, corner = false;
+                // Вычисляем смещения для соседних блоков (для плавного света и AO)
+                int s1x = 0, s1y = 0, s1z = 0;
+                int s2x = 0, s2y = 0, s2z = 0;
 
-                if (face == Faces.TOP || face == Faces.BOTTOM)
-                {
-                    side1 = world.IsBlockSolid(wx + dx, ny, wz);
-                    side2 = world.IsBlockSolid(wx, ny, wz + dz);
-                    corner = world.IsBlockSolid(wx + dx, ny, wz + dz);
-                }
-                else if (face == Faces.FRONT || face == Faces.BACK)
-                {
-                    side1 = world.IsBlockSolid(wx + dx, ny, nz);
-                    side2 = world.IsBlockSolid(wx, wy + dy, nz);
-                    corner = world.IsBlockSolid(wx + dx, wy + dy, nz);
-                }
-                else
-                {
-                    side1 = world.IsBlockSolid(nx, ny, wz + dz);
-                    side2 = world.IsBlockSolid(nx, wy + dy, wz);
-                    corner = world.IsBlockSolid(nx, wy + dy, wz + dz);
-                }
+                if (nOff.Y != 0) { s1x = dx; s2z = dz; }
+                else if (nOff.Z != 0) { s1x = dx; s2y = dy; }
+                else { s1y = dy; s2z = dz; }
 
-                int aoLevel = 0;
-                if (side1 && side2) aoLevel = 3;
-                else aoLevel = (side1 ? 1 : 0) + (side2 ? 1 : 0) + (corner ? 1 : 0);
+                Vector3i p0 = new Vector3i(nx, ny, nz);
+                Vector3i p1 = new Vector3i(nx + s1x, ny + s1y, nz + s1z);
+                Vector3i p2 = new Vector3i(nx + s2x, ny + s2y, nz + s2z);
+                Vector3i p3 = new Vector3i(nx + s1x + s2x, ny + s1y + s2y, nz + s1z + s2z);
 
-                float aoFactor = 1.0f - (aoLevel * 0.25f);
+                Block b1 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p1.X, p1.Y, p1.Z)));
+                Block b2 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p2.X, p2.Y, p2.Z)));
+                Block b3 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p3.X, p3.Y, p3.Z)));
+
+                bool s1Solid = b1.Opacity > 0 && b1.IsSolid;
+                bool s2Solid = b2.Opacity > 0 && b2.IsSolid;
+                bool s3Solid = b3.Opacity > 0 && b3.IsSolid;
+
+                // --- 1. МЯГКОЕ AMBIENT OCCLUSION (AO) ---
+                int aoLevel;
+                if (s1Solid && s2Solid) aoLevel = 3;
+                else aoLevel = (s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0);
+
+                // Делаем тени в углах чуть мягче (множитель 0.15 вместо 0.25)
+                float aoFactor = 1.0f - (aoLevel * 0.15f);
                 colors.Add(baseColor * aoFactor);
-                lights.Add(new Vector2(sunL, blockL));
+
+                // --- 2. SMOOTH LIGHTING (ПЛАВНЫЙ СВЕТ) ---
+                int sun0 = world.GetSunLight(p0.X, p0.Y, p0.Z);
+                int sun1 = world.GetSunLight(p1.X, p1.Y, p1.Z);
+                int sun2 = world.GetSunLight(p2.X, p2.Y, p2.Z);
+                int sun3 = world.GetSunLight(p3.X, p3.Y, p3.Z);
+
+                int blk0 = world.GetBlockLight(p0.X, p0.Y, p0.Z);
+                int blk1 = world.GetBlockLight(p1.X, p1.Y, p1.Z);
+                int blk2 = world.GetBlockLight(p2.X, p2.Y, p2.Z);
+                int blk3 = world.GetBlockLight(p3.X, p3.Y, p3.Z);
+
+                // Фикс "протекания" света по диагонали сквозь глухие углы
+                if (s1Solid && s2Solid)
+                {
+                    sun3 = sun0;
+                    blk3 = blk0;
+                }
+
+                // Усредняем свет между 4 блоками вокруг вершины
+                float avgSun = (sun0 + sun1 + sun2 + sun3) / 4.0f;
+                float avgBlk = (blk0 + blk1 + blk2 + blk3) / 4.0f;
+
+                // Если блок сам светится (факел/лава), он не должен быть в тени
+                if (LightEmission > 0)
+                {
+                    avgBlk = 15f;
+                }
+
+                lights.Add(new Vector2(avgSun, avgBlk));
             }
 
             uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
             uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
-        } 
+        }
     }
 }
