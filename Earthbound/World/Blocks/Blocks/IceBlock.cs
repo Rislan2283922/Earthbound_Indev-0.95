@@ -16,11 +16,11 @@ namespace EarthBound.World.Blocks
         public override bool IsTransparent => true;
         protected override bool ShouldDrawFace(Block neighbor)
         {
-            // Если соседний блок ТОЖЕ лед, то стенку между ними убираем!
+            // Не рисуем стенку только если соседний блок ТОЖЕ лед (чтобы лед сливался в один каток)
             if (neighbor.BlockID == this.BlockID) return false;
 
-            // В остальных случаях рисуем, если сосед прозрачный (вода/воздух)
-            return !neighbor.IsSolid || neighbor.IsTransparent;
+            // Во ВСЕХ остальных случаях (земля, вода, воздух) - РИСУЕМ грань!
+            return true;
         }
     }
 }

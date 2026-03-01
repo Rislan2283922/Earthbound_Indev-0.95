@@ -56,8 +56,9 @@ namespace EarthBound
         //нев хуета
         float currentStreamVol = 0f;
         private bool showDebugInfo = false; // Переключатель F3
-
-        // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! 
+        // глаза
+        private float eyeAdaptation = 1.0f;
+        // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! ток вопрос схуяли  
         private System.Diagnostics.Stopwatch frameTimer = new System.Diagnostics.Stopwatch();
         private System.Diagnostics.Stopwatch renderTimer = new System.Diagnostics.Stopwatch();
         private System.Diagnostics.Stopwatch chunkUpdateTimer = new System.Diagnostics.Stopwatch();
@@ -514,6 +515,19 @@ namespace EarthBound
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
                         audio.UpdateAmbient((float)args.Time, world, camera.position);
+
+                        Vector3 headPos = camera.GetEyePosition();
+                        int headSunLight = world.GetSunLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
+                        int headBlockLight = world.GetBlockLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
+
+                        // Вычисляем, насколько светло сейчас голове игрока
+                        float ambientSun = (headSunLight / 15.0f) * worldTime.GlobalLight.X;
+                        float ambientBlock = headBlockLight / 15.0f;
+                        float currentHeadLight = Math.Max(ambientSun, ambientBlock);
+
+                        // Если вышли на свет - слепнем (привыкаем) быстро. Если зашли в тьму - привыкаем медленно.
+                        float adaptSpeed = (currentHeadLight > eyeAdaptation) ? 3.0f : 0.4f;
+                        eyeAdaptation = MathHelper.Lerp(eyeAdaptation, currentHeadLight, dt * adaptSpeed);
 
                         // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
                         // Они теперь вызываются внутри GameTick() !!!
@@ -1382,6 +1396,8 @@ namespace EarthBound
             // Dim light if burning to make fire look brighter
             if (isBurning) globalLight *= 0.8f;
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "eyeAdaptation"), eyeAdaptation);
+
 
             // Add RED overlay intensity if burning
             float flash = camera.DamageFlash;

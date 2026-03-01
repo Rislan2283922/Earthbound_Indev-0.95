@@ -14,6 +14,7 @@ uniform vec4 overlayColor;
 uniform vec3 globalLight; // x = Sun intensity
 uniform int isCrack;
 uniform float time; // <-- ADDED FOR ANIMATION
+uniform float eyeAdaptation;
 
 // Function to convert HSV to RGB (for rainbow effect)
 vec3 hsv2rgb(vec3 c)
@@ -79,10 +80,12 @@ void main()
 
     float contrast = pow(lightAmt, 1.4);
 
-    float dayAmbient = 0.15 * globalLight.x;
-    float minAmbient = max(0.02, dayAmbient);
-
-    float finalIntensity = max(contrast, minAmbient);
+    // 0.003
+    float baseAmbient = 0.003; 
+    float adaptationBoost = (1.0 - eyeAdaptation) * 0.035; 
+    
+    float finalAmbient = baseAmbient + adaptationBoost;
+    float finalIntensity = max(contrast, finalAmbient);
 
     if (isCrack == 1) finalIntensity = 1.0;
 
