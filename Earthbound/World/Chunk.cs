@@ -233,7 +233,8 @@ namespace EarthBound.World
                         Vector3 wPos = Position + new Vector3(x, y, z);
                         Vector3i lPos = new Vector3i(x, y, z);
 
-                        if (blockLogic.IsTransparent && !blockLogic.IsSolid && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA))
+                        if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+
                         {
                             int startV = tWaterVerts.Count;
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, tWaterVerts, tWaterUVs, tWaterColors, tWaterLightLevels, world);

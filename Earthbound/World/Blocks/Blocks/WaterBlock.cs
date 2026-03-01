@@ -63,66 +63,127 @@ namespace EarthBound.World.Blocks
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
-            BlockType above = world.GetBlock(worldPos + Vector3.UnitY);
-            bool isTopWater = (above != BlockType.WATER);
+            BlockType myType = (BlockType)Index;
 
-            // Вычисляем высоту для каждого из 4 углов (для плавных скатов)
-            float h00 = isTopWater ? GetWaterHeightAtCorner(world, (int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z) : 1f;
-            float h10 = isTopWater ? GetWaterHeightAtCorner(world, (int)worldPos.X + 1, (int)worldPos.Y, (int)worldPos.Z) : 1f;
-            float h11 = isTopWater ? GetWaterHeightAtCorner(world, (int)worldPos.X + 1, (int)worldPos.Y, (int)worldPos.Z + 1) : 1f;
-            float h01 = isTopWater ? GetWaterHeightAtCorner(world, (int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z + 1) : 1f;
+            // Вычисляем плавную высоту для 4-х углов блока
+            float h00 = GetCornerHeight(world, worldPos, -1, -1, myType); // Лево-Зад (-X, -Z)
+            float h10 = GetCornerHeight(world, worldPos, 1, -1, myType); // Право-Зад (+X, -Z)
+            float h11 = GetCornerHeight(world, worldPos, 1, 1, myType); // Право-Перед (+X, +Z)
+            float h01 = GetCornerHeight(world, worldPos, -1, 1, myType); // Лево-Перед (-X, +Z)
 
-            // Чтобы вода была чуть ниже полного блока
-            if (isTopWater) { h00 *= 0.9f; h10 *= 0.9f; h11 *= 0.9f; h01 *= 0.9f; }
+            CheckFluidFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, h01, h11);
+            CheckFluidFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, h10, h00);
+            CheckFluidFace(Faces.LEFT, localPos, worldPos, new Vector3i(-1, 0, 0), verts, uvs, colors, lights, chunk, world, h00, h01);
+            CheckFluidFace(Faces.RIGHT, localPos, worldPos, new Vector3i(1, 0, 0), verts, uvs, colors, lights, chunk, world, h11, h10);
 
-            int layer = GetTextureLayer(Faces.FRONT, 0);
-            Vector3 tint = new Vector3(0.2f, 0.4f, 0.9f); // Цвет воды SC
-
-            int sunL = chunk.GetSunLight(localPos.X, localPos.Y, localPos.Z);
-            int blockL = chunk.GetBlockLight(localPos.X, localPos.Y, localPos.Z);
-
-            // FRONT
-            if (ShouldDrawFace(BlocksManager.GetBlock(world.GetBlock(worldPos + Vector3.UnitZ))))
-                AddFluidFace(verts, uvs, colors, lights, worldPos, layer, tint, sunL, blockL,
-                    new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, h11 - 0.5f, 0.5f), new Vector3(-0.5f, h01 - 0.5f, 0.5f));
-
-            // BACK
-            if (ShouldDrawFace(BlocksManager.GetBlock(world.GetBlock(worldPos - Vector3.UnitZ))))
-                AddFluidFace(verts, uvs, colors, lights, worldPos, layer, tint, sunL, blockL,
-                    new Vector3(0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, h00 - 0.5f, -0.5f), new Vector3(0.5f, h10 - 0.5f, -0.5f));
-
-            // LEFT
-            if (ShouldDrawFace(BlocksManager.GetBlock(world.GetBlock(worldPos - Vector3.UnitX))))
-                AddFluidFace(verts, uvs, colors, lights, worldPos, layer, tint, sunL, blockL,
-                    new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(-0.5f, -0.5f, 0.5f), new Vector3(-0.5f, h01 - 0.5f, 0.5f), new Vector3(-0.5f, h00 - 0.5f, -0.5f));
-
-            // RIGHT
-            if (ShouldDrawFace(BlocksManager.GetBlock(world.GetBlock(worldPos + Vector3.UnitX))))
-                AddFluidFace(verts, uvs, colors, lights, worldPos, layer, tint, sunL, blockL,
-                    new Vector3(0.5f, -0.5f, 0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, h10 - 0.5f, -0.5f), new Vector3(0.5f, h11 - 0.5f, 0.5f));
-
-            // TOP
-            if (isTopWater)
-            {
-                AddFluidFace(verts, uvs, colors, lights, worldPos, layer, tint, sunL, blockL,
-                    new Vector3(-0.5f, h01 - 0.5f, 0.5f), new Vector3(0.5f, h11 - 0.5f, 0.5f), new Vector3(0.5f, h10 - 0.5f, -0.5f), new Vector3(-0.5f, h00 - 0.5f, -0.5f));
-            }
-
-            // BOTTOM
-            if (ShouldDrawFace(BlocksManager.GetBlock(world.GetBlock(worldPos - Vector3.UnitY))))
-                AddFluidFace(verts, uvs, colors, lights, worldPos, layer, tint, sunL, blockL,
-                    new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f));
+            // Для верха и низа передаем все 4 угла
+            CheckFluidFaceTopBot(Faces.TOP, localPos, worldPos, new Vector3i(0, 1, 0), verts, uvs, colors, lights, chunk, world, h00, h10, h11, h01);
+            CheckFluidFaceTopBot(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world, h00, h10, h11, h01);
         }
 
-        private void AddFluidFace(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Vector3 wPos, int layer, Vector3 tint, int sunL, int blockL, Vector3 v1, Vector3 v2, Vector3 v3, Vector3 v4)
+        // Вспомогательный метод для получения высоты угла
+        private float GetCornerHeight(WorldClass world, Vector3 worldPos, int dx, int dz, BlockType myType)
         {
-            verts.Add(v1 + wPos); verts.Add(v2 + wPos); verts.Add(v3 + wPos); verts.Add(v4 + wPos);
-            // Хак для анимации в шейдере: передаем слой текстуры с сотыми долями!
-            // Если слой 5, мы передадим 5.1 (0.1 указывает шейдеру, что это вода и её надо шевелить)
-            float animLayer = layer + 0.1f;
-            uvs.Add(new Vector3(0, 0, animLayer)); uvs.Add(new Vector3(1, 0, animLayer));
-            uvs.Add(new Vector3(1, 1, animLayer)); uvs.Add(new Vector3(0, 1, animLayer));
-            for (int i = 0; i < 4; i++) { colors.Add(tint); lights.Add(new Vector2(sunL, blockL)); }
+            int x = (int)MathF.Floor(worldPos.X);
+            int y = (int)MathF.Floor(worldPos.Y);
+            int z = (int)MathF.Floor(worldPos.Z);
+
+            float h1 = GetFluidHeight(world, x, y, z, myType);
+            float h2 = GetFluidHeight(world, x + dx, y, z, myType);
+            float h3 = GetFluidHeight(world, x, y, z + dz, myType);
+            float h4 = GetFluidHeight(world, x + dx, y, z + dz, myType);
+
+            if (h1 >= 1.0f || h2 >= 1.0f || h3 >= 1.0f || h4 >= 1.0f) return 1.0f;
+
+            float sum = 0; int count = 0;
+            if (h1 >= 0) { sum += h1; count++; }
+            if (h2 >= 0) { sum += h2; count++; }
+            if (h3 >= 0) { sum += h3; count++; }
+            if (h4 >= 0) { sum += h4; count++; }
+
+            if (count == 0) return 0.8f;
+            return sum / count;
+        }
+
+        // Вспомогательный метод для получения уровня воды блока
+        private float GetFluidHeight(WorldClass world, int x, int y, int z, BlockType myType)
+        {
+            BlockType type = world.GetBlock(new Vector3(x, y, z));
+            if (type == myType)
+            {
+                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; // Сверху тоже вода
+                byte data = world.GetBlockData(new Vector3(x, y, z));
+                if (data == 8 || data == 0) return 0.85f; // Источник
+                return (data / 8.0f) * 0.8f; // Плавный спуск течения
+            }
+            return -1.0f;
+        }
+
+        private void CheckFluidFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i off, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float hLeft, float hRight)
+        {
+            BlockType nt = world.GetBlock(worldPos + new Vector3(off.X, off.Y, off.Z));
+            if (nt != (BlockType)Index && (BlocksManager.GetBlock(nt).IsTransparent || !BlocksManager.GetBlock(nt).IsSolid))
+            {
+                var raw = FaceDataRaw.rawVertexData[face];
+                int layer = GetTextureLayer(face, 0);
+                float animLayer = layer + 0.1f; // <-- ФЛАГ ДЛЯ ШЕЙДЕРА!
+
+                Vector3 tint = (Index == 12) ? new Vector3(0.3f, 0.5f, 0.9f) : Vector3.One;
+                Vector3 nw = worldPos + new Vector3(off.X, off.Y, off.Z);
+                Vector2 light = new Vector2(world.GetSunLight((int)nw.X, (int)nw.Y, (int)nw.Z), LightEmission > 0 ? 15 : world.GetBlockLight((int)nw.X, (int)nw.Y, (int)nw.Z));
+
+                verts.Add(new Vector3(raw[0].X, raw[0].Y, raw[0].Z) + worldPos);
+                verts.Add(new Vector3(raw[1].X, raw[1].Y, raw[1].Z) + worldPos);
+                verts.Add(new Vector3(raw[2].X, -0.5f + hRight, raw[2].Z) + worldPos);
+                verts.Add(new Vector3(raw[3].X, -0.5f + hLeft, raw[3].Z) + worldPos);
+
+                uvs.Add(new Vector3(0, 0, animLayer)); uvs.Add(new Vector3(1, 0, animLayer));
+                uvs.Add(new Vector3(1, 1, animLayer)); uvs.Add(new Vector3(0, 1, animLayer));
+                for (int i = 0; i < 4; i++) { colors.Add(tint); lights.Add(light); }
+            }
+        }
+
+        private void CheckFluidFaceTopBot(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i off, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float h00, float h10, float h11, float h01)
+        {
+            BlockType nt = world.GetBlock(worldPos + new Vector3(off.X, off.Y, off.Z));
+            if (nt != (BlockType)Index && (BlocksManager.GetBlock(nt).IsTransparent || !BlocksManager.GetBlock(nt).IsSolid))
+            {
+                var raw = FaceDataRaw.rawVertexData[face];
+                int layer = GetTextureLayer(face, 0);
+                float animLayer = layer + 0.1f; // <-- ФЛАГ ДЛЯ ШЕЙДЕРА!
+
+                Vector3 tint = (Index == 12) ? new Vector3(0.3f, 0.5f, 0.9f) : Vector3.One;
+                Vector3 nw = worldPos + new Vector3(off.X, off.Y, off.Z);
+                Vector2 light = new Vector2(world.GetSunLight((int)nw.X, (int)nw.Y, (int)nw.Z), LightEmission > 0 ? 15 : world.GetBlockLight((int)nw.X, (int)nw.Y, (int)nw.Z));
+
+                if (face == Faces.TOP)
+                {
+                    verts.Add(new Vector3(raw[0].X, -0.5f + h01, raw[0].Z) + worldPos);
+                    verts.Add(new Vector3(raw[1].X, -0.5f + h11, raw[1].Z) + worldPos);
+                    verts.Add(new Vector3(raw[2].X, -0.5f + h10, raw[2].Z) + worldPos);
+                    verts.Add(new Vector3(raw[3].X, -0.5f + h00, raw[3].Z) + worldPos);
+                }
+                else
+                {
+                    foreach (var v in raw) verts.Add(v + worldPos);
+                }
+
+                // Фикс привязки текстуры, чтобы она текла красиво
+                if (face == Faces.TOP || face == Faces.BOTTOM)
+                {
+                    uvs.Add(new Vector3(worldPos.X, worldPos.Z + 1, animLayer));
+                    uvs.Add(new Vector3(worldPos.X + 1, worldPos.Z + 1, animLayer));
+                    uvs.Add(new Vector3(worldPos.X + 1, worldPos.Z, animLayer));
+                    uvs.Add(new Vector3(worldPos.X, worldPos.Z, animLayer));
+                }
+                else
+                {
+                    uvs.Add(new Vector3(0, 0, animLayer)); uvs.Add(new Vector3(1, 0, animLayer));
+                    uvs.Add(new Vector3(1, 1, animLayer)); uvs.Add(new Vector3(0, 1, animLayer));
+                }
+
+                for (int i = 0; i < 4; i++) { colors.Add(tint); lights.Add(light); }
+            }
         }
     }
 }

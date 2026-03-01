@@ -45,7 +45,7 @@ namespace EarthBound.World
         private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
         private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
         private float liquidTimer = 0.0f;
-        private const float LIQUID_TICK_RATE = 0.15f;
+        private const float LIQUID_TICK_RATE = 0.4f;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
@@ -462,7 +462,7 @@ namespace EarthBound.World
             foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos);
         }
 
-        private void ProcessSingleLiquidBlock(Vector3i pos)
+private void ProcessSingleLiquidBlock(Vector3i pos)
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
@@ -470,25 +470,89 @@ namespace EarthBound.World
             byte currentData = GetBlockData(pos);
             if (currentData == 0) currentData = 8; // Источник
 
-            // 1. Проверяем блок снизу
+            bool isSource = (currentData == 8);
+
+            // ===============================
+            // ФИКС БЕСКОНЕЧНОЙ ВОДЫ (ВЫСЫХАНИЕ)
+            // ===============================
+            if (!isSource)
+            {
+                bool hasSupport = false;
+
+                // 1. Проверяем сверху
+                Vector3i up = pos + Vector3i.UnitY;
+                if (GetBlock(up) == type)
+                {
+                    byte upData = GetBlockData(up);
+                    if (upData == 0) upData = 8;
+                    if (upData >= currentData)
+                        hasSupport = true;
+                }
+
+                // 2. Проверяем соседей сбоку
+                if (!hasSupport)
+                {
+                    Vector3i[] sides =
+                    {
+                pos + Vector3i.UnitX,
+                pos - Vector3i.UnitX,
+                pos + Vector3i.UnitZ,
+                pos - Vector3i.UnitZ
+            };
+
+                    foreach (var side in sides)
+                    {
+                        if (GetBlock(side) == type)
+                        {
+                            byte sideData = GetBlockData(side);
+                            if (sideData == 0) sideData = 8;
+
+                            if (sideData > currentData)
+                            {
+                                hasSupport = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // 3. Если подпитки нет — высыхаем
+                if (!hasSupport)
+                {
+                    if (currentData >= 8)
+                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                    else
+                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData + 1));
+
+                    return;
+                }
+            }
+
+            // ===============================
+            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
+            // ===============================
+
+            // 1. Проверяем вниз
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            // Если снизу воздух или заменяемый блок - ПАДАЕМ ВНИЗ
-            if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER)
+            if (downBlock == BlockType.AIR ||
+                downBlock == BlockType.DEAD_BUSH ||
+                downBlock == BlockType.FLOWER_RED ||
+                downBlock == BlockType.FLOWER_YELLOW ||
+                downBlock == BlockType.SNOW_LAYER)
             {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 8); // Падающая вода всегда сильная
-                return; // Важно: пока падаем вниз, в стороны не течем! (как в Майне)
+                SetBlockSimple(down.X, down.Y, down.Z, type, 8);
+                return;
             }
-
-            // Если снизу уже такая же жидкость - просто игнорим низ и течем в стороны
-            // Если снизу земля/камень - течем в стороны
 
             // 2. Течем в стороны
             int decay = (type == BlockType.LAVA) ? 2 : 1;
+
             if (currentData > decay)
             {
                 byte nextData = (byte)(currentData - decay);
+
                 FlowTo(pos + Vector3i.UnitX, nextData, type);
                 FlowTo(pos - Vector3i.UnitX, nextData, type);
                 FlowTo(pos + Vector3i.UnitZ, nextData, type);
