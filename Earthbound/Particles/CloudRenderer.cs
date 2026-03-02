@@ -1,228 +1,209 @@
+using EarthBound.Graphics;
+using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
-using OpenTK.Mathematics;
+using EarthBound.World; // Для FastNoiseLite
 using OpenTK.Graphics.OpenGL4;
-using EarthBound.Graphics;
 
 namespace EarthBound.Particles
 {
     public class CloudRenderer
     {
-        // --- НАСТРОЙКИ ОБЛАКОВ ---
-        private const float CLOUD_SIZE = 16.0f;
-        private const float CLOUD_HEIGHT = 4.0f;
-        private const float CLOUD_Y = 140.0f;
-        private const int RADIUS = 18;
-
-
-        // --- СИСТЕМА ПОГОДЫ ---
-        public float CurrentCloudiness { get; private set; } = 0.4f;
-        public float TargetCloudiness { get; set; } = 0.4f;
-
-        public Vector2 CloudOffset { get; private set; } = Vector2.Zero;
-        private Vector2 baseSpeed = new Vector2(2.5f, 1.0f); // Ветер
-        private float transitionSpeedMult = 1.0f;
-
         private VAO vao;
-        private VBO vboPos, vboUV, vboColor, vboLight;
+        private VBO vboPos, vboColor;
         private IBO ibo;
         private int indexCount = 0;
-        private bool needRemesh = true;
 
-        private Vector2i lastCameraCell = new Vector2i(-9999, -9999);
-        private int cloudTextureLayer = 0;
+        private FastNoiseLite noise;
 
-        public void Initialize(TextureArray array)
+        // Настройки облаков (как в Luanti)
+        private const float CLOUD_HEIGHT = 140.0f;
+        private const float CLOUD_THICKNESS = 4.0f;
+        private const float CLOUD_SCALE = 64.0f; // Размер одного "блока" шума
+        private const int RENDER_RADIUS = 12; // Радиус рендера в "блоках" облаков
+
+        public float TargetCloudiness = 0.5f;
+        public float CurrentCloudiness = 0.5f;
+        public Vector2 CloudOffset = Vector2.Zero;
+
+        private Vector2i lastGridPos = new Vector2i(int.MaxValue, int.MaxValue);
+        private float lastCloudiness = -1;
+
+        public void Initialize(TextureArray texArray)
         {
-            cloudTextureLayer = array.GetOrLoadLayer("etc_like_sky/cloud.png");
+            noise = new FastNoiseLite(1337);
+            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            noise.SetFrequency(0.02f); // Плавность облаков
+
             vao = new VAO();
-        }
-
-        public void Update(float dt, Vector3 cameraPos)
-        {
-            if (MathF.Abs(CurrentCloudiness - TargetCloudiness) > 0.005f)
-            {
-                CurrentCloudiness = MathHelper.Lerp(CurrentCloudiness, TargetCloudiness, dt * 0.3f);
-                transitionSpeedMult = MathHelper.Lerp(transitionSpeedMult, 15.0f, dt * 1.5f);
-                needRemesh = true;
-            }
-            else
-            {
-                CurrentCloudiness = TargetCloudiness;
-                transitionSpeedMult = MathHelper.Lerp(transitionSpeedMult, 1.0f, dt * 0.5f);
-            }
-
-            CloudOffset += baseSpeed * transitionSpeedMult * dt;
-
-            // Камера движется по логической сетке
-            Vector2i currentCell = new Vector2i(
-                (int)MathF.Floor(cameraPos.X / CLOUD_SIZE),
-                (int)MathF.Floor(cameraPos.Z / CLOUD_SIZE)
-            );
-
-            // Ветер тоже смещает логическую сетку!
-            Vector2i windCellOffset = new Vector2i(
-                (int)MathF.Floor(CloudOffset.X / CLOUD_SIZE),
-                (int)MathF.Floor(CloudOffset.Y / CLOUD_SIZE)
-            );
-
-            Vector2i totalCell = currentCell - windCellOffset;
-
-            if (totalCell != lastCameraCell)
-            {
-                lastCameraCell = totalCell;
-                needRemesh = true;
-            }
-        }
-
-        private bool IsCloud(int cellX, int cellZ)
-        {
-            if (CurrentCloudiness <= 0.0f) return false;
-            if (CurrentCloudiness >= 1.0f) return true;
-
-            // Шум жестко привязан к ИНДЕКСАМ ячеек, чтобы не мерцало
-            float wx = cellX * CLOUD_SIZE;
-            float wz = cellZ * CLOUD_SIZE;
-
-            float scale = 0.008f;
-            float n = MathF.Sin(wx * scale) + MathF.Sin(wz * scale) + MathF.Sin((wx + wz) * scale * 1.2f) * 0.5f;
-            n = (n + 2.5f) / 5.0f;
-
-            return n < CurrentCloudiness;
-        }
-
-
-        public void Render(ShaderProgram shader, Camera cam, TextureArray array)
-        {
-            if (CurrentCloudiness <= 0) return;
-
-            if (needRemesh)
-            {
-                BuildMesh();
-                needRemesh = false;
-            }
-
-            if (indexCount == 0 || vao == null) return;
-
-            // Отрисовка с записью глубины (фикс вывернутых облаков)
-            GL.Enable(EnableCap.DepthTest);
-            GL.DepthMask(true);
-            GL.Enable(EnableCap.CullFace);
-
-            shader.Bind();
-
-            // Дробная часть сдвига ветра + позиция камеры
-            Vector3 smoothOffset = new Vector3(
-                (CloudOffset.X % CLOUD_SIZE),
-                0,
-                (CloudOffset.Y % CLOUD_SIZE)
-            );
-
-            Matrix4 model = Matrix4.CreateTranslation(smoothOffset);
-            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
-
-
-            array.Bind();
+            vboPos = new VBO(new List<Vector3>());
+            vboColor = new VBO(new List<Vector3>());
+            ibo = new IBO(new List<uint>());
 
             vao.Bind();
-            ibo.Bind(); // ВАЖНО: В прошлом коде я забыл эту строчку, поэтому ничего не рисовалось!
-            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
-            ibo.Unbind();
+            vao.LinkToVAO(0, 3, vboPos);
+            vao.LinkToVAO(1, 3, vboColor);
             vao.Unbind();
         }
 
-        private void BuildMesh()
+        public void Update(float dt, Vector3 playerPos)
+        {
+            // Плавное изменение плотности
+            CurrentCloudiness = MathHelper.Lerp(CurrentCloudiness, TargetCloudiness, dt * 0.5f);
+
+            // Движение облаков со временем
+            CloudOffset.X += dt * 1.5f;
+            CloudOffset.Y += dt * 1.0f;
+
+            // Вычисляем "сеточную" позицию камеры, чтобы меш генерировался по сетке (без дрожания)
+            Vector2 absPos = new Vector2(playerPos.X - CloudOffset.X, playerPos.Z - CloudOffset.Y);
+            Vector2i gridPos = new Vector2i(
+                (int)MathF.Floor(absPos.X / CLOUD_SCALE),
+                (int)MathF.Floor(absPos.Y / CLOUD_SCALE)
+            );
+
+            // Перестраиваем меш только если мы перешли в новую ячейку сетки или изменилась плотность
+            if (gridPos != lastGridPos || MathF.Abs(CurrentCloudiness - lastCloudiness) > 0.05f)
+            {
+                BuildMesh(gridPos);
+                lastGridPos = gridPos;
+                lastCloudiness = CurrentCloudiness;
+            }
+        }
+
+        private bool IsCloud(int gridX, int gridZ)
+        {
+            // Получаем значение шума от -1 до 1
+            float n = noise.GetNoise(gridX * CLOUD_SCALE, gridZ * CLOUD_SCALE);
+            // Нормализуем в 0..1
+            n = (n + 1.0f) / 2.0f;
+            return n < CurrentCloudiness;
+        }
+
+        private void BuildMesh(Vector2i centerGrid)
         {
             List<Vector3> verts = new List<Vector3>();
-            List<Vector3> uvs = new List<Vector3>();
             List<Vector3> colors = new List<Vector3>();
-            List<Vector2> lights = new List<Vector2>();
             List<uint> indices = new List<uint>();
             uint idx = 0;
 
-            Vector3 colTop = Vector3.One;
-            Vector3 colSide = new Vector3(0.85f);
-            Vector3 colBot = new Vector3(0.70f);
+            // Цвета граней
+            Vector3 colorTop = new Vector3(1.0f, 1.0f, 1.0f);
+            Vector3 colorBottom = new Vector3(0.6f, 0.6f, 0.6f);
+            Vector3 colorSide = new Vector3(0.8f, 0.8f, 0.8f);
 
-            for (int x = -RADIUS; x <= RADIUS; x++)
+            for (int x = -RENDER_RADIUS; x <= RENDER_RADIUS; x++)
             {
-                for (int z = -RADIUS; z <= RADIUS; z++)
+                for (int z = -RENDER_RADIUS; z <= RENDER_RADIUS; z++)
                 {
-                    int cx = lastCameraCell.X + x;
-                    int cz = lastCameraCell.Y + z;
+                    int gx = centerGrid.X + x;
+                    int gz = centerGrid.Y + z;
 
-                    if (!IsCloud(cx, cz)) continue;
+                    if (!IsCloud(gx, gz)) continue;
 
-                    float px = cx * CLOUD_SIZE;
-                    float pz = cz * CLOUD_SIZE;
-                    float py = CLOUD_Y;
+                    // Локальные координаты для меша (относительно centerGrid)
+                    float minX = x * CLOUD_SCALE;
+                    float minZ = z * CLOUD_SCALE;
+                    float maxX = minX + CLOUD_SCALE;
+                    float maxZ = minZ + CLOUD_SCALE;
+                    float minY = CLOUD_HEIGHT;
+                    float maxY = CLOUD_HEIGHT + CLOUD_THICKNESS;
 
-                    bool cTop = true;
-                    bool cBot = true;
-                    bool cLeft = !IsCloud(cx - 1, cz);
-                    bool cRight = !IsCloud(cx + 1, cz);
-                    bool cFront = !IsCloud(cx, cz + 1);
-                    bool cBack = !IsCloud(cx, cz - 1);
+                    // Оптимизация как в Luanti: рисуем грань, только если сосед пустой
+                    bool noLeft = !IsCloud(gx - 1, gz);
+                    bool noRight = !IsCloud(gx + 1, gz);
+                    bool noBack = !IsCloud(gx, gz - 1);
+                    bool noFront = !IsCloud(gx, gz + 1);
 
-                    Vector3 p000 = new Vector3(px, py, pz);
-                    Vector3 p100 = new Vector3(px + CLOUD_SIZE, py, pz);
-                    Vector3 p110 = new Vector3(px + CLOUD_SIZE, py + CLOUD_HEIGHT, pz);
-                    Vector3 p010 = new Vector3(px, py + CLOUD_HEIGHT, pz);
-                    Vector3 p001 = new Vector3(px, py, pz + CLOUD_SIZE);
-                    Vector3 p101 = new Vector3(px + CLOUD_SIZE, py, pz + CLOUD_SIZE);
-                    Vector3 p111 = new Vector3(px + CLOUD_SIZE, py + CLOUD_HEIGHT, pz + CLOUD_SIZE);
-                    Vector3 p011 = new Vector3(px, py + CLOUD_HEIGHT, pz + CLOUD_SIZE);
+                    // Top
+                    AddQuad(verts, colors, indices, ref idx, colorTop,
+                        new Vector3(minX, maxY, maxZ), new Vector3(maxX, maxY, maxZ),
+                        new Vector3(maxX, maxY, minZ), new Vector3(minX, maxY, minZ));
 
-                    void AddQuad(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, Vector3 color)
-                    {
-                        verts.Add(p1); verts.Add(p2); verts.Add(p3); verts.Add(p4);
+                    // Bottom
+                    AddQuad(verts, colors, indices, ref idx, colorBottom,
+                        new Vector3(minX, minY, minZ), new Vector3(maxX, minY, minZ),
+                        new Vector3(maxX, minY, maxZ), new Vector3(minX, minY, maxZ));
 
-                        // --- ИСПРАВЛЕНИЕ СЕТКИ НА НЕБЕ ---
-                        // Сужаем UV на 1%, чтобы не цеплять соседние пиксели атласа
-                        uvs.Add(new Vector3(0.02f, 0.02f, cloudTextureLayer));
-                        uvs.Add(new Vector3(0.98f, 0.02f, cloudTextureLayer));
-                        uvs.Add(new Vector3(0.98f, 0.98f, cloudTextureLayer));
-                        uvs.Add(new Vector3(0.02f, 0.98f, cloudTextureLayer));
+                    // Sides
+                    if (noLeft) AddQuad(verts, colors, indices, ref idx, colorSide,
+                        new Vector3(minX, minY, minZ), new Vector3(minX, minY, maxZ),
+                        new Vector3(minX, maxY, maxZ), new Vector3(minX, maxY, minZ));
 
+                    if (noRight) AddQuad(verts, colors, indices, ref idx, colorSide,
+                        new Vector3(maxX, minY, maxZ), new Vector3(maxX, minY, minZ),
+                        new Vector3(maxX, maxY, minZ), new Vector3(maxX, maxY, maxZ));
 
-                        for (int i = 0; i < 4; i++)
-                        {
-                            colors.Add(color);
-                            lights.Add(new Vector2(15, 15));
-                        }
+                    if (noBack) AddQuad(verts, colors, indices, ref idx, colorSide,
+                        new Vector3(maxX, minY, minZ), new Vector3(minX, minY, minZ),
+                        new Vector3(minX, maxY, minZ), new Vector3(maxX, maxY, minZ));
 
-                        indices.Add(idx); indices.Add(idx + 1); indices.Add(idx + 2);
-                        indices.Add(idx + 2); indices.Add(idx + 3); indices.Add(idx);
-                        idx += 4;
-                    }
-
-                    // Рисуем грани с правильным порядком вершин (чтобы CullFace их не сбрил)
-                    if (cTop) AddQuad(p011, p111, p110, p010, colTop);
-                    if (cBot) AddQuad(p000, p100, p101, p001, colBot);
-                    if (cLeft) AddQuad(p001, p011, p010, p000, colSide);
-                    if (cRight) AddQuad(p100, p110, p111, p101, colSide);
-                    if (cFront) AddQuad(p101, p111, p011, p001, colSide);
-                    if (cBack) AddQuad(p000, p010, p110, p100, colSide);
+                    if (noFront) AddQuad(verts, colors, indices, ref idx, colorSide,
+                        new Vector3(minX, minY, maxZ), new Vector3(maxX, minY, maxZ),
+                        new Vector3(maxX, maxY, maxZ), new Vector3(minX, maxY, maxZ));
                 }
             }
 
             indexCount = indices.Count;
+
+            if (indexCount > 0)
+            {
+                vao.Bind();
+                vboPos.UpdateData(verts);
+                vboColor.UpdateData(colors);
+                ibo.UpdateData(indices);
+                vao.Unbind();
+            }
+        }
+
+        private void AddQuad(List<Vector3> v, List<Vector3> c, List<uint> i, ref uint idx, Vector3 color, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4)
+        {
+            v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
+            for (int j = 0; j < 4; j++) c.Add(color);
+            i.Add(idx); i.Add(idx + 1); i.Add(idx + 2);
+            i.Add(idx + 2); i.Add(idx + 3); i.Add(idx + 0);
+            idx += 4;
+        }
+
+        public void Render(ShaderProgram cloudShader, Camera cam)
+        {
             if (indexCount == 0) return;
 
-            if (vboPos != null) vboPos.Delete();
-            if (vboUV != null) vboUV.Delete();
-            if (vboColor != null) vboColor.Delete();
-            if (vboLight != null) vboLight.Delete();
-            if (ibo != null) ibo.Delete();
+            cloudShader.Bind();
+
+            // Магия Luanti: мы привязываем меш к целочисленной сетке, 
+            // а дробную часть движения камеры и облаков компенсируем через Model Matrix.
+            float fractionX = CloudOffset.X % CLOUD_SCALE;
+            float fractionZ = CloudOffset.Y % CLOUD_SCALE;
+
+            // Вычисляем базовую позицию сетки в мировых координатах
+            Vector2 absPos = new Vector2(cam.position.X - CloudOffset.X, cam.position.Z - CloudOffset.Y);
+            float gridBaseX = MathF.Floor(absPos.X / CLOUD_SCALE) * CLOUD_SCALE;
+            float gridBaseZ = MathF.Floor(absPos.Y / CLOUD_SCALE) * CLOUD_SCALE;
+
+            // Сдвигаем модель в мир + добавляем смещение самих облаков
+            Matrix4 model = Matrix4.CreateTranslation(gridBaseX + CloudOffset.X, 0, gridBaseZ + CloudOffset.Y);
+
+            Matrix4 view = cam.GetViewMatrix();
+            Matrix4 proj = cam.GetProjectionMatrix();
+
+            GL.UniformMatrix4(GL.GetUniformLocation(cloudShader.ID, "model"), true, ref model);
+            GL.UniformMatrix4(GL.GetUniformLocation(cloudShader.ID, "view"), true, ref view);
+            GL.UniformMatrix4(GL.GetUniformLocation(cloudShader.ID, "projection"), true, ref proj);
+
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            GL.Enable(EnableCap.CullFace);
+            GL.CullFace(TriangleFace.Back);
+            // Отключаем запись в буфер глубины, чтобы облака не перекрывали прозрачную воду криво
+            GL.DepthMask(false);
 
             vao.Bind();
-            vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
-            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
-            vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
-            vboLight = new VBO(lights); vao.LinkToVAO(3, 2, vboLight);
-
-            ibo = new IBO(indices);
+            ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
+
+            GL.DepthMask(true); // Возвращаем как было
         }
     }
 }

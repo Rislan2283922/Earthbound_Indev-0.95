@@ -67,7 +67,8 @@ namespace EarthBound
         private double totalUpdateTimeMs = 0;
         private double totalRenderTimeMs = 0;
         private double totalChunkUpdateTimeMs = 0;
-        // -----------------------------
+        // ------------ облака ебаныее мб сработает
+        ShaderProgram cloudShader;
 
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
@@ -291,6 +292,7 @@ namespace EarthBound
             GL.ClearColor(0.5f, 0.7f, 1f, 1f);
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
+            cloudShader = new ShaderProgram("Clouds.vert", "Clouds.frag");
 
             uiRenderer = new UIRenderer(Size.X, Size.Y);
             textRenderer = new TextRenderer(Size.X, Size.Y);
@@ -359,7 +361,8 @@ namespace EarthBound
             burnTimer = 0;
             // Инициализация облаков (передаем текстурный массив)
             cloudRenderer = new EarthBound.Particles.CloudRenderer();
-            cloudRenderer.Initialize(globalTextureArray);
+            cloudRenderer.Initialize(globalTextureArray); // texArray теперь можно убрать из Initialize в классе, но оставим для совместимости.
+
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -434,6 +437,9 @@ namespace EarthBound
             // --- КНОПКА СПАСЕНИЯ (F4) ---
             if (KeyboardState.IsKeyPressed(Keys.F4))
             {
+                shader = new ShaderProgram("Default.vert", "Default.frag");
+                ShaderProgram cloudShader = new ShaderProgram("Clouds.vert", "Clouds.frag");
+
                 // 1. Тепаем высоко
                 camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
                 // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
@@ -1435,10 +1441,7 @@ namespace EarthBound
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetX"), cloudRenderer.CloudOffset.X);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetZ"), cloudRenderer.CloudOffset.Y);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudiness"), cloudRenderer.CurrentCloudiness);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Рисуем мир (с тенями)
+            // тут удалено 4 строки хз зач
 
 
             if (world != null)
@@ -1452,20 +1455,24 @@ namespace EarthBound
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader, globalTextureArray);
 
-
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 1);
 
-                // ФИКС ГРАНЕЙ: Отключаем отсечение, чтобы видеть низ и внутренности облаков
-                GL.Disable(EnableCap.CullFace);
+                // 1. Включаем специальный шейдер для облаков
+                cloudShader.Bind();
 
-                cloudRenderer.Render(shader, camera, globalTextureArray);
+                // 2. Передаем ему настройки тумана
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
 
-                GL.Enable(EnableCap.CullFace); // Включаем обратно
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0);
+                // 3. Рендерим облака (ТЕПЕРЬ ТОЛЬКО 2 АРГУМЕНТА!)
+                cloudRenderer.Render(cloudShader, camera);
+
+                // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
+                // Иначе обводка блоков и рука в инвентаре сломаются.
+                shader.Bind();
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
