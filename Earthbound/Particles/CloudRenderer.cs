@@ -9,16 +9,17 @@ namespace EarthBound.Particles
     public class CloudRenderer
     {
         // --- НАСТРОЙКИ ОБЛАКОВ ---
-        private const float CLOUD_SIZE = 12.0f;     // УМЕНЬШИЛИ! Было 32. Теперь облака аккуратные
-        private const float CLOUD_HEIGHT = 4.0f;    // Сделали их чуть более плоскими
-        private const float CLOUD_Y = 140.0f;       // Высота полета
-        private const int RADIUS = 24;              // УВЕЛИЧИЛИ РАДИУС! Теперь их много (24*24 сетка)
+        private const float CLOUD_SIZE = 16.0f;
+        private const float CLOUD_HEIGHT = 4.0f;
+        private const float CLOUD_Y = 140.0f;
+        private const int RADIUS = 18;
+
 
         // --- СИСТЕМА ПОГОДЫ ---
         public float CurrentCloudiness { get; private set; } = 0.4f;
         public float TargetCloudiness { get; set; } = 0.4f;
 
-        private Vector2 cloudOffset = Vector2.Zero;
+        public Vector2 CloudOffset { get; private set; } = Vector2.Zero;
         private Vector2 baseSpeed = new Vector2(2.5f, 1.0f); // Ветер
         private float transitionSpeedMult = 1.0f;
 
@@ -39,41 +40,49 @@ namespace EarthBound.Particles
 
         public void Update(float dt, Vector3 cameraPos)
         {
-            // Плавная смена погоды и УСКОРЕНИЕ ветра
             if (MathF.Abs(CurrentCloudiness - TargetCloudiness) > 0.005f)
             {
                 CurrentCloudiness = MathHelper.Lerp(CurrentCloudiness, TargetCloudiness, dt * 0.3f);
-                transitionSpeedMult = MathHelper.Lerp(transitionSpeedMult, 15.0f, dt * 1.5f); // Резко ускоряем
+                transitionSpeedMult = MathHelper.Lerp(transitionSpeedMult, 15.0f, dt * 1.5f);
                 needRemesh = true;
             }
             else
             {
                 CurrentCloudiness = TargetCloudiness;
-                transitionSpeedMult = MathHelper.Lerp(transitionSpeedMult, 1.0f, dt * 0.5f); // Плавно замедляем
+                transitionSpeedMult = MathHelper.Lerp(transitionSpeedMult, 1.0f, dt * 0.5f);
             }
 
-            cloudOffset += baseSpeed * transitionSpeedMult * dt;
+            CloudOffset += baseSpeed * transitionSpeedMult * dt;
 
+            // Камера движется по логической сетке
             Vector2i currentCell = new Vector2i(
                 (int)MathF.Floor(cameraPos.X / CLOUD_SIZE),
                 (int)MathF.Floor(cameraPos.Z / CLOUD_SIZE)
             );
 
-            if (currentCell != lastCameraCell)
+            // Ветер тоже смещает логическую сетку!
+            Vector2i windCellOffset = new Vector2i(
+                (int)MathF.Floor(CloudOffset.X / CLOUD_SIZE),
+                (int)MathF.Floor(CloudOffset.Y / CLOUD_SIZE)
+            );
+
+            Vector2i totalCell = currentCell - windCellOffset;
+
+            if (totalCell != lastCameraCell)
             {
-                lastCameraCell = currentCell;
+                lastCameraCell = totalCell;
                 needRemesh = true;
             }
         }
 
-        // Шум теперь ПРИВЯЗАН К МИРУ. Облака больше не будут "появляться из ниоткуда"
         private bool IsCloud(int cellX, int cellZ)
         {
             if (CurrentCloudiness <= 0.0f) return false;
             if (CurrentCloudiness >= 1.0f) return true;
 
-            float wx = cellX * CLOUD_SIZE + cloudOffset.X;
-            float wz = cellZ * CLOUD_SIZE + cloudOffset.Y;
+            // Шум жестко привязан к ИНДЕКСАМ ячеек, чтобы не мерцало
+            float wx = cellX * CLOUD_SIZE;
+            float wz = cellZ * CLOUD_SIZE;
 
             float scale = 0.008f;
             float n = MathF.Sin(wx * scale) + MathF.Sin(wz * scale) + MathF.Sin((wx + wz) * scale * 1.2f) * 0.5f;
@@ -81,6 +90,7 @@ namespace EarthBound.Particles
 
             return n < CurrentCloudiness;
         }
+
 
         public void Render(ShaderProgram shader, Camera cam, TextureArray array)
         {
@@ -94,24 +104,23 @@ namespace EarthBound.Particles
 
             if (indexCount == 0 || vao == null) return;
 
-            // --- ИСПРАВЛЕНИЕ "ВЫВЕРНУТЫХ" ОБЛАКОВ ---
+            // Отрисовка с записью глубины (фикс вывернутых облаков)
             GL.Enable(EnableCap.DepthTest);
-            GL.DepthMask(true); // ВАЖНО! Разрешаем облакам перекрывать друг друга
+            GL.DepthMask(true);
             GL.Enable(EnableCap.CullFace);
-            GL.CullFace(TriangleFace.Back);
-            GL.Enable(EnableCap.Blend);
 
             shader.Bind();
 
-            // Оставляем только дробную часть сдвига для плавности (остальное делает смена ячеек)
+            // Дробная часть сдвига ветра + позиция камеры
             Vector3 smoothOffset = new Vector3(
-                -(cloudOffset.X % CLOUD_SIZE),
+                (CloudOffset.X % CLOUD_SIZE),
                 0,
-                -(cloudOffset.Y % CLOUD_SIZE)
+                (CloudOffset.Y % CLOUD_SIZE)
             );
 
             Matrix4 model = Matrix4.CreateTranslation(smoothOffset);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+
 
             array.Bind();
 
@@ -170,10 +179,11 @@ namespace EarthBound.Particles
 
                         // --- ИСПРАВЛЕНИЕ СЕТКИ НА НЕБЕ ---
                         // Сужаем UV на 1%, чтобы не цеплять соседние пиксели атласа
-                        uvs.Add(new Vector3(0.01f, 0.01f, cloudTextureLayer));
-                        uvs.Add(new Vector3(0.99f, 0.01f, cloudTextureLayer));
-                        uvs.Add(new Vector3(0.99f, 0.99f, cloudTextureLayer));
-                        uvs.Add(new Vector3(0.01f, 0.99f, cloudTextureLayer));
+                        uvs.Add(new Vector3(0.02f, 0.02f, cloudTextureLayer));
+                        uvs.Add(new Vector3(0.98f, 0.02f, cloudTextureLayer));
+                        uvs.Add(new Vector3(0.98f, 0.98f, cloudTextureLayer));
+                        uvs.Add(new Vector3(0.02f, 0.98f, cloudTextureLayer));
+
 
                         for (int i = 0; i < 4; i++)
                         {

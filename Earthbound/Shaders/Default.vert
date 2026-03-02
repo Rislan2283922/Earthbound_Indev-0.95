@@ -8,6 +8,7 @@ layout (location = 3) in vec2 aLight;
 out vec3 texCoord;
 out vec3 vertColor;
 out vec2 lightLevels;
+out vec3 fragWorldPos;
 
 uniform mat4 model;
 uniform mat4 view;
@@ -18,14 +19,17 @@ void main()
 {
     vec3 pos = aPosition;
 
-float fractPart = fract(aTexCoord.z);
-if (fractPart > 0.05 && fractPart < 0.15)
-{
-    pos.y += sin(pos.x * 2.0 + time * 3.0) * 0.05 *
-             cos(pos.z * 2.0 + time * 2.0);
-}
+    float fractPart = fract(aTexCoord.z);
+    if (fractPart > 0.05 && fractPart < 0.15)
+    {
+        pos.y += sin(pos.x * 2.0 + time * 3.0) * 0.05 *
+                 cos(pos.z * 2.0 + time * 2.0);
+    }
 
-gl_Position = vec4(pos, 1.0) * model * view * projection;
+    vec4 worldPosition = vec4(pos, 1.0) * model;
+    fragWorldPos = worldPosition.xyz;
+    
+    gl_Position = worldPosition * view * projection;
 
     texCoord = aTexCoord;
     vertColor = aColor;

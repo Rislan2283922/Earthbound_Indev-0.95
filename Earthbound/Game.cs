@@ -1437,6 +1437,11 @@ namespace EarthBound
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetX"), cloudRenderer.CloudOffset.X);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetZ"), cloudRenderer.CloudOffset.Y);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudiness"), cloudRenderer.CurrentCloudiness);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Рисуем мир (с тенями)
+
 
             if (world != null)
             {
@@ -1454,14 +1459,11 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
-                // Говорим шейдеру временно отключить туман, чтобы облака не "съедались" вдали
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), 0.0001f);
 
+                // Говорим шейдеру, что сейчас рисуем облака (без теней на них самих и без сильного тумана)
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 1);
                 cloudRenderer.Render(shader, camera, globalTextureArray);
-
-                // Возвращаем туман обратно как было
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                // ===============================
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Возвращаем обратно
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)

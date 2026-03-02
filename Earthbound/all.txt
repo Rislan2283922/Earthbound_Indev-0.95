@@ -1971,6 +1971,11 @@ namespace EarthBound
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetX"), cloudRenderer.CloudOffset.X);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetZ"), cloudRenderer.CloudOffset.Y);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudiness"), cloudRenderer.CurrentCloudiness);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Рисуем мир (с тенями)
+
 
             if (world != null)
             {
@@ -1988,7 +1993,12 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+
+                // Говорим шейдеру, что сейчас рисуем облака (без теней на них самих и без сильного тумана)
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 1);
                 cloudRenderer.Render(shader, camera, globalTextureArray);
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Возвращаем обратно
+
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
                 {
@@ -4942,6 +4952,244 @@ Particles\CloudRenderer.cs
 "
 [ERROR: не удалось прочитать файл]
 
+"
+
+START OF FILE "Default.frag"
+Shaders\Default.frag
+"
+﻿#version 330 core
+
+in vec3 texCoord;
+in vec3 vertColor;
+in vec2 lightLevels;
+in vec3 fragWorldPos;
+
+out vec4 FragColor;
+
+uniform sampler2DArray textureArray;
+
+uniform vec3 fogColor;
+uniform float fogDensity;
+uniform vec4 overlayColor;
+uniform vec3 globalLight;
+uniform int isCrack;
+uniform float time;
+uniform float eyeAdaptation;
+
+uniform float cloudOffsetX;
+uniform float cloudOffsetZ;
+uniform float cloudiness;
+uniform int isCloudRender;
+
+vec3 hsv2rgb(vec3 c)
+{
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+void main()
+{
+    vec3 myUV = texCoord;
+    vec4 texColor = texture(textureArray, myUV);
+
+    if (texColor.a < 0.1 && isCrack == 0) discard;
+
+    float fractPart = fract(myUV.z);
+    if (fractPart > 0.05 && fractPart < 0.15 && isCrack == 0)
+    {
+        float slope = fract(gl_FragCoord.y);
+        if (slope > 0.05 && slope < 0.95)
+        {
+            myUV.y -= time * 2.5;
+            myUV.x += sin(time * 10.0 + gl_FragCoord.z) * 0.05;
+        }
+        else
+        {
+            myUV.x += time * 0.1;
+            myUV.y += time * 0.1;
+        }
+
+        texColor = texture(textureArray, myUV);
+    }
+
+    if (isCrack == 1)
+    {
+        float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
+        if (brightness > 0.4) discard;
+        texColor = vec4(0.0, 0.0, 0.0, 1.0);
+    }
+
+    if (vertColor.r > 2.0 && isCrack == 0)
+    {
+        vec3 rainbow = hsv2rgb(vec3(time * 0.5 + myUV.x + myUV.y, 0.8, 1.0));
+        vec3 rgbFinal = texColor.rgb * rainbow;
+
+        float dist = gl_FragCoord.z / gl_FragCoord.w;
+        float currentFogDensity = fogDensity;
+        if (isCloudRender == 1) currentFogDensity *= 0.1;
+
+        float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
+        fogFactor = clamp(fogFactor, 0.0, 1.0);
+
+        vec3 result = mix(fogColor, rgbFinal, fogFactor);
+
+        FragColor = vec4(result, texColor.a);
+        return;
+    }
+
+    float sunLevel = lightLevels.x;
+    float blockLevel = lightLevels.y;
+
+    float sunCurve = 0.0;
+    if (sunLevel > 0.0) {
+        sunCurve = pow(0.8, 15.0 - sunLevel);
+    }
+    
+    float blockCurve = 0.0;
+    if (blockLevel > 0.0) {
+        blockCurve = pow(0.8, 15.0 - blockLevel);
+    }
+
+    float sunFinal = sunCurve * globalLight.x;
+
+    if (isCloudRender == 0 && fragWorldPos.y < 140.0) {
+        float scale = 0.008;
+        float wx = fragWorldPos.x + cloudOffsetX;
+        float wz = fragWorldPos.z + cloudOffsetZ;
+        
+        float n = sin(wx * scale) + sin(wz * scale) + sin((wx + wz) * scale * 1.2) * 0.5;
+        n = (n + 2.5) / 5.0; 
+        
+        if (n < cloudiness) {
+            sunFinal *= 0.5;
+        }
+    }
+
+    float lightAmt = max(sunFinal, blockCurve);
+
+    float baseAmbient = 0.002;
+    float adaptationBoost = (1.0 - eyeAdaptation) * 0.035;
+    float finalAmbient = baseAmbient + adaptationBoost;
+
+    float finalIntensity = max(lightAmt, finalAmbient);
+    if (isCrack == 1) finalIntensity = 1.0;
+
+    vec3 lighting = vertColor * vec3(finalIntensity);
+    vec3 finalObjColor = texColor.rgb * lighting;
+    
+    finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);
+
+    float dist = gl_FragCoord.z / gl_FragCoord.w;
+    float currentFogDensity = fogDensity;
+    
+    if (isCloudRender == 1) {
+        currentFogDensity *= 0.05;
+    }
+
+    float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
+    fogFactor = clamp(fogFactor, 0.0, 1.0);
+
+    vec3 result = mix(fogColor, finalObjColor, fogFactor);
+
+    FragColor = vec4(result, texColor.a);
+}
+"
+
+START OF FILE "Default.vert"
+Shaders\Default.vert
+"
+#version 330 core
+
+layout (location = 0) in vec3 aPosition;
+layout (location = 1) in vec3 aTexCoord;
+layout (location = 2) in vec3 aColor;
+layout (location = 3) in vec2 aLight;
+
+out vec3 texCoord;
+out vec3 vertColor;
+out vec2 lightLevels;
+out vec3 fragWorldPos;
+
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
+uniform float time;
+
+void main() 
+{
+    vec3 pos = aPosition;
+
+    float fractPart = fract(aTexCoord.z);
+    if (fractPart > 0.05 && fractPart < 0.15)
+    {
+        pos.y += sin(pos.x * 2.0 + time * 3.0) * 0.05 *
+                 cos(pos.z * 2.0 + time * 2.0);
+    }
+
+    vec4 worldPosition = vec4(pos, 1.0) * model;
+    fragWorldPos = worldPosition.xyz;
+    
+    gl_Position = worldPosition * view * projection;
+
+    texCoord = aTexCoord;
+    vertColor = aColor;
+    lightLevels = aLight;
+}
+"
+
+START OF FILE "UI.frag"
+Shaders\UI.frag
+"
+﻿#version 330 core
+out vec4 FragColor;
+
+in vec3 TexCoord; // u, v, layer
+
+// We support both types. Uniform 'useArray' toggles between them.
+uniform sampler2D uiTexture;
+uniform sampler2DArray uiTextureArray;
+uniform int useArray; // 1 = use array, 0 = use 2D
+
+uniform vec3 colorTint;
+uniform float alpha;
+
+void main()
+{
+    vec4 texColor;
+    
+    if (useArray == 1)
+    {
+        texColor = texture(uiTextureArray, TexCoord);
+    }
+    else
+    {
+        // For 2D texture, we ignore the 3rd component (layer)
+        texColor = texture(uiTexture, TexCoord.xy);
+    }
+
+    if(texColor.a < 0.05) discard;
+    FragColor = texColor * vec4(colorTint, alpha);
+}
+"
+
+START OF FILE "UI.vert"
+Shaders\UI.vert
+"
+﻿#version 330 core
+
+layout (location = 0) in vec2 aPos;
+layout (location = 1) in vec3 aTexCoord; // Changed to vec3
+
+out vec3 TexCoord;
+
+uniform mat4 projection;
+
+void main()
+{
+    gl_Position = projection * vec4(aPos, 0.0, 1.0);
+    TexCoord = aTexCoord;
+}
 "
 
 START OF FILE "TextRenderer.cs"

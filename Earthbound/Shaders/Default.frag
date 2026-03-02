@@ -2,7 +2,8 @@
 
 in vec3 texCoord;
 in vec3 vertColor;
-in vec2 lightLevels; // x = Sun (0-15), y = Block (0-15)
+in vec2 lightLevels;
+in vec3 fragWorldPos;
 
 out vec4 FragColor;
 
@@ -11,12 +12,16 @@ uniform sampler2DArray textureArray;
 uniform vec3 fogColor;
 uniform float fogDensity;
 uniform vec4 overlayColor;
-uniform vec3 globalLight; // x = Sun intensity
+uniform vec3 globalLight;
 uniform int isCrack;
 uniform float time;
 uniform float eyeAdaptation;
 
-// Function to convert HSV to RGB (for rainbow effect)
+uniform float cloudOffsetX;
+uniform float cloudOffsetZ;
+uniform float cloudiness;
+uniform int isCloudRender;
+
 vec3 hsv2rgb(vec3 c)
 {
     vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
@@ -59,11 +64,13 @@ void main()
     if (vertColor.r > 2.0 && isCrack == 0)
     {
         vec3 rainbow = hsv2rgb(vec3(time * 0.5 + myUV.x + myUV.y, 0.8, 1.0));
-
         vec3 rgbFinal = texColor.rgb * rainbow;
 
         float dist = gl_FragCoord.z / gl_FragCoord.w;
-        float fogFactor = exp(-pow(dist * fogDensity, 2.0));
+        float currentFogDensity = fogDensity;
+        if (isCloudRender == 1) currentFogDensity *= 0.1;
+
+        float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
         fogFactor = clamp(fogFactor, 0.0, 1.0);
 
         vec3 result = mix(fogColor, rgbFinal, fogFactor);
@@ -71,8 +78,6 @@ void main()
         FragColor = vec4(result, texColor.a);
         return;
     }
-
-    // === NEW LIGHTING SYSTEM ===
 
     float sunLevel = lightLevels.x;
     float blockLevel = lightLevels.y;
@@ -88,6 +93,20 @@ void main()
     }
 
     float sunFinal = sunCurve * globalLight.x;
+
+    if (isCloudRender == 0 && fragWorldPos.y < 140.0) {
+        float scale = 0.008;
+        float wx = fragWorldPos.x + cloudOffsetX;
+        float wz = fragWorldPos.z + cloudOffsetZ;
+        
+        float n = sin(wx * scale) + sin(wz * scale) + sin((wx + wz) * scale * 1.2) * 0.5;
+        n = (n + 2.5) / 5.0; 
+        
+        if (n < cloudiness) {
+            sunFinal *= 0.5;
+        }
+    }
+
     float lightAmt = max(sunFinal, blockCurve);
 
     float baseAmbient = 0.002;
@@ -95,19 +114,21 @@ void main()
     float finalAmbient = baseAmbient + adaptationBoost;
 
     float finalIntensity = max(lightAmt, finalAmbient);
-
     if (isCrack == 1) finalIntensity = 1.0;
 
     vec3 lighting = vertColor * vec3(finalIntensity);
-
-    // ============================
-
     vec3 finalObjColor = texColor.rgb * lighting;
-
+    
     finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);
 
     float dist = gl_FragCoord.z / gl_FragCoord.w;
-    float fogFactor = exp(-pow(dist * fogDensity, 2.0));
+    float currentFogDensity = fogDensity;
+    
+    if (isCloudRender == 1) {
+        currentFogDensity *= 0.05;
+    }
+
+    float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
 
     vec3 result = mix(fogColor, finalObjColor, fogFactor);

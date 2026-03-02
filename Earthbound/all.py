@@ -3,7 +3,7 @@ import os
 ROOT_DIR = os.getcwd()
 OUTPUT_FILE = "all.txt"
 
-ALLOWED_EXTENSIONS = {".cs", ".json", ".txt"}
+ALLOWED_EXTENSIONS = {".cs", ".json", ".txt", ".vert", ".frag"}
 SPECIAL_CSPROJ = "Earthbound.csproj"
 REPLACE_FILE = "FastNoiseLite.cs"
 
