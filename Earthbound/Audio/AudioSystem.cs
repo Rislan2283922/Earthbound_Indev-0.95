@@ -323,10 +323,11 @@ namespace EarthBound.Audio
 
             int source = GetFreeSource();
 
-            // Применяем общую настройку громкости звуков
             float finalGain = gain * Settings.SoundVolume;
 
             AL.Source(source, ALSourcei.Buffer, buffer);
+            // ПРИНУДИТЕЛЬНО ОТКЛЮЧАЕМ ЛУПИНГ ДЛЯ ОБЫЧНЫХ ЗВУКОВ
+            AL.Source(source, ALSourceb.Looping, false);
             AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
             AL.Source(source, ALSourcef.Pitch, pitch);
             AL.Source(source, ALSourcef.Gain, finalGain);
@@ -524,6 +525,36 @@ namespace EarthBound.Audio
                 }
             }
         }
+        public void PlayExplosion(Vector3 pos)
+        {
+            PlaySound("assets/audio/blocks/explosion.ogg", pos, 1.0f, 2.0f, 15.0f); // Сделал чуть громче (2.0f) и дальше слышно (15.0f)
+        }
+
+        public int PlayFuse(Vector3 pos)
+        {
+            int buffer = GetBuffer("assets/audio/blocks/fuse.ogg");
+            if (buffer == 0) return 0;
+
+            int source = GetFreeSource();
+            float finalGain = 1.0f * Settings.SoundVolume;
+
+            AL.Source(source, ALSourcei.Buffer, buffer);
+            AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
+            AL.Source(source, ALSourcef.Pitch, 1.0f);
+            AL.Source(source, ALSourcef.Gain, finalGain);
+            AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
+            AL.Source(source, ALSourcef.MaxDistance, 15.0f);
+            AL.Source(source, ALSourceb.Looping, true); // Зацикливаем шипение
+
+            AL.SourcePlay(source);
+            return source;
+        }
+
+        public void StopSound(int sourceId)
+        {
+            if (sourceId > 0) AL.SourceStop(sourceId);
+        }
+
         public void Dispose()
         {
             AL.DeleteSource(waterStreamSource);
@@ -554,4 +585,5 @@ namespace EarthBound.Audio
             }
         }
     }
+
 }

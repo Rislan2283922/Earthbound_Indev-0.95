@@ -427,7 +427,7 @@ namespace EarthBound
             // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
             // Нажми F5 для ясного неба, F6 для сильной облачности
             if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
-            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.8f;
+            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.6f;
             if (KeyboardState.IsKeyPressed(Keys.F7)) cloudRenderer.TargetCloudiness = 1.0f;
             if (KeyboardState.IsKeyPressed(Keys.F8)) cloudRenderer.TargetCloudiness = 0.5f;
             if (KeyboardState.IsKeyPressed(Keys.F2)) cloudRenderer.TargetCloudiness = 0.2f;
@@ -830,8 +830,15 @@ namespace EarthBound
                                     BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                     if (hitBlock == BlockType.TNT)
                                     {
-                                        world.Explode(hit.BlockPos);
-                                        audio.PlayBreakSound("wood", camera.position);
+                                        // Удаляем TNT из мира
+                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+
+                                        // Добавляем +0.5f только к Y, чтобы блок стоял ровно на земле, а не наполовину в ней
+                                        world.Entities.Add(new TntEntity(
+                                            new Vector3(hit.BlockPos.X, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z),
+                                            audio, camera, globalTextureArray));
+
+                                        return; // Выходим, чтобы не поджечь что-то еще
                                     }
                                     else
                                     {
@@ -1305,7 +1312,8 @@ namespace EarthBound
             {
                 world.TickFire((float)TIME_PER_TICK);
                 world.TickLiquids((float)TIME_PER_TICK);
-                world.UpdateEntities((float)TIME_PER_TICK, camera.position, inventory);
+                // Передаем камеру и аудио!
+                world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);
             }
         }
 
@@ -1466,11 +1474,12 @@ namespace EarthBound
                 // 1. Включаем специальный шейдер для облаков
                 cloudShader.Bind();
 
-                // 2. Передаем ему настройки тумана
+                // 2. Передаем ему настройки тумана И ГЛОБАЛЬНЫЙ СВЕТ
                 GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
                 GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
 
-                // 3. Рендерим облака (ТЕПЕРЬ ТОЛЬКО 2 АРГУМЕНТА!)
+                // 3. Рендерим облака
                 cloudRenderer.Render(cloudShader, camera);
 
                 // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
@@ -1504,6 +1513,7 @@ namespace EarthBound
                 cloudShader.Bind();
                 GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
                 GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
                 cloudRenderer.Render(cloudShader, camera);
             }
 
@@ -1800,7 +1810,7 @@ namespace EarthBound
                 DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
 
                 itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("Clouds Mode", "3D - Volumetric Voxel Clouds\n2D - Flat image (Fast)\nOff - No clouds", rightPanelX + 30, itemY, rightPanelW - 60, 140);
+                DrawSettingBox("Clouds Mode", "3D - Volumetric Voxel Clouds\n2D - Flat image (dont use pls)\nOff - No clouds", rightPanelX + 30, itemY, rightPanelW - 60, 140);
 
                 float cbX = rightPanelX + 50;
                 float cbY = itemY + 95;

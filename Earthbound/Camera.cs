@@ -16,7 +16,15 @@ namespace EarthBound
     private const float ACCELERATION = 80.0f;
         private const float FRICTION = 10.0f;
         private const float AIR_FRICTION = 2.0f;
+        // --- SCREEN SHAKE ---
+        public float ShakeTimer = 0.0f;
+        public float ShakeIntensity = 0.0f;
 
+        public void AddShake(float time, float intensity)
+        {
+            ShakeTimer = time;
+            ShakeIntensity = intensity;
+        }
         // Увеличили скорость ходьбы. Спринт оставили (или чуть подтянули для баланса)
         private const float MAX_SPEED_WALK = 6.0f;
         private const float MAX_SPEED_SPRINT = 7.5f;
@@ -140,7 +148,16 @@ namespace EarthBound
 
             Vector3 eyePos = GetEyePosition();
 
-            // Apply Damage Tilt (Rotate Z)
+            // --- CAMERA SHAKE ---
+            if (ShakeTimer > 0)
+            {
+                Random rnd = new Random();
+                float sx = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                float sy = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                float sz = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                eyePos += new Vector3(sx, sy, sz);
+            }
+
             Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt));
 
             return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY) * tiltMat;
@@ -197,6 +214,18 @@ namespace EarthBound
                 if (deathTimer == 0) deathCenter = position; // Capture death spot
                 deathTimer += dt;
 
+                if (ShakeTimer > 0)
+                {
+                    ShakeTimer -= dt;
+                    ShakeIntensity = MathHelper.Lerp(ShakeIntensity, 0, dt * 2.0f);
+
+                    // Если таймер вышел, ЖЕСТКО обнуляем интенсивность
+                    if (ShakeTimer <= 0)
+                    {
+                        ShakeTimer = 0;
+                        ShakeIntensity = 0;
+                    }
+                }
                 // Spiral up and around
                 float radius = 5.0f;
                 float speed = 0.5f;

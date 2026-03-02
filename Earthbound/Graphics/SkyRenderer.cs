@@ -120,8 +120,12 @@ namespace EarthBound.Graphics
                 Matrix4 final = model * viewNoTrans * proj;
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref final);
-                GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), Vector3.One);
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), MathHelper.Clamp(time.GlobalLight.X * 1.5f, 0.1f, 0.8f));
+
+                // --- ФИКС ОСВЕЩЕНИЯ ОБЛАКОВ ---
+                // Затеняем облака глобальным светом, смешивая с цветом неба для красивых закатов
+                Vector3 cloudColor = Vector3.Lerp(time.GlobalLight, time.SkyColor, 0.4f);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), cloudColor);
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), MathHelper.Clamp(time.GlobalLight.X * 1.5f, 0.05f, 0.8f));
 
                 // --- SC MATH TRANSLATION ---
                 // Время течет со скоростью 0.003

@@ -437,6 +437,8 @@ namespace EarthBound.World
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
                 if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
             }
+            CheckGravity(new Vector3i(x, y + 1, z)); // Блок сверху
+            CheckGravity(new Vector3i(x, y, z));     // Сам блок (если мы поставили песок в воздухе)
         }
 
         public void ScheduleFluidUpdate(Vector3i pos)
@@ -614,8 +616,24 @@ namespace EarthBound.World
                 ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
                 ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
             }
+            CheckGravity(new Vector3i(x, y + 1, z));
+            CheckGravity(new Vector3i(x, y, z));
         }
-
+        public void CheckGravity(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            if (type == BlockType.SAND || type == BlockType.GRAVEL)
+            {
+                Vector3i below = pos - Vector3i.UnitY;
+                BlockType belowType = GetBlock(below);
+                if (belowType == BlockType.AIR || belowType == BlockType.WATER || belowType == BlockType.LAVA || belowType == BlockType.FIRE)
+                {
+                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                    // ИСПРАВЛЕНИЕ: Убрано +0.5f, теперь блок летит строго по своей клетке
+                    Entities.Add(new FallingBlockEntity(new Vector3(pos.X, pos.Y, pos.Z), type));
+                }
+            }
+        }
         public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
         public byte GetBlockData(Vector3 pos)
         {
@@ -729,7 +747,12 @@ namespace EarthBound.World
 
         public void Explode(Vector3i center)
         {
-            int r = 2;
+            int r = 3;
+            Random rnd = new Random();
+
+            // Собираем список затронутых чанков, чтобы обновить их ОДИН раз в фоне, а не 300 раз подряд!
+            HashSet<Vector2i> chunksToUpdate = new HashSet<Vector2i>();
+
             for (int x = -r; x <= r; x++)
                 for (int y = -r; y <= r; y++)
                     for (int z = -r; z <= r; z++)
@@ -738,10 +761,39 @@ namespace EarthBound.World
                         {
                             Vector3i pos = center + new Vector3i(x, y, z);
                             BlockType b = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-                            if (b != BlockType.BEDROCK && b != BlockType.AIR)
-                                SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+
+                            if (b != BlockType.BEDROCK && b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LAVA)
+                            {
+                                // Меняем блок тихо, БЕЗ перестройки меша
+                                int cx = (int)MathF.Floor((float)pos.X / Chunk.SIZE);
+                                int cz = (int)MathF.Floor((float)pos.Z / Chunk.SIZE);
+                                Vector2i coord = new Vector2i(cx, cz);
+
+                                if (Chunks.ContainsKey(coord))
+                                {
+                                    int lx = pos.X - (cx * Chunk.SIZE);
+                                    int lz = pos.Z - (cz * Chunk.SIZE);
+                                    if (lx < 0) lx += Chunk.SIZE;
+                                    if (lz < 0) lz += Chunk.SIZE;
+
+                                    Chunks[coord].SetBlock(lx, pos.Y, lz, BlockType.AIR, 0);
+                                    chunksToUpdate.Add(coord);
+                                }
+
+                                // 15% шанс дропнуть блок при взрыве (чтобы не заспамить мир)
+                                if (rnd.NextDouble() < 0.15)
+                                {
+                                    SpawnItem(new Vector3(pos.X, pos.Y, pos.Z), b);
+                                }
+                            }
                         }
                     }
+
+            // Отправляем затронутые чанки на перерисовку В ФОНОВЫЙ ПОТОК (Лагов больше не будет)
+            foreach (var coord in chunksToUpdate)
+            {
+                QueueUpdate(coord);
+            }
         }
 
         public void SpawnItem(Vector3 pos, BlockType type, int count = 1)
@@ -750,9 +802,9 @@ namespace EarthBound.World
         }
 
 
-        public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
+        public void UpdateEntities(float dt, Camera camera, InventorySystem inventory, EarthBound.Audio.AudioSystem audio)
         {
-            Vector3 playerCenter = playerPos - new Vector3(0, 0.8f, 0);
+            Vector3 playerCenter = camera.position - new Vector3(0, 0.8f, 0);
 
             // 1. Обновление предметов (дропа)
             for (int i = ItemEntities.Count - 1; i >= 0; i--)

@@ -19,7 +19,15 @@ namespace EarthBound
     private const float ACCELERATION = 80.0f;
         private const float FRICTION = 10.0f;
         private const float AIR_FRICTION = 2.0f;
+        // --- SCREEN SHAKE ---
+        public float ShakeTimer = 0.0f;
+        public float ShakeIntensity = 0.0f;
 
+        public void AddShake(float time, float intensity)
+        {
+            ShakeTimer = time;
+            ShakeIntensity = intensity;
+        }
         // Увеличили скорость ходьбы. Спринт оставили (или чуть подтянули для баланса)
         private const float MAX_SPEED_WALK = 6.0f;
         private const float MAX_SPEED_SPRINT = 7.5f;
@@ -143,7 +151,16 @@ namespace EarthBound
 
             Vector3 eyePos = GetEyePosition();
 
-            // Apply Damage Tilt (Rotate Z)
+            // --- CAMERA SHAKE ---
+            if (ShakeTimer > 0)
+            {
+                Random rnd = new Random();
+                float sx = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                float sy = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                float sz = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                eyePos += new Vector3(sx, sy, sz);
+            }
+
             Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt));
 
             return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY) * tiltMat;
@@ -151,7 +168,8 @@ namespace EarthBound
 
         public Matrix4 GetProjectionMatrix()
         {
-            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
+            // Увеличили дальность с 300.0f до 800.0f, чтобы облака не обрезались по краям экрана
+            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 800.0f);
         }
 
         public void TriggerDamageEffect()
@@ -199,6 +217,18 @@ namespace EarthBound
                 if (deathTimer == 0) deathCenter = position; // Capture death spot
                 deathTimer += dt;
 
+                if (ShakeTimer > 0)
+                {
+                    ShakeTimer -= dt;
+                    ShakeIntensity = MathHelper.Lerp(ShakeIntensity, 0, dt * 2.0f);
+
+                    // Если таймер вышел, ЖЕСТКО обнуляем интенсивность
+                    if (ShakeTimer <= 0)
+                    {
+                        ShakeTimer = 0;
+                        ShakeIntensity = 0;
+                    }
+                }
                 // Spiral up and around
                 float radius = 5.0f;
                 float speed = 0.5f;
@@ -601,7 +631,8 @@ namespace EarthBound
         private double totalUpdateTimeMs = 0;
         private double totalRenderTimeMs = 0;
         private double totalChunkUpdateTimeMs = 0;
-        // -----------------------------
+        // ------------ облака ебаныее мб сработает
+        ShaderProgram cloudShader;
 
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
@@ -635,7 +666,8 @@ namespace EarthBound
         double frameTime = 0;
         // To remember where to return after clicking "Back" in Settings
         private GameState previousState = GameState.MainMenu;
-
+        // To remember where to return after clicking "Back" in Settings
+        private int activeSettingsTab = 0;
         Dictionary<string, Texture> worldIcons = new Dictionary<string, Texture>();
 
         InventorySystem inventory;
@@ -825,6 +857,7 @@ namespace EarthBound
             GL.ClearColor(0.5f, 0.7f, 1f, 1f);
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
+            cloudShader = new ShaderProgram("Clouds.vert", "Clouds.frag");
 
             uiRenderer = new UIRenderer(Size.X, Size.Y);
             textRenderer = new TextRenderer(Size.X, Size.Y);
@@ -893,7 +926,8 @@ namespace EarthBound
             burnTimer = 0;
             // Инициализация облаков (передаем текстурный массив)
             cloudRenderer = new EarthBound.Particles.CloudRenderer();
-            cloudRenderer.Initialize(globalTextureArray);
+            cloudRenderer.Initialize(globalTextureArray); // texArray теперь можно убрать из Initialize в классе, но оставим для совместимости.
+
 
             CursorState = CursorState.Normal;
             savedWorlds = SaveManager.GetWorlds();
@@ -957,7 +991,7 @@ namespace EarthBound
             // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
             // Нажми F5 для ясного неба, F6 для сильной облачности
             if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
-            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.8f;
+            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.6f;
             if (KeyboardState.IsKeyPressed(Keys.F7)) cloudRenderer.TargetCloudiness = 1.0f;
             if (KeyboardState.IsKeyPressed(Keys.F8)) cloudRenderer.TargetCloudiness = 0.5f;
             if (KeyboardState.IsKeyPressed(Keys.F2)) cloudRenderer.TargetCloudiness = 0.2f;
@@ -968,6 +1002,9 @@ namespace EarthBound
             // --- КНОПКА СПАСЕНИЯ (F4) ---
             if (KeyboardState.IsKeyPressed(Keys.F4))
             {
+                shader = new ShaderProgram("Default.vert", "Default.frag");
+                ShaderProgram cloudShader = new ShaderProgram("Clouds.vert", "Clouds.frag");
+
                 // 1. Тепаем высоко
                 camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
                 // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
@@ -1079,7 +1116,10 @@ namespace EarthBound
                         float adaptSpeed = (currentHeadLight > eyeAdaptation) ? 3.0f : 0.4f;
                         eyeAdaptation = MathHelper.Lerp(eyeAdaptation, currentHeadLight, dt * adaptSpeed);
                         // Обновляем логику облаков
-                        cloudRenderer.Update(dt, camera.position);
+                        if (Settings.CloudMode == 2)
+                        {
+                            cloudRenderer.Update(dt, camera.position);
+                        }
                         // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
                         // Они теперь вызываются внутри GameTick() !!!
 
@@ -1354,8 +1394,15 @@ namespace EarthBound
                                     BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                     if (hitBlock == BlockType.TNT)
                                     {
-                                        world.Explode(hit.BlockPos);
-                                        audio.PlayBreakSound("wood", camera.position);
+                                        // Удаляем TNT из мира
+                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+
+                                        // Добавляем +0.5f только к Y, чтобы блок стоял ровно на земле, а не наполовину в ней
+                                        world.Entities.Add(new TntEntity(
+                                            new Vector3(hit.BlockPos.X, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z),
+                                            audio, camera, globalTextureArray));
+
+                                        return; // Выходим, чтобы не поджечь что-то еще
                                     }
                                     else
                                     {
@@ -1829,7 +1876,8 @@ namespace EarthBound
             {
                 world.TickFire((float)TIME_PER_TICK);
                 world.TickLiquids((float)TIME_PER_TICK);
-                world.UpdateEntities((float)TIME_PER_TICK, camera.position, inventory);
+                // Передаем камеру и аудио!
+                world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);
             }
         }
 
@@ -1925,7 +1973,6 @@ namespace EarthBound
 
             Vector3 eyePos = camera.GetEyePosition();
             bool isUnderwater = world != null && world.IsWater(eyePos.X, eyePos.Y, eyePos.Z);
-
             Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
 
             // Red tint if burning
@@ -1945,11 +1992,9 @@ namespace EarthBound
 
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
 
-            // --- ТЕНЬ ОТ ОБЛАКОВ ---
-            // Если облачность выше 30%, мир начинает плавно темнеть. Максимальное затемнение 50%.
-            float cloudShadowFactor = Math.Clamp((cloudRenderer.CurrentCloudiness - 0.3f) * 1.5f, 0.0f, 0.5f);
+            float cloudShadowFactor = Math.Clamp((cloudRenderer.CurrentCloudiness - 0.3f) * 1.0f, 0.0f, 0.20f);
             globalLight *= (1.0f - cloudShadowFactor);
-            // -----------------------
+
 
             // Dim light if burning to make fire look brighter
             if (isBurning) globalLight *= 0.8f;
@@ -1971,10 +2016,7 @@ namespace EarthBound
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetX"), cloudRenderer.CloudOffset.X);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudOffsetZ"), cloudRenderer.CloudOffset.Y);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "cloudiness"), cloudRenderer.CurrentCloudiness);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Рисуем мир (с тенями)
+            // тут удалено 4 строки хз зач
 
 
             if (world != null)
@@ -1988,16 +2030,25 @@ namespace EarthBound
                 GL.Enable(EnableCap.Blend);
                 world.RenderEntities(shader, globalTextureArray);
 
-
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
 
-                // Говорим шейдеру, что сейчас рисуем облака (без теней на них самих и без сильного тумана)
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 1);
-                cloudRenderer.Render(shader, camera, globalTextureArray);
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Возвращаем обратно
+                // 1. Включаем специальный шейдер для облаков
+                cloudShader.Bind();
+
+                // 2. Передаем ему настройки тумана И ГЛОБАЛЬНЫЙ СВЕТ
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
+
+                // 3. Рендерим облака
+                cloudRenderer.Render(cloudShader, camera);
+
+                // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
+                // Иначе обводка блоков и рука в инвентаре сломаются.
+                shader.Bind();
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
@@ -2020,6 +2071,17 @@ namespace EarthBound
                     }
                 }
             }
+            // Рисуем 3D облака ТОЛЬКО если CloudMode == 2
+            if (Settings.CloudMode == 2)
+            {
+                cloudShader.Bind();
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
+                cloudRenderer.Render(cloudShader, camera);
+            }
+
+            shader.Bind();
 
             // Рендер руки
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
@@ -2269,54 +2331,128 @@ namespace EarthBound
         private void RenderSettings()
         {
             uiRenderer.Prepare();
-            // Фон: если пришли из меню - плитка, если из игры - затемнение
             if (previousState == GameState.MainMenu) uiRenderer.DrawTiledBackground(Size.X, Size.Y);
             else uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
 
-            // Заголовок
-            string title = "SETTINGS";
-            float tw = textRenderer.UpdateText(title);
-            textRenderer.Render((Size.X - tw) / 2, 50, 1.0f, uiRenderer.GetProjection());
+            // Размеры и координаты главного контейнера
+            float padding = 50f;
+            float leftPanelW = 250f;
+            float panelH = Size.Y - padding * 2;
+            float rightPanelW = Size.X - leftPanelW - padding * 3;
+            float rightPanelX = padding * 2 + leftPanelW;
 
-            float cx = (Size.X - 400) / 2;
-            float y = 150;
-            float gap = 80;
+            // --- ОТРИСОВКА ЛЕВОЙ ПАНЕЛИ (ТАБЫ) ---
+            uiRenderer.DrawRect(padding, padding, leftPanelW, panelH, new Vector3(0.15f), 0.9f); // Фон
 
-            // 1. Render Distance (ФИКС: Добавлена переменная в строку)
-            DrawSettingSlider($"Render Distance: {Settings.RenderDistance}", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
+            textRenderer.UpdateText("SETTINGS");
+            textRenderer.Render(padding + 20, padding + 20, 0.8f, uiRenderer.GetProjection());
 
-            // 2. Sensitivity
-            DrawSettingSlider($"Sensitivity: {Settings.Sensitivity:0.0}", Settings.Sensitivity, 0.1f, 2.0f, cx, y + gap, false, (v) => Settings.Sensitivity = v);
+            float tabY = padding + 100;
+            if (DrawTabButton("Graphics", padding + 10, tabY, leftPanelW - 20, 50, activeSettingsTab == 0)) activeSettingsTab = 0;
+            if (DrawTabButton("Audio", padding + 10, tabY + 60, leftPanelW - 20, 50, activeSettingsTab == 1)) activeSettingsTab = 1;
 
-            // 3. Music Volume
-            DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
-
-            // 4. Sound Volume (ФИКС: Оставляем на своем месте gap * 3)
-            DrawSettingSlider($"Sound Volume: {(int)(Settings.SoundVolume * 100)}%", Settings.SoundVolume, 0.0f, 1.0f, cx, y + gap * 3, false, (v) => Settings.SoundVolume = v);
-
-            // 5. Fullscreen (ФИКС: Сдвинули ниже на gap * 4)
-            string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
-            if (DrawButton(fsText, cx, y + gap * 4, 400, 50))
-            {
-                Settings.IsFullscreen = !Settings.IsFullscreen;
-                WindowState = Settings.IsFullscreen ? WindowState.Fullscreen : WindowState.Normal;
-            }
-
-            // Кнопка BACK
-            if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
+            // Кнопка BACK в самом низу левой панели
+            if (DrawButton("Back", padding + 10, padding + panelH - 60, leftPanelW - 20, 50))
             {
                 Settings.Save();
                 CurrentState = previousState;
             }
+
+            // --- ОТРИСОВКА ПРАВОЙ ПАНЕЛИ (КОНТЕНТ) ---
+            uiRenderer.DrawRect(rightPanelX, padding, rightPanelW, panelH, new Vector3(0.1f), 0.9f);
+
+            // Начинка в зависимости от таба
+            if (activeSettingsTab == 0) // GRAPHICS
+            {
+                float itemY = padding + 10;
+
+                DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.\nHigher values drop FPS.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.RenderDistance = (int)v);
+
+                itemY += 100; // УВЕЛИЧЕН ОТСТУП
+                DrawSettingBox("UI Sensitivity", $"Mouse look speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
+
+                itemY += 100; // УВЕЛИЧЕН ОТСТУП
+                DrawSettingBox("Clouds Mode", "3D - Volumetric Voxel Clouds\n2D - Flat image (dont use pls)\nOff - No clouds", rightPanelX + 30, itemY, rightPanelW - 60, 140);
+
+                float cbX = rightPanelX + 50;
+                float cbY = itemY + 95;
+                if (DrawSettingCheckbox("3D Clouds", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
+                if (DrawSettingCheckbox("2D Clouds", cbX + 180, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
+                if (DrawSettingCheckbox("Off", cbX + 360, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+            }
+            else if (activeSettingsTab == 1) // AUDIO
+            {
+                float itemY = padding + 10;
+
+                DrawSettingBox("Music Volume", $"Current: {(int)(Settings.MusicVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MusicVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MusicVolume = v);
+
+                itemY += 100; // УВЕЛИЧЕН ОТСТУП
+                DrawSettingBox("SFX Volume", $"Current: {(int)(Settings.SoundVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.SoundVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.SoundVolume = v);
+            }
         }
 
-        // Хелпер для слайдеров
-        private void DrawSettingSlider(string label, float val, float min, float max, float x, float y, bool isInt, Action<float> setter)
+        // Хелпер для кнопки таба (меняет цвет если активна)
+        private bool DrawTabButton(string text, float x, float y, float w, float h, bool isActive)
         {
-            textRenderer.UpdateText(label);
-            textRenderer.Render(x, y - 25, 0.4f, uiRenderer.GetProjection());
+            Vector2 m = MouseState.Position;
+            bool hover = m.X >= x && m.X <= x + w && m.Y >= y && m.Y <= y + h;
 
-            float w = 400, h = 50;
+            // Активная кнопка подсвечена белым
+            Vector3 color = isActive ? new Vector3(0.8f) : (hover ? new Vector3(0.4f) : new Vector3(0.2f));
+            uiRenderer.DrawRect(x, y, w, h, color, 1.0f);
+
+            textRenderer.UpdateText(text);
+            textRenderer.Render(x + 20, y + 15, 0.5f, uiRenderer.GetProjection());
+
+            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+        }
+
+        // Хелпер для красивого блока с описанием
+        private void DrawSettingBox(string title, string desc, float x, float y, float w, float h)
+        {
+            // Обводка
+            uiRenderer.DrawRect(x - 2, y - 2, w + 4, h + 4, new Vector3(0.3f, 0.2f, 0.1f), 1.0f); // Коричневая обводка как в Paint
+            // Внутрянка
+            uiRenderer.DrawRect(x, y, w, h, new Vector3(0.15f), 1.0f);
+
+            // Текст
+            textRenderer.UpdateText(title);
+            textRenderer.Render(x + 15, y + 15, 0.6f, uiRenderer.GetProjection());
+
+            // Описание (построчно)
+            string[] lines = desc.Split('\n');
+            float textY = y + 45;
+            foreach (var line in lines)
+            {
+                textRenderer.UpdateText(line);
+                textRenderer.Render(x + 15, textY, 0.35f, uiRenderer.GetProjection());
+                textY += 15;
+            }
+        }
+
+        // Хелпер для чекбоксов
+        private bool DrawSettingCheckbox(string label, float x, float y, bool isChecked)
+        {
+            float size = 30f;
+            Vector2 m = MouseState.Position;
+            bool hover = m.X >= x && m.X <= x + size + 100 && m.Y >= y && m.Y <= y + size;
+
+            uiRenderer.RenderCheckbox(x, y, size, isChecked, hover);
+
+            textRenderer.UpdateText(label);
+            textRenderer.Render(x + size + 10, y + 5, 0.45f, uiRenderer.GetProjection());
+
+            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+        }
+
+        // Обновленный слайдер, который рисуется без текста (текст теперь в боксе)
+        private void DrawSettingSlider(float val, float min, float max, float x, float y, bool isInt, Action<float> setter)
+        {
+            float w = 200, h = 50;
             bool hover = MouseState.Position.X >= x - 10 && MouseState.Position.X <= x + w + 10 &&
                          MouseState.Position.Y >= y && MouseState.Position.Y <= y + h;
 
@@ -2964,10 +3100,13 @@ namespace EarthBound
         public const int MaxRenderDistance = 32;
 
         // --- Новые настройки ---
-        public static float Sensitivity = 1.0f; // Множитель (1.0 = стандарт)
-        public static float MusicVolume = 0.5f; // 0.0 - 1.0
-        public static float SoundVolume = 1.0f; // 0.0 - 1.
+        public static float Sensitivity = 1.0f;
+        public static float MusicVolume = 0.5f;
+        public static float SoundVolume = 1.0f;
         public static bool IsFullscreen = false;
+
+        // 0 = Off, 1 = 2D, 2 = 3D
+        public static int CloudMode = 2;
 
         public static void Load()
         {
@@ -2988,6 +3127,7 @@ namespace EarthBound
                         if (key == "MusicVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MusicVolume);
                         if (key == "SoundVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out SoundVolume);
                         if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
+                        if (key == "CloudMode") int.TryParse(val, out CloudMode);
                     }
                 }
                 catch { Console.WriteLine("Failed to load settings."); }
@@ -3005,6 +3145,7 @@ namespace EarthBound
                     sw.WriteLine($"MusicVolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"SoundVolume={SoundVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"Fullscreen={IsFullscreen}");
+                    sw.WriteLine($"CloudMode={CloudMode}");
                 }
             }
             catch { Console.WriteLine("Failed to save settings."); }
@@ -3437,10 +3578,11 @@ namespace EarthBound.Audio
 
             int source = GetFreeSource();
 
-            // Применяем общую настройку громкости звуков
             float finalGain = gain * Settings.SoundVolume;
 
             AL.Source(source, ALSourcei.Buffer, buffer);
+            // ПРИНУДИТЕЛЬНО ОТКЛЮЧАЕМ ЛУПИНГ ДЛЯ ОБЫЧНЫХ ЗВУКОВ
+            AL.Source(source, ALSourceb.Looping, false);
             AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
             AL.Source(source, ALSourcef.Pitch, pitch);
             AL.Source(source, ALSourcef.Gain, finalGain);
@@ -3638,6 +3780,36 @@ namespace EarthBound.Audio
                 }
             }
         }
+        public void PlayExplosion(Vector3 pos)
+        {
+            PlaySound("assets/audio/blocks/explosion.ogg", pos, 1.0f, 2.0f, 15.0f); // Сделал чуть громче (2.0f) и дальше слышно (15.0f)
+        }
+
+        public int PlayFuse(Vector3 pos)
+        {
+            int buffer = GetBuffer("assets/audio/blocks/fuse.ogg");
+            if (buffer == 0) return 0;
+
+            int source = GetFreeSource();
+            float finalGain = 1.0f * Settings.SoundVolume;
+
+            AL.Source(source, ALSourcei.Buffer, buffer);
+            AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
+            AL.Source(source, ALSourcef.Pitch, 1.0f);
+            AL.Source(source, ALSourcef.Gain, finalGain);
+            AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
+            AL.Source(source, ALSourcef.MaxDistance, 15.0f);
+            AL.Source(source, ALSourceb.Looping, true); // Зацикливаем шипение
+
+            AL.SourcePlay(source);
+            return source;
+        }
+
+        public void StopSound(int sourceId)
+        {
+            if (sourceId > 0) AL.SourceStop(sourceId);
+        }
+
         public void Dispose()
         {
             AL.DeleteSource(waterStreamSource);
@@ -3668,6 +3840,7 @@ namespace EarthBound.Audio
             }
         }
     }
+
 }
 "
 
@@ -4293,6 +4466,8 @@ namespace EarthBound.Graphics
 
         private ShaderProgram shader;
         private int textureSun, textureMoon, textureStars;
+        private Texture textureClouds2D;
+        private int vboID;
 
         public SkyRenderer()
         {
@@ -4310,7 +4485,7 @@ namespace EarthBound.Graphics
             vaoQuad.Bind();
 
             // Manually upload data (reusing VBO logic manually to keep it simple)
-            int vboID = GL.GenBuffer();
+            vboID = GL.GenBuffer();
             GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
             GL.BufferData(BufferTarget.ArrayBuffer, quad.Length * sizeof(float), quad, BufferUsageHint.StaticDraw);
 
@@ -4323,6 +4498,7 @@ namespace EarthBound.Graphics
             textureSun = CreateCircleTexture(255, 255, 200, 255);
             textureMoon = CreateCircleTexture(200, 200, 200, 255);
             textureStars = CreateStarTexture();
+            textureClouds2D = new Texture("textures/clouds2d.png");
         }
 
         public void Render(Camera cam, World.WorldTime time)
@@ -4374,6 +4550,65 @@ namespace EarthBound.Graphics
                     GL.DrawArrays(PrimitiveType.TriangleFan, 0, 4);
                 }
             }
+
+            // --- 1.5 2D CLOUDS ---
+            if (Settings.CloudMode == 1 && textureClouds2D != null)
+            {
+                GL.BindTexture(TextureTarget.Texture2D, textureClouds2D.ID);
+                vaoQuad.Bind();
+
+                // Фикс перекрытия: отключаем запись в буфер глубины
+                GL.DepthMask(false);
+
+                // Огромный купол (ширина 2000), высота 160 (как в SC)
+                Matrix4 cloudScale = Matrix4.CreateScale(2000.0f);
+                Matrix4 cloudRot = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(90));
+                Matrix4 cloudTrans = Matrix4.CreateTranslation(0, 160.0f, 0);
+
+                Matrix4 viewNoTrans = view;
+                viewNoTrans.Row3 = new Vector4(0, 0, 0, 1); // Центрируем меш на камере
+
+                Matrix4 model = cloudScale * cloudRot * cloudTrans;
+                Matrix4 final = model * viewNoTrans * proj;
+
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref final);
+
+                // --- ФИКС ОСВЕЩЕНИЯ ОБЛАКОВ ---
+                // Затеняем облака глобальным светом, смешивая с цветом неба для красивых закатов
+                Vector3 cloudColor = Vector3.Lerp(time.GlobalLight, time.SkyColor, 0.4f);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), cloudColor);
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), MathHelper.Clamp(time.GlobalLight.X * 1.5f, 0.05f, 0.8f));
+
+                // --- SC MATH TRANSLATION ---
+                // Время течет со скоростью 0.003
+                double timeOffset = time.CurrentTime * 0.003;
+
+                // Сдвигаем UV в зависимости от позиции игрока (чтобы облака были в координатах мира)
+                float uvX = (float)((timeOffset - (cam.position.X / 1000.0 * 1.5)) % 1.0);
+                float uvY = (float)((timeOffset - (cam.position.Z / 1000.0 * 1.5)) % 1.0);
+
+                // Тайлинг текстуры на весь купол (SC использует 1.5)
+                float uvScale = 1.5f;
+
+                float[] scUVs = {
+                    uvX,           uvY,
+                    uvX + uvScale, uvY,
+                    uvX + uvScale, uvY + uvScale,
+                    uvX,           uvY + uvScale
+                };
+
+                GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
+                GL.BufferSubData(BufferTarget.ArrayBuffer, 8 * sizeof(float), 8 * sizeof(float), scUVs);
+
+                GL.DrawArrays(PrimitiveType.TriangleFan, 0, 4);
+
+                // Возвращаем стандартные UV, чтобы не сломать солнце и луну
+                float[] normalUVs = { 0, 0, 1, 0, 1, 1, 0, 1 };
+                GL.BufferSubData(BufferTarget.ArrayBuffer, 8 * sizeof(float), 8 * sizeof(float), normalUVs);
+
+                GL.DepthMask(true); // Включаем обратно
+            }
+
 
             // --- 2. SUN & MOON ---
             float orbitRadius = 60.0f;
@@ -4954,6 +5189,54 @@ Particles\CloudRenderer.cs
 
 "
 
+START OF FILE "Clouds.frag"
+Shaders\Clouds.frag
+"
+#version 330 core
+
+in vec3 vertColor;
+out vec4 FragColor;
+
+uniform vec3 fogColor;
+uniform float fogDensity;
+uniform vec3 globalLight;
+
+void main()
+{
+    float dist = gl_FragCoord.z / gl_FragCoord.w;
+    float fogFactor = exp(-pow(dist * (fogDensity * 0.5), 2.0));
+    fogFactor = clamp(fogFactor, 0.0, 1.0);
+
+    vec3 litCloudColor = vertColor * globalLight;
+    
+    litCloudColor = mix(litCloudColor, fogColor, 0.4);
+
+    vec3 result = mix(fogColor, litCloudColor, fogFactor);
+    FragColor = vec4(result, 0.85); 
+}
+"
+
+START OF FILE "Clouds.vert"
+Shaders\Clouds.vert
+"
+#version 330 core
+
+layout (location = 0) in vec3 aPosition;
+layout (location = 1) in vec3 aColor;
+
+out vec3 vertColor;
+
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
+
+void main() 
+{
+    gl_Position = vec4(aPosition, 1.0) * model * view * projection;
+    vertColor = aColor;
+}
+"
+
 START OF FILE "Default.frag"
 Shaders\Default.frag
 "
@@ -4990,11 +5273,27 @@ vec3 hsv2rgb(vec3 c)
 
 void main()
 {
+    // 1. Force cloud rendering
+    if (isCloudRender == 1) {
+        float dist = gl_FragCoord.z / gl_FragCoord.w;
+
+        // Clouds fade out with distance
+        float cloudAlpha = clamp(1.0 - (dist / 800.0), 0.0, 1.0); 
+        
+        // Slightly tinted by sun color for sunset effect
+        vec3 cloudColor = mix(vec3(1.0), globalLight, 0.3);
+        
+        FragColor = vec4(cloudColor, cloudAlpha);
+        return;
+    }
+
+    // 2. World rendering
     vec3 myUV = texCoord;
     vec4 texColor = texture(textureArray, myUV);
 
     if (texColor.a < 0.1 && isCrack == 0) discard;
 
+    // Water animation
     float fractPart = fract(myUV.z);
     if (fractPart > 0.05 && fractPart < 0.15 && isCrack == 0)
     {
@@ -5009,10 +5308,10 @@ void main()
             myUV.x += time * 0.1;
             myUV.y += time * 0.1;
         }
-
         texColor = texture(textureArray, myUV);
     }
 
+    // Crack overlay
     if (isCrack == 1)
     {
         float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
@@ -5020,49 +5319,46 @@ void main()
         texColor = vec4(0.0, 0.0, 0.0, 1.0);
     }
 
+    // Skybox
     if (vertColor.r > 2.0 && isCrack == 0)
     {
         vec3 rainbow = hsv2rgb(vec3(time * 0.5 + myUV.x + myUV.y, 0.8, 1.0));
         vec3 rgbFinal = texColor.rgb * rainbow;
 
         float dist = gl_FragCoord.z / gl_FragCoord.w;
-        float currentFogDensity = fogDensity;
-        if (isCloudRender == 1) currentFogDensity *= 0.1;
-
-        float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
+        float fogFactor = exp(-pow(dist * fogDensity, 2.0));
         fogFactor = clamp(fogFactor, 0.0, 1.0);
 
         vec3 result = mix(fogColor, rgbFinal, fogFactor);
-
         FragColor = vec4(result, texColor.a);
         return;
     }
 
+    // 3. Lighting
     float sunLevel = lightLevels.x;
     float blockLevel = lightLevels.y;
 
     float sunCurve = 0.0;
-    if (sunLevel > 0.0) {
-        sunCurve = pow(0.8, 15.0 - sunLevel);
-    }
+    if (sunLevel > 0.0) sunCurve = pow(0.8, 15.0 - sunLevel);
     
     float blockCurve = 0.0;
-    if (blockLevel > 0.0) {
-        blockCurve = pow(0.8, 15.0 - blockLevel);
-    }
+    if (blockLevel > 0.0) blockCurve = pow(0.8, 15.0 - blockLevel);
 
     float sunFinal = sunCurve * globalLight.x;
 
-    if (isCloudRender == 0 && fragWorldPos.y < 140.0) {
+    // Cloud shadow on ground
+    if (fragWorldPos.y < 140.0) {
         float scale = 0.008;
         float wx = fragWorldPos.x + cloudOffsetX;
         float wz = fragWorldPos.z + cloudOffsetZ;
         
         float n = sin(wx * scale) + sin(wz * scale) + sin((wx + wz) * scale * 1.2) * 0.5;
-        n = (n + 2.5) / 5.0; 
+        n = n / 2.5;
         
-        if (n < cloudiness) {
-            sunFinal *= 0.5;
+        float threshold = mix(1.0, -0.5, cloudiness); 
+       
+        if (n > threshold) {
+            sunFinal *= 0.85;
         }
     }
 
@@ -5081,13 +5377,7 @@ void main()
     finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);
 
     float dist = gl_FragCoord.z / gl_FragCoord.w;
-    float currentFogDensity = fogDensity;
-    
-    if (isCloudRender == 1) {
-        currentFogDensity *= 0.05;
-    }
-
-    float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
+    float fogFactor = exp(-pow(dist * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
 
     vec3 result = mix(fogColor, finalObjColor, fogFactor);
@@ -5878,7 +6168,24 @@ namespace EarthBound.UI
             bool hoverRes = (hoveredSlotType == 2);
             DrawSlot(resX, resY, slotSize, inv.CraftResult, array, tr, hoverRes);
         }
+        public void RenderCheckbox(float x, float y, float size, bool isChecked, bool isHovered)
+        {
+            Prepare();
+            // Внешняя рамка (серая если ховер, иначе темно-серая)
+            Vector3 borderColor = isHovered ? new Vector3(0.5f) : new Vector3(0.3f);
+            DrawRect(x, y, size, size, borderColor, 1.0f);
 
+            // Внутренний фон (черный)
+            float padding = 4.0f;
+            DrawRect(x + padding, y + padding, size - padding * 2, size - padding * 2, new Vector3(0.1f), 1.0f);
+
+            // Зеленая точка внутри, если включено
+            if (isChecked)
+            {
+                float dotPad = 8.0f;
+                DrawRect(x + dotPad, y + dotPad, size - dotPad * 2, size - dotPad * 2, new Vector3(0.2f, 0.8f, 0.2f), 1.0f);
+            }
+        }
         public void RenderSlider(float x, float y, float w, float h, float value, float min, float max, bool isHovered)
         {
             Prepare();
@@ -8842,6 +9149,8 @@ namespace EarthBound.World
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
                 if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
             }
+            CheckGravity(new Vector3i(x, y + 1, z)); // Блок сверху
+            CheckGravity(new Vector3i(x, y, z));     // Сам блок (если мы поставили песок в воздухе)
         }
 
         public void ScheduleFluidUpdate(Vector3i pos)
@@ -9019,8 +9328,24 @@ namespace EarthBound.World
                 ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
                 ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
             }
+            CheckGravity(new Vector3i(x, y + 1, z));
+            CheckGravity(new Vector3i(x, y, z));
         }
-
+        public void CheckGravity(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            if (type == BlockType.SAND || type == BlockType.GRAVEL)
+            {
+                Vector3i below = pos - Vector3i.UnitY;
+                BlockType belowType = GetBlock(below);
+                if (belowType == BlockType.AIR || belowType == BlockType.WATER || belowType == BlockType.LAVA || belowType == BlockType.FIRE)
+                {
+                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                    // ИСПРАВЛЕНИЕ: Убрано +0.5f, теперь блок летит строго по своей клетке
+                    Entities.Add(new FallingBlockEntity(new Vector3(pos.X, pos.Y, pos.Z), type));
+                }
+            }
+        }
         public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
         public byte GetBlockData(Vector3 pos)
         {
@@ -9134,7 +9459,12 @@ namespace EarthBound.World
 
         public void Explode(Vector3i center)
         {
-            int r = 2;
+            int r = 3;
+            Random rnd = new Random();
+
+            // Собираем список затронутых чанков, чтобы обновить их ОДИН раз в фоне, а не 300 раз подряд!
+            HashSet<Vector2i> chunksToUpdate = new HashSet<Vector2i>();
+
             for (int x = -r; x <= r; x++)
                 for (int y = -r; y <= r; y++)
                     for (int z = -r; z <= r; z++)
@@ -9143,10 +9473,39 @@ namespace EarthBound.World
                         {
                             Vector3i pos = center + new Vector3i(x, y, z);
                             BlockType b = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
-                            if (b != BlockType.BEDROCK && b != BlockType.AIR)
-                                SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+
+                            if (b != BlockType.BEDROCK && b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LAVA)
+                            {
+                                // Меняем блок тихо, БЕЗ перестройки меша
+                                int cx = (int)MathF.Floor((float)pos.X / Chunk.SIZE);
+                                int cz = (int)MathF.Floor((float)pos.Z / Chunk.SIZE);
+                                Vector2i coord = new Vector2i(cx, cz);
+
+                                if (Chunks.ContainsKey(coord))
+                                {
+                                    int lx = pos.X - (cx * Chunk.SIZE);
+                                    int lz = pos.Z - (cz * Chunk.SIZE);
+                                    if (lx < 0) lx += Chunk.SIZE;
+                                    if (lz < 0) lz += Chunk.SIZE;
+
+                                    Chunks[coord].SetBlock(lx, pos.Y, lz, BlockType.AIR, 0);
+                                    chunksToUpdate.Add(coord);
+                                }
+
+                                // 15% шанс дропнуть блок при взрыве (чтобы не заспамить мир)
+                                if (rnd.NextDouble() < 0.15)
+                                {
+                                    SpawnItem(new Vector3(pos.X, pos.Y, pos.Z), b);
+                                }
+                            }
                         }
                     }
+
+            // Отправляем затронутые чанки на перерисовку В ФОНОВЫЙ ПОТОК (Лагов больше не будет)
+            foreach (var coord in chunksToUpdate)
+            {
+                QueueUpdate(coord);
+            }
         }
 
         public void SpawnItem(Vector3 pos, BlockType type, int count = 1)
@@ -9155,9 +9514,9 @@ namespace EarthBound.World
         }
 
 
-        public void UpdateEntities(float dt, Vector3 playerPos, InventorySystem inventory)
+        public void UpdateEntities(float dt, Camera camera, InventorySystem inventory, EarthBound.Audio.AudioSystem audio)
         {
-            Vector3 playerCenter = playerPos - new Vector3(0, 0.8f, 0);
+            Vector3 playerCenter = camera.position - new Vector3(0, 0.8f, 0);
 
             // 1. Обновление предметов (дропа)
             for (int i = ItemEntities.Count - 1; i >= 0; i--)
@@ -11321,6 +11680,243 @@ namespace EarthBound.World.Blocks
     }
 }
 
+"
+
+START OF FILE "FallingBlockEntity.cs"
+World\Entities\FallingBlockEntity.cs
+"
+﻿using EarthBound.World.Blocks;
+using EarthBound.Graphics;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System.Collections.Generic;
+
+namespace EarthBound.World
+{
+    public class FallingBlockEntity : Entity
+    {
+        public BlockType Type;
+        private VAO vao;
+        private VBO vboPos, vboUV, vboColor, vboLight;
+        private IBO ibo;
+        private int indexCount;
+
+        public FallingBlockEntity(Vector3 pos, BlockType type)
+        {
+            Position = pos;
+            Type = type;
+            Velocity = Vector3.Zero;
+            BuildMesh();
+        }
+
+        private void BuildMesh()
+        {
+            Block block = BlocksManager.GetBlock(Type);
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
+            List<Vector3> colors = new List<Vector3>();
+            List<Vector2> lights = new List<Vector2>();
+            List<uint> indices = new List<uint>();
+
+            block.GenerateItemVertices(verts, uvs, colors);
+
+            for (int i = 0; i < verts.Count; i += 4)
+            {
+                for (int k = 0; k < 4; k++) lights.Add(new Vector2(15, 15));
+                uint idx = (uint)i;
+                indices.Add(idx); indices.Add(idx + 1); indices.Add(idx + 2);
+                indices.Add(idx + 2); indices.Add(idx + 3); indices.Add(idx + 0);
+            }
+
+            indexCount = indices.Count;
+            vao = new VAO(); vao.Bind();
+            vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
+            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
+            vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
+            vboLight = new VBO(lights); vao.LinkToVAO(3, 2, vboLight);
+            ibo = new IBO(indices);
+            vao.Unbind();
+        }
+
+        public override void Update(float dt, WorldClass world)
+        {
+            Velocity.Y -= 20.0f * dt;
+            Vector3 nextPos = Position + Velocity * dt;
+
+            if (world.IsBlockSolid(nextPos.X, nextPos.Y - 0.5f, nextPos.Z) ||
+                world.GetBlock(new Vector3(nextPos.X, nextPos.Y - 0.5f, nextPos.Z)) != BlockType.AIR)
+            {
+                // ИСПРАВЛЕНИЕ: Правильное математическое округление для ровного приземления в сетку
+                int bx = (int)MathF.Floor(Position.X + 0.5f);
+                int by = (int)MathF.Floor(Position.Y + 0.5f);
+                int bz = (int)MathF.Floor(Position.Z + 0.5f);
+
+                world.SetBlock(bx, by, bz, Type);
+                IsDead = true;
+                Delete();
+                return;
+            }
+
+            Position += Velocity * dt;
+        }
+
+        public override void Render(ShaderProgram shader, TextureArray array)
+        {
+            if (vao == null) return;
+            Matrix4 model = Matrix4.CreateTranslation(Position);
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+            vao.Bind(); ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+        }
+
+        public void Delete()
+        {
+            vao?.Delete(); vboPos?.Delete(); vboUV?.Delete(); vboColor?.Delete(); vboLight?.Delete(); ibo?.Delete();
+        }
+    }
+}
+"
+
+START OF FILE "TntEntity.cs"
+World\Entities\TntEntity.cs
+"
+﻿using EarthBound.Graphics;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+
+namespace EarthBound.World
+{
+    public class TntEntity : Entity
+    {
+        private float fuseTimer = 3.5f;
+        private int audioSourceId = -1;
+        private Camera cameraRef;
+        private EarthBound.Audio.AudioSystem audioRef;
+        private bool hasExploded = false;
+
+        private VAO vao;
+        private VBO vboPos, vboUV, vboColor, vboLight;
+        private IBO ibo;
+        private int indexCount;
+
+        public TntEntity(Vector3 pos, EarthBound.Audio.AudioSystem audio, Camera cam, TextureArray texArray)
+        {
+            Position = pos;
+            cameraRef = cam;
+            audioRef = audio;
+            Velocity = new Vector3(0, 3.0f, 0); // Легкий подскок при поджоге
+            audioSourceId = audioRef.PlayFuse(pos); // Включаем звук шипения фитиля
+            BuildMesh(texArray);
+        }
+
+        private void BuildMesh(TextureArray array)
+        {
+            int side = array.GetOrLoadLayer("blocks/utility/tnt_side.png");
+            int bot = array.GetOrLoadLayer("blocks/utility/tnt_top.png");
+            int top = array.GetOrLoadLayer("blocks/utility/tnt_top_activated.png"); // Новая текстура верха!
+
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
+            List<Vector3> colors = new List<Vector3>();
+            List<Vector2> lights = new List<Vector2>();
+            List<uint> indices = new List<uint>();
+
+            float s = 0.5f;
+
+            void AddFace(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer, float shade)
+            {
+                uint start = (uint)verts.Count;
+                verts.Add(p1); verts.Add(p2); verts.Add(p3); verts.Add(p4);
+                uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+                uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+                for (int i = 0; i < 4; i++) { colors.Add(new Vector3(shade)); lights.Add(new Vector2(15, 15)); }
+
+                indices.Add(start);
+                indices.Add(start + 1);
+                indices.Add(start + 2);
+                indices.Add(start + 2);
+                indices.Add(start + 3);
+                indices.Add(start);
+            }
+
+            AddFace(new Vector3(-s, -s, s), new Vector3(s, -s, s), new Vector3(s, s, s), new Vector3(-s, s, s), side, 0.8f); // Front
+            AddFace(new Vector3(s, -s, -s), new Vector3(-s, -s, -s), new Vector3(-s, s, -s), new Vector3(s, s, -s), side, 0.8f); // Back
+            AddFace(new Vector3(-s, -s, -s), new Vector3(-s, -s, s), new Vector3(-s, s, s), new Vector3(-s, s, -s), side, 0.8f); // Left
+            AddFace(new Vector3(s, -s, s), new Vector3(s, -s, -s), new Vector3(s, s, -s), new Vector3(s, s, s), side, 0.8f); // Right
+            AddFace(new Vector3(-s, s, s), new Vector3(s, s, s), new Vector3(s, s, -s), new Vector3(-s, s, -s), top, 1.0f); // Top ACTIVATED
+            AddFace(new Vector3(-s, -s, -s), new Vector3(s, -s, -s), new Vector3(s, -s, s), new Vector3(-s, -s, s), bot, 0.5f); // Bottom
+
+            indexCount = indices.Count;
+            vao = new VAO(); vao.Bind();
+            vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
+            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
+            vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
+            vboLight = new VBO(lights); vao.LinkToVAO(3, 2, vboLight);
+            ibo = new IBO(indices);
+            vao.Unbind();
+        }
+
+        public override void Update(float dt, WorldClass world)
+        {
+            fuseTimer -= dt;
+
+            // Физика отскока
+            Velocity.Y -= 20.0f * dt;
+            Vector3 nextPos = Position + Velocity * dt;
+
+            if (world.IsBlockSolid(nextPos.X, nextPos.Y - 0.5f, nextPos.Z))
+            {
+                Velocity.Y = -Velocity.Y * 0.3f; // Легкий отскок от земли
+                Velocity.X *= 0.5f;
+                Velocity.Z *= 0.5f;
+                nextPos.Y = MathF.Floor(nextPos.Y) + 0.5f;
+            }
+
+            Position = nextPos;
+
+            // ВЗРЫВ!
+            if (fuseTimer <= 0 && !hasExploded)
+            {
+                hasExploded = true;
+                IsDead = true;
+
+                audioRef.StopSound(audioSourceId); // Глушим шипение
+                audioRef.PlayExplosion(Position);  // Играем взрыв
+
+                Delete();
+                world.Explode(new Vector3i((int)Position.X, (int)Position.Y, (int)Position.Z));
+
+                // Тряска камеры (дистанция влияет на силу)
+                float dist = Vector3.Distance(Position, cameraRef.position);
+                if (dist < 30.0f)
+                {
+                    float shakeForce = (30.0f - dist) / 10.0f;
+                    cameraRef.AddShake(0.5f, shakeForce);
+                }
+            }
+        }
+
+        public override void Render(ShaderProgram shader, TextureArray array)
+        {
+            // Плавно расширяем перед взрывом для эффекта напряжения (пульсация)
+            float scale = 1.0f + (MathF.Sin(fuseTimer * 20f) * 0.05f * (3.5f - fuseTimer));
+            Matrix4 model = Matrix4.CreateScale(scale) * Matrix4.CreateTranslation(Position);
+
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+            vao.Bind(); ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+        }
+
+        public void Delete()
+        {
+            vao?.Delete(); vboPos?.Delete(); vboUV?.Delete(); vboColor?.Delete(); vboLight?.Delete(); ibo?.Delete();
+        }
+    }
+}
 "
 
 START OF FILE "FastNoiseLite.cs"

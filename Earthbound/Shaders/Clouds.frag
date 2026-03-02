@@ -5,6 +5,7 @@ out vec4 FragColor;
 
 uniform vec3 fogColor;
 uniform float fogDensity;
+uniform vec3 globalLight;
 
 void main()
 {
@@ -12,6 +13,10 @@ void main()
     float fogFactor = exp(-pow(dist * (fogDensity * 0.5), 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
 
-    vec3 result = mix(fogColor, vertColor, fogFactor);
+    vec3 litCloudColor = vertColor * globalLight;
+    
+    litCloudColor = mix(litCloudColor, fogColor, 0.4);
+
+    vec3 result = mix(fogColor, litCloudColor, fogFactor);
     FragColor = vec4(result, 0.85); 
 }
