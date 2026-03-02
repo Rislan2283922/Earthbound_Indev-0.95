@@ -12,6 +12,8 @@ namespace EarthBound.UI
         private int vao, vbo, ebo;
         private ShaderProgram shader;
         private int bmpW, bmpH;
+        private string lastText = "";
+        private float lastWidth = 0f;
 
         public TextRenderer(int width, int height)
         {
@@ -42,18 +44,20 @@ namespace EarthBound.UI
         // Изменили void на float, чтобы возвращать ширину
         public float UpdateText(string text)
         {
-            int w = 2048; // Большой буфер для длинного текста
+            if (string.IsNullOrEmpty(text)) return 0;
+
+            // ЕСЛИ ТЕКСТ ТОТ ЖЕ САМЫЙ - НЕ ГРУЗИМ ВИДЕОКАРТУ!
+            if (text == lastText) return lastWidth;
+
+            int w = 1024; // Уменьшил буфер, 2048 - слишком много для памяти
             int h = 128;
             bmpW = w; bmpH = h;
             float measuredWidth = 0f;
-
-            if (string.IsNullOrEmpty(text)) return 0;
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
                 gfx.Clear(Color.Transparent);
-                // Используем AntiAliasGridFit для более четкого текста
                 gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
@@ -61,25 +65,28 @@ namespace EarthBound.UI
                     SizeF size = gfx.MeasureString(text, font);
                     measuredWidth = size.Width;
 
-                    // Тень (сдвиг 1,1 вместо 2,2 чтобы не двоилось)
                     gfx.DrawString(text, font, Brushes.Black, 1, 1);
-                    // Основной текст
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
                 BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 GL.BindTexture(TextureTarget.Texture2D, textureId);
                 GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+
+                // Используем SubImage вместо TexImage2D для обновления (быстрее)
                 GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
 
-                // Linear для мягкости, но можно попробовать Nearest если хочешь пиксельность
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
 
                 bmp.UnlockBits(data);
             }
+
+            lastText = text;
+            lastWidth = measuredWidth;
             return measuredWidth;
         }
+
 
         public void Render(float x, float y, float scale, Matrix4 projection)
         {

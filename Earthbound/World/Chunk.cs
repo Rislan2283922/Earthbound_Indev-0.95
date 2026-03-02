@@ -11,6 +11,11 @@ namespace EarthBound.World
 {
     public class Chunk // <--- Changed to PUBLIC
     {
+        // Быстрый расчет индекса в 1D массиве[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private int GetIndex(int x, int y, int z)
+        {
+            return (y * SIZE * SIZE) + (z * SIZE) + x;
+        }
         public const int SIZE = 16;
         public const int HEIGHT = 256;
         public const int SEA_LEVEL = 64;
@@ -39,7 +44,16 @@ namespace EarthBound.World
         private VBO vboWaterPos, vboWaterUV, vboWaterColor, vboWaterLight;
         private IBO iboSolid, iboWater;
 
-        private ChunkBlock[,,] chunkBlocks;
+        private ChunkBlock[] chunkBlocks;
+        public Chunk(Vector2i coord)
+        {
+            this.Coord = coord;
+            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
+            // Одномерный массив размером 16 * 256 * 16 = 65536
+            chunkBlocks = new ChunkBlock[SIZE * HEIGHT * SIZE];
+            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
+        }
+
         public bool HasFire = false;
 
         public bool HasSolidMesh = false;
@@ -48,14 +62,48 @@ namespace EarthBound.World
         public bool IsQueuedForRemesh = false; // Защита от бесконечного обновления
         private readonly object meshLock = new object(); // Блокировка для потоков
 
-
-        public Chunk(Vector2i coord)
+        private BlockType[] CreateLocalCache(WorldClass world)
         {
-            this.Coord = coord;
-            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
-            chunkBlocks = new ChunkBlock[SIZE, HEIGHT, SIZE];
-            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
+            int cacheWidth = SIZE + 2; // 18
+            int cacheHeight = HEIGHT + 2; // 258
+            int cacheDepth = SIZE + 2; // 18
+            BlockType[] cache = new BlockType[cacheWidth * cacheHeight * cacheDepth];
+
+            // Заполняем воздухом по умолчанию
+            for (int i = 0; i < cache.Length; i++) cache[i] = BlockType.AIR;
+
+            int wpx = (int)Position.X;
+            int wpz = (int)Position.Z;
+
+            // Запрашиваем мир ТОЛЬКО по краям (соседи)
+            for (int x = -1; x <= SIZE; x++)
+            {
+                for (int y = -1; y <= HEIGHT; y++)
+                {
+                    for (int z = -1; z <= SIZE; z++)
+                    {
+                        bool isInside = x >= 0 && x < SIZE && y >= 0 && y < HEIGHT && z >= 0 && z < SIZE;
+
+                        BlockType type;
+                        if (isInside)
+                        {
+                            type = GetBlockType(x, y, z);
+                        }
+                        else
+                        {
+                            // Края берем из мира
+                            if (y < 0 || y >= HEIGHT) type = BlockType.AIR;
+                            else type = world.GetBlock(new Vector3(wpx + x, y, wpz + z));
+                        }
+
+                        int cacheIdx = ((y + 1) * cacheWidth * cacheDepth) + ((z + 1) * cacheWidth) + (x + 1);
+                        cache[cacheIdx] = type;
+                    }
+                }
+            }
+            return cache;
         }
+
 
         public byte[] Serialize()
         {
@@ -67,9 +115,10 @@ namespace EarthBound.World
                     for (int z = 0; z < SIZE; z++)
                         for (int y = 0; y < HEIGHT; y++)
                         {
-                            rawData[i] = (byte)chunkBlocks[x, y, z].Type;
-                            rawData[i + 1] = chunkBlocks[x, y, z].Data;
-                            rawData[i + 2] = chunkBlocks[x, y, z].Light;
+                            int idx = GetIndex(x, y, z);
+                            rawData[i] = (byte)chunkBlocks[idx].Type;
+                            rawData[i + 1] = chunkBlocks[idx].Data;
+                            rawData[i + 2] = chunkBlocks[idx].Light;
                             i += 3;
                         }
                 using (GZipStream dstream = new GZipStream(output, CompressionLevel.Optimal))
@@ -108,8 +157,10 @@ namespace EarthBound.World
                         BlockType type = (BlockType)data[i];
                         byte meta = data[i + 1];
                         byte light = hasLight ? data[i + 2] : (byte)0;
-                        chunkBlocks[x, y, z] = new ChunkBlock(type, meta);
-                        chunkBlocks[x, y, z].Light = light;
+
+                        int idx = GetIndex(x, y, z);
+                        chunkBlocks[idx] = new ChunkBlock(type, meta);
+                        chunkBlocks[idx].Light = light;
                         i += step;
                     }
         }
@@ -117,44 +168,49 @@ namespace EarthBound.World
         public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
         {
             if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
-                chunkBlocks[x, y, z] = new ChunkBlock(type, data);
+                chunkBlocks[GetIndex(x, y, z)] = new ChunkBlock(type, data);
         }
 
         public ChunkBlock GetChunkBlockData(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return new ChunkBlock(BlockType.AIR);
-            return chunkBlocks[x, y, z];
+            return chunkBlocks[GetIndex(x, y, z)];
         }
 
         public BlockType GetBlockType(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
-            return chunkBlocks[x, y, z].Type;
+            return chunkBlocks[GetIndex(x, y, z)].Type;
         }
 
         public byte GetBlockData(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
-            return chunkBlocks[x, y, z].Data;
+            return chunkBlocks[GetIndex(x, y, z)].Data;
         }
 
         public void SetSunLight(int x, int y, int z, int val)
         {
-            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT) chunkBlocks[x, y, z].SetSunLight(val);
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)].SetSunLight(val);
         }
+
         public int GetSunLight(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 15;
-            return chunkBlocks[x, y, z].GetSunLight();
+            return chunkBlocks[GetIndex(x, y, z)].GetSunLight();
         }
+
         public void SetBlockLight(int x, int y, int z, int val)
         {
-            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT) chunkBlocks[x, y, z].SetBlockLight(val);
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)].SetBlockLight(val);
         }
+
         public int GetBlockLight(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
-            return chunkBlocks[x, y, z].GetBlockLight();
+            return chunkBlocks[GetIndex(x, y, z)].GetBlockLight();
         }
 
         public void GenerateBlocks(WorldClass world)
@@ -169,7 +225,7 @@ namespace EarthBound.World
         {
             int height = rnd.Next(4, 7);
             for (int i = 0; i < height; i++)
-                if (y + i < HEIGHT) chunkBlocks[x, y + i, z] = new ChunkBlock(BlockType.LOG);
+                if (y + i < HEIGHT) chunkBlocks[GetIndex(x, y + i, z)] = new ChunkBlock(BlockType.LOG);
 
             int leafStart = y + height - 3;
             int leafTop = y + height + 1;
@@ -187,13 +243,18 @@ namespace EarthBound.World
 
                         if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
                         {
-                            if (chunkBlocks[lx, ly, lz].Type == BlockType.AIR || chunkBlocks[lx, ly, lz].Type == BlockType.SNOW_LAYER)
+                            int idx1 = GetIndex(lx, ly, lz);
+                            if (chunkBlocks[idx1].Type == BlockType.AIR || chunkBlocks[idx1].Type == BlockType.SNOW_LAYER)
                             {
-                                chunkBlocks[lx, ly, lz] = new ChunkBlock(BlockType.LEAVES);
-                                if (snowy && ly + 1 < HEIGHT && chunkBlocks[lx, ly + 1, lz].Type == BlockType.AIR)
+                                chunkBlocks[idx1] = new ChunkBlock(BlockType.LEAVES);
+                                if (snowy && ly + 1 < HEIGHT)
                                 {
-                                    if (rnd.NextDouble() < 0.3)
-                                        chunkBlocks[lx, ly + 1, lz] = new ChunkBlock(BlockType.SNOW_LAYER);
+                                    int idx2 = GetIndex(lx, ly + 1, lz);
+                                    if (chunkBlocks[idx2].Type == BlockType.AIR)
+                                    {
+                                        if (rnd.NextDouble() < 0.3)
+                                            chunkBlocks[idx2] = new ChunkBlock(BlockType.SNOW_LAYER);
+                                    }
                                 }
                             }
                         }
@@ -225,7 +286,7 @@ namespace EarthBound.World
                 for (int y = 0; y < HEIGHT; y++)
                     for (int z = 0; z < SIZE; z++)
                     {
-                        ChunkBlock data = chunkBlocks[x, y, z];
+                        ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
                         if (data.Type == BlockType.AIR) continue;
                         if (data.Type == BlockType.FIRE) tHasFire = true;
 
@@ -313,6 +374,7 @@ namespace EarthBound.World
                     }
                     else
                     {
+                        // Обновляем существующие буферы без перевыделения (Гораздо быстрее!)
                         vboSolidPos.UpdateData(solidVerts);
                         vboSolidUV.UpdateData(solidUVs);
                         vboSolidColor.UpdateData(solidColors);
