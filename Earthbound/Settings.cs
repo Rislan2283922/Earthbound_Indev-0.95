@@ -14,10 +14,13 @@ namespace EarthBound
         public const int MaxRenderDistance = 32;
 
         // --- Новые настройки ---
-        public static float Sensitivity = 1.0f; // Множитель (1.0 = стандарт)
-        public static float MusicVolume = 0.5f; // 0.0 - 1.0
-        public static float SoundVolume = 1.0f; // 0.0 - 1.
+        public static float Sensitivity = 1.0f;
+        public static float MusicVolume = 0.5f;
+        public static float SoundVolume = 1.0f;
         public static bool IsFullscreen = false;
+
+        // 0 = Off, 1 = 2D, 2 = 3D
+        public static int CloudMode = 2;
 
         public static void Load()
         {
@@ -38,6 +41,7 @@ namespace EarthBound
                         if (key == "MusicVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MusicVolume);
                         if (key == "SoundVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out SoundVolume);
                         if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
+                        if (key == "CloudMode") int.TryParse(val, out CloudMode);
                     }
                 }
                 catch { Console.WriteLine("Failed to load settings."); }
@@ -55,6 +59,7 @@ namespace EarthBound
                     sw.WriteLine($"MusicVolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"SoundVolume={SoundVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"Fullscreen={IsFullscreen}");
+                    sw.WriteLine($"CloudMode={CloudMode}");
                 }
             }
             catch { Console.WriteLine("Failed to save settings."); }

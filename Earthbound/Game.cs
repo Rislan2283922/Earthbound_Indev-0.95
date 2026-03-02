@@ -102,7 +102,8 @@ namespace EarthBound
         double frameTime = 0;
         // To remember where to return after clicking "Back" in Settings
         private GameState previousState = GameState.MainMenu;
-
+        // To remember where to return after clicking "Back" in Settings
+        private int activeSettingsTab = 0;
         Dictionary<string, Texture> worldIcons = new Dictionary<string, Texture>();
 
         InventorySystem inventory;
@@ -551,7 +552,10 @@ namespace EarthBound
                         float adaptSpeed = (currentHeadLight > eyeAdaptation) ? 3.0f : 0.4f;
                         eyeAdaptation = MathHelper.Lerp(eyeAdaptation, currentHeadLight, dt * adaptSpeed);
                         // Обновляем логику облаков
-                        cloudRenderer.Update(dt, camera.position);
+                        if (Settings.CloudMode == 2)
+                        {
+                            cloudRenderer.Update(dt, camera.position);
+                        }
                         // !!! ВАЖНО: Удалены TickFire, TickLiquids, UpdateEntities отсюда.
                         // Они теперь вызываются внутри GameTick() !!!
 
@@ -1397,7 +1401,6 @@ namespace EarthBound
 
             Vector3 eyePos = camera.GetEyePosition();
             bool isUnderwater = world != null && world.IsWater(eyePos.X, eyePos.Y, eyePos.Z);
-
             Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
 
             // Red tint if burning
@@ -1495,6 +1498,16 @@ namespace EarthBound
                     }
                 }
             }
+            // Рисуем 3D облака ТОЛЬКО если CloudMode == 2
+            if (Settings.CloudMode == 2)
+            {
+                cloudShader.Bind();
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                cloudRenderer.Render(cloudShader, camera);
+            }
+
+            shader.Bind();
 
             // Рендер руки
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
@@ -1744,54 +1757,128 @@ namespace EarthBound
         private void RenderSettings()
         {
             uiRenderer.Prepare();
-            // Фон: если пришли из меню - плитка, если из игры - затемнение
             if (previousState == GameState.MainMenu) uiRenderer.DrawTiledBackground(Size.X, Size.Y);
             else uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
 
-            // Заголовок
-            string title = "SETTINGS";
-            float tw = textRenderer.UpdateText(title);
-            textRenderer.Render((Size.X - tw) / 2, 50, 1.0f, uiRenderer.GetProjection());
+            // Размеры и координаты главного контейнера
+            float padding = 50f;
+            float leftPanelW = 250f;
+            float panelH = Size.Y - padding * 2;
+            float rightPanelW = Size.X - leftPanelW - padding * 3;
+            float rightPanelX = padding * 2 + leftPanelW;
 
-            float cx = (Size.X - 400) / 2;
-            float y = 150;
-            float gap = 80;
+            // --- ОТРИСОВКА ЛЕВОЙ ПАНЕЛИ (ТАБЫ) ---
+            uiRenderer.DrawRect(padding, padding, leftPanelW, panelH, new Vector3(0.15f), 0.9f); // Фон
 
-            // 1. Render Distance (ФИКС: Добавлена переменная в строку)
-            DrawSettingSlider($"Render Distance: {Settings.RenderDistance}", Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, cx, y, true, (v) => Settings.RenderDistance = (int)v);
+            textRenderer.UpdateText("SETTINGS");
+            textRenderer.Render(padding + 20, padding + 20, 0.8f, uiRenderer.GetProjection());
 
-            // 2. Sensitivity
-            DrawSettingSlider($"Sensitivity: {Settings.Sensitivity:0.0}", Settings.Sensitivity, 0.1f, 2.0f, cx, y + gap, false, (v) => Settings.Sensitivity = v);
+            float tabY = padding + 100;
+            if (DrawTabButton("Graphics", padding + 10, tabY, leftPanelW - 20, 50, activeSettingsTab == 0)) activeSettingsTab = 0;
+            if (DrawTabButton("Audio", padding + 10, tabY + 60, leftPanelW - 20, 50, activeSettingsTab == 1)) activeSettingsTab = 1;
 
-            // 3. Music Volume
-            DrawSettingSlider($"Music Volume: {(int)(Settings.MusicVolume * 100)}%", Settings.MusicVolume, 0.0f, 1.0f, cx, y + gap * 2, false, (v) => Settings.MusicVolume = v);
-
-            // 4. Sound Volume (ФИКС: Оставляем на своем месте gap * 3)
-            DrawSettingSlider($"Sound Volume: {(int)(Settings.SoundVolume * 100)}%", Settings.SoundVolume, 0.0f, 1.0f, cx, y + gap * 3, false, (v) => Settings.SoundVolume = v);
-
-            // 5. Fullscreen (ФИКС: Сдвинули ниже на gap * 4)
-            string fsText = Settings.IsFullscreen ? "Fullscreen: ON" : "Fullscreen: OFF";
-            if (DrawButton(fsText, cx, y + gap * 4, 400, 50))
-            {
-                Settings.IsFullscreen = !Settings.IsFullscreen;
-                WindowState = Settings.IsFullscreen ? WindowState.Fullscreen : WindowState.Normal;
-            }
-
-            // Кнопка BACK
-            if (DrawButton("Back", cx, Size.Y - 100, 400, 50))
+            // Кнопка BACK в самом низу левой панели
+            if (DrawButton("Back", padding + 10, padding + panelH - 60, leftPanelW - 20, 50))
             {
                 Settings.Save();
                 CurrentState = previousState;
             }
+
+            // --- ОТРИСОВКА ПРАВОЙ ПАНЕЛИ (КОНТЕНТ) ---
+            uiRenderer.DrawRect(rightPanelX, padding, rightPanelW, panelH, new Vector3(0.1f), 0.9f);
+
+            // Начинка в зависимости от таба
+            if (activeSettingsTab == 0) // GRAPHICS
+            {
+                float itemY = padding + 10;
+
+                DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.\nHigher values drop FPS.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.RenderDistance = (int)v);
+
+                itemY += 100; // УВЕЛИЧЕН ОТСТУП
+                DrawSettingBox("UI Sensitivity", $"Mouse look speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
+
+                itemY += 100; // УВЕЛИЧЕН ОТСТУП
+                DrawSettingBox("Clouds Mode", "3D - Volumetric Voxel Clouds\n2D - Flat image (Fast)\nOff - No clouds", rightPanelX + 30, itemY, rightPanelW - 60, 140);
+
+                float cbX = rightPanelX + 50;
+                float cbY = itemY + 95;
+                if (DrawSettingCheckbox("3D Clouds", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
+                if (DrawSettingCheckbox("2D Clouds", cbX + 180, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
+                if (DrawSettingCheckbox("Off", cbX + 360, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+            }
+            else if (activeSettingsTab == 1) // AUDIO
+            {
+                float itemY = padding + 10;
+
+                DrawSettingBox("Music Volume", $"Current: {(int)(Settings.MusicVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MusicVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MusicVolume = v);
+
+                itemY += 100; // УВЕЛИЧЕН ОТСТУП
+                DrawSettingBox("SFX Volume", $"Current: {(int)(Settings.SoundVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.SoundVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.SoundVolume = v);
+            }
         }
 
-        // Хелпер для слайдеров
-        private void DrawSettingSlider(string label, float val, float min, float max, float x, float y, bool isInt, Action<float> setter)
+        // Хелпер для кнопки таба (меняет цвет если активна)
+        private bool DrawTabButton(string text, float x, float y, float w, float h, bool isActive)
         {
-            textRenderer.UpdateText(label);
-            textRenderer.Render(x, y - 25, 0.4f, uiRenderer.GetProjection());
+            Vector2 m = MouseState.Position;
+            bool hover = m.X >= x && m.X <= x + w && m.Y >= y && m.Y <= y + h;
 
-            float w = 400, h = 50;
+            // Активная кнопка подсвечена белым
+            Vector3 color = isActive ? new Vector3(0.8f) : (hover ? new Vector3(0.4f) : new Vector3(0.2f));
+            uiRenderer.DrawRect(x, y, w, h, color, 1.0f);
+
+            textRenderer.UpdateText(text);
+            textRenderer.Render(x + 20, y + 15, 0.5f, uiRenderer.GetProjection());
+
+            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+        }
+
+        // Хелпер для красивого блока с описанием
+        private void DrawSettingBox(string title, string desc, float x, float y, float w, float h)
+        {
+            // Обводка
+            uiRenderer.DrawRect(x - 2, y - 2, w + 4, h + 4, new Vector3(0.3f, 0.2f, 0.1f), 1.0f); // Коричневая обводка как в Paint
+            // Внутрянка
+            uiRenderer.DrawRect(x, y, w, h, new Vector3(0.15f), 1.0f);
+
+            // Текст
+            textRenderer.UpdateText(title);
+            textRenderer.Render(x + 15, y + 15, 0.6f, uiRenderer.GetProjection());
+
+            // Описание (построчно)
+            string[] lines = desc.Split('\n');
+            float textY = y + 45;
+            foreach (var line in lines)
+            {
+                textRenderer.UpdateText(line);
+                textRenderer.Render(x + 15, textY, 0.35f, uiRenderer.GetProjection());
+                textY += 15;
+            }
+        }
+
+        // Хелпер для чекбоксов
+        private bool DrawSettingCheckbox(string label, float x, float y, bool isChecked)
+        {
+            float size = 30f;
+            Vector2 m = MouseState.Position;
+            bool hover = m.X >= x && m.X <= x + size + 100 && m.Y >= y && m.Y <= y + size;
+
+            uiRenderer.RenderCheckbox(x, y, size, isChecked, hover);
+
+            textRenderer.UpdateText(label);
+            textRenderer.Render(x + size + 10, y + 5, 0.45f, uiRenderer.GetProjection());
+
+            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+        }
+
+        // Обновленный слайдер, который рисуется без текста (текст теперь в боксе)
+        private void DrawSettingSlider(float val, float min, float max, float x, float y, bool isInt, Action<float> setter)
+        {
+            float w = 200, h = 50;
             bool hover = MouseState.Position.X >= x - 10 && MouseState.Position.X <= x + w + 10 &&
                          MouseState.Position.Y >= y && MouseState.Position.Y <= y + h;
 

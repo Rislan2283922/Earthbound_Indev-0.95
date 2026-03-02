@@ -553,7 +553,24 @@ namespace EarthBound.UI
             bool hoverRes = (hoveredSlotType == 2);
             DrawSlot(resX, resY, slotSize, inv.CraftResult, array, tr, hoverRes);
         }
+        public void RenderCheckbox(float x, float y, float size, bool isChecked, bool isHovered)
+        {
+            Prepare();
+            // Внешняя рамка (серая если ховер, иначе темно-серая)
+            Vector3 borderColor = isHovered ? new Vector3(0.5f) : new Vector3(0.3f);
+            DrawRect(x, y, size, size, borderColor, 1.0f);
 
+            // Внутренний фон (черный)
+            float padding = 4.0f;
+            DrawRect(x + padding, y + padding, size - padding * 2, size - padding * 2, new Vector3(0.1f), 1.0f);
+
+            // Зеленая точка внутри, если включено
+            if (isChecked)
+            {
+                float dotPad = 8.0f;
+                DrawRect(x + dotPad, y + dotPad, size - dotPad * 2, size - dotPad * 2, new Vector3(0.2f, 0.8f, 0.2f), 1.0f);
+            }
+        }
         public void RenderSlider(float x, float y, float w, float h, float value, float min, float max, bool isHovered)
         {
             Prepare();

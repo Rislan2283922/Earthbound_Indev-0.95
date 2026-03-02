@@ -14,6 +14,8 @@ namespace EarthBound.Graphics
 
         private ShaderProgram shader;
         private int textureSun, textureMoon, textureStars;
+        private Texture textureClouds2D;
+        private int vboID;
 
         public SkyRenderer()
         {
@@ -31,7 +33,7 @@ namespace EarthBound.Graphics
             vaoQuad.Bind();
 
             // Manually upload data (reusing VBO logic manually to keep it simple)
-            int vboID = GL.GenBuffer();
+            vboID = GL.GenBuffer();
             GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
             GL.BufferData(BufferTarget.ArrayBuffer, quad.Length * sizeof(float), quad, BufferUsageHint.StaticDraw);
 
@@ -44,6 +46,7 @@ namespace EarthBound.Graphics
             textureSun = CreateCircleTexture(255, 255, 200, 255);
             textureMoon = CreateCircleTexture(200, 200, 200, 255);
             textureStars = CreateStarTexture();
+            textureClouds2D = new Texture("textures/clouds2d.png");
         }
 
         public void Render(Camera cam, World.WorldTime time)
@@ -95,6 +98,61 @@ namespace EarthBound.Graphics
                     GL.DrawArrays(PrimitiveType.TriangleFan, 0, 4);
                 }
             }
+
+            // --- 1.5 2D CLOUDS ---
+            if (Settings.CloudMode == 1 && textureClouds2D != null)
+            {
+                GL.BindTexture(TextureTarget.Texture2D, textureClouds2D.ID);
+                vaoQuad.Bind();
+
+                // Фикс перекрытия: отключаем запись в буфер глубины
+                GL.DepthMask(false);
+
+                // Огромный купол (ширина 2000), высота 160 (как в SC)
+                Matrix4 cloudScale = Matrix4.CreateScale(2000.0f);
+                Matrix4 cloudRot = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(90));
+                Matrix4 cloudTrans = Matrix4.CreateTranslation(0, 160.0f, 0);
+
+                Matrix4 viewNoTrans = view;
+                viewNoTrans.Row3 = new Vector4(0, 0, 0, 1); // Центрируем меш на камере
+
+                Matrix4 model = cloudScale * cloudRot * cloudTrans;
+                Matrix4 final = model * viewNoTrans * proj;
+
+                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref final);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "colorTint"), Vector3.One);
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "alpha"), MathHelper.Clamp(time.GlobalLight.X * 1.5f, 0.1f, 0.8f));
+
+                // --- SC MATH TRANSLATION ---
+                // Время течет со скоростью 0.003
+                double timeOffset = time.CurrentTime * 0.003;
+
+                // Сдвигаем UV в зависимости от позиции игрока (чтобы облака были в координатах мира)
+                float uvX = (float)((timeOffset - (cam.position.X / 1000.0 * 1.5)) % 1.0);
+                float uvY = (float)((timeOffset - (cam.position.Z / 1000.0 * 1.5)) % 1.0);
+
+                // Тайлинг текстуры на весь купол (SC использует 1.5)
+                float uvScale = 1.5f;
+
+                float[] scUVs = {
+                    uvX,           uvY,
+                    uvX + uvScale, uvY,
+                    uvX + uvScale, uvY + uvScale,
+                    uvX,           uvY + uvScale
+                };
+
+                GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
+                GL.BufferSubData(BufferTarget.ArrayBuffer, 8 * sizeof(float), 8 * sizeof(float), scUVs);
+
+                GL.DrawArrays(PrimitiveType.TriangleFan, 0, 4);
+
+                // Возвращаем стандартные UV, чтобы не сломать солнце и луну
+                float[] normalUVs = { 0, 0, 1, 0, 1, 1, 0, 1 };
+                GL.BufferSubData(BufferTarget.ArrayBuffer, 8 * sizeof(float), 8 * sizeof(float), normalUVs);
+
+                GL.DepthMask(true); // Включаем обратно
+            }
+
 
             // --- 2. SUN & MOON ---
             float orbitRadius = 60.0f;

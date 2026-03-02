@@ -18,9 +18,9 @@ namespace EarthBound.Particles
 
         // Настройки облаков (как в Luanti)
         private const float CLOUD_HEIGHT = 140.0f;
-        private const float CLOUD_THICKNESS = 4.0f;
-        private const float CLOUD_SCALE = 64.0f; // Размер одного "блока" шума
-        private const int RENDER_RADIUS = 12; // Радиус рендера в "блоках" облаков
+        private const float CLOUD_THICKNESS = 6.0f; // Сделали чуть толще
+        private const float CLOUD_SCALE = 12.0f; // СИЛЬНО УМЕНЬШИЛИ (чтобы форма была детальной)
+        private const int RENDER_RADIUS = 32; // Увеличили радиус, так как ячейки стали меньше
 
         public float TargetCloudiness = 0.5f;
         public float CurrentCloudiness = 0.5f;
@@ -33,7 +33,9 @@ namespace EarthBound.Particles
         {
             noise = new FastNoiseLite(1337);
             noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(0.02f); // Плавность облаков
+            noise.SetFrequency(0.015f); // Плавность
+            noise.SetFractalType(FastNoiseLite.FractalType.FBm); // Включили фракталы для "рваности"
+            noise.SetFractalOctaves(3); // 3 слоя шума
 
             vao = new VAO();
             vboPos = new VBO(new List<Vector3>());
@@ -73,11 +75,13 @@ namespace EarthBound.Particles
 
         private bool IsCloud(int gridX, int gridZ)
         {
-            // Получаем значение шума от -1 до 1
+            // Берем шум с учетом масштаба
             float n = noise.GetNoise(gridX * CLOUD_SCALE, gridZ * CLOUD_SCALE);
-            // Нормализуем в 0..1
-            n = (n + 1.0f) / 2.0f;
-            return n < CurrentCloudiness;
+            n = (n + 1.0f) / 2.0f; // Нормализуем в 0..1
+
+            // Чтобы облака были разными по размеру, немного смещаем порог
+            float dynamicThreshold = CurrentCloudiness + (MathF.Sin(gridX * 0.1f) * 0.05f);
+            return n < dynamicThreshold;
         }
 
         private void BuildMesh(Vector2i centerGrid)
@@ -196,14 +200,11 @@ namespace EarthBound.Particles
             GL.Enable(EnableCap.CullFace);
             GL.CullFace(TriangleFace.Back);
             // Отключаем запись в буфер глубины, чтобы облака не перекрывали прозрачную воду криво
-            GL.DepthMask(false);
-
             vao.Bind();
             ibo.Bind();
             GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
 
-            GL.DepthMask(true); // Возвращаем как было
         }
     }
 }
