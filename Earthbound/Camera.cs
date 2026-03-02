@@ -148,7 +148,8 @@ namespace EarthBound
 
         public Matrix4 GetProjectionMatrix()
         {
-            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 300.0f);
+            // Увеличили дальность с 300.0f до 800.0f, чтобы облака не обрезались по краям экрана
+            return Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(currentFov), SCREENWIDTH / SCREENHEIGHT, 0.1f, 800.0f);
         }
 
         public void TriggerDamageEffect()

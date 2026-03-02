@@ -31,11 +31,27 @@ vec3 hsv2rgb(vec3 c)
 
 void main()
 {
+    // 1. Force cloud rendering
+    if (isCloudRender == 1) {
+        float dist = gl_FragCoord.z / gl_FragCoord.w;
+
+        // Clouds fade out with distance
+        float cloudAlpha = clamp(1.0 - (dist / 800.0), 0.0, 1.0); 
+        
+        // Slightly tinted by sun color for sunset effect
+        vec3 cloudColor = mix(vec3(1.0), globalLight, 0.3);
+        
+        FragColor = vec4(cloudColor, cloudAlpha);
+        return;
+    }
+
+    // 2. World rendering
     vec3 myUV = texCoord;
     vec4 texColor = texture(textureArray, myUV);
 
     if (texColor.a < 0.1 && isCrack == 0) discard;
 
+    // Water animation
     float fractPart = fract(myUV.z);
     if (fractPart > 0.05 && fractPart < 0.15 && isCrack == 0)
     {
@@ -50,10 +66,10 @@ void main()
             myUV.x += time * 0.1;
             myUV.y += time * 0.1;
         }
-
         texColor = texture(textureArray, myUV);
     }
 
+    // Crack overlay
     if (isCrack == 1)
     {
         float brightness = (texColor.r + texColor.g + texColor.b) / 3.0;
@@ -61,49 +77,46 @@ void main()
         texColor = vec4(0.0, 0.0, 0.0, 1.0);
     }
 
+    // Skybox
     if (vertColor.r > 2.0 && isCrack == 0)
     {
         vec3 rainbow = hsv2rgb(vec3(time * 0.5 + myUV.x + myUV.y, 0.8, 1.0));
         vec3 rgbFinal = texColor.rgb * rainbow;
 
         float dist = gl_FragCoord.z / gl_FragCoord.w;
-        float currentFogDensity = fogDensity;
-        if (isCloudRender == 1) currentFogDensity *= 0.1;
-
-        float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
+        float fogFactor = exp(-pow(dist * fogDensity, 2.0));
         fogFactor = clamp(fogFactor, 0.0, 1.0);
 
         vec3 result = mix(fogColor, rgbFinal, fogFactor);
-
         FragColor = vec4(result, texColor.a);
         return;
     }
 
+    // 3. Lighting
     float sunLevel = lightLevels.x;
     float blockLevel = lightLevels.y;
 
     float sunCurve = 0.0;
-    if (sunLevel > 0.0) {
-        sunCurve = pow(0.8, 15.0 - sunLevel);
-    }
+    if (sunLevel > 0.0) sunCurve = pow(0.8, 15.0 - sunLevel);
     
     float blockCurve = 0.0;
-    if (blockLevel > 0.0) {
-        blockCurve = pow(0.8, 15.0 - blockLevel);
-    }
+    if (blockLevel > 0.0) blockCurve = pow(0.8, 15.0 - blockLevel);
 
     float sunFinal = sunCurve * globalLight.x;
 
-    if (isCloudRender == 0 && fragWorldPos.y < 140.0) {
+    // Cloud shadow on ground
+    if (fragWorldPos.y < 140.0) {
         float scale = 0.008;
         float wx = fragWorldPos.x + cloudOffsetX;
         float wz = fragWorldPos.z + cloudOffsetZ;
         
         float n = sin(wx * scale) + sin(wz * scale) + sin((wx + wz) * scale * 1.2) * 0.5;
-        n = (n + 2.5) / 5.0; 
+        n = n / 2.5;
         
-        if (n < cloudiness) {
-            sunFinal *= 0.5;
+        float threshold = mix(1.0, -0.5, cloudiness); 
+       
+        if (n > threshold) {
+            sunFinal *= 0.85;
         }
     }
 
@@ -122,13 +135,7 @@ void main()
     finalObjColor = mix(finalObjColor, overlayColor.rgb, overlayColor.a);
 
     float dist = gl_FragCoord.z / gl_FragCoord.w;
-    float currentFogDensity = fogDensity;
-    
-    if (isCloudRender == 1) {
-        currentFogDensity *= 0.05;
-    }
-
-    float fogFactor = exp(-pow(dist * currentFogDensity, 2.0));
+    float fogFactor = exp(-pow(dist * fogDensity, 2.0));
     fogFactor = clamp(fogFactor, 0.0, 1.0);
 
     vec3 result = mix(fogColor, finalObjColor, fogFactor);

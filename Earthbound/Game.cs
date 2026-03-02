@@ -1411,11 +1411,9 @@ namespace EarthBound
 
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
 
-            // --- ТЕНЬ ОТ ОБЛАКОВ ---
-            // Если облачность выше 30%, мир начинает плавно темнеть. Максимальное затемнение 50%.
-            float cloudShadowFactor = Math.Clamp((cloudRenderer.CurrentCloudiness - 0.3f) * 1.5f, 0.0f, 0.5f);
+            float cloudShadowFactor = Math.Clamp((cloudRenderer.CurrentCloudiness - 0.3f) * 1.0f, 0.0f, 0.20f);
             globalLight *= (1.0f - cloudShadowFactor);
-            // -----------------------
+
 
             // Dim light if burning to make fire look brighter
             if (isBurning) globalLight *= 0.8f;
@@ -1459,11 +1457,15 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
-
-                // Говорим шейдеру, что сейчас рисуем облака (без теней на них самих и без сильного тумана)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 1);
+
+                // ФИКС ГРАНЕЙ: Отключаем отсечение, чтобы видеть низ и внутренности облаков
+                GL.Disable(EnableCap.CullFace);
+
                 cloudRenderer.Render(shader, camera, globalTextureArray);
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0); // Возвращаем обратно
+
+                GL.Enable(EnableCap.CullFace); // Включаем обратно
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCloudRender"), 0);
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
                 if (hit.Hit)
