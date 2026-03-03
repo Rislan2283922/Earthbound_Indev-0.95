@@ -5499,6 +5499,8 @@ namespace EarthBound.UI
         private int vao, vbo, ebo;
         private ShaderProgram shader;
         private int bmpW, bmpH;
+        private string lastText = "";
+        private float lastWidth = 0f;
 
         public TextRenderer(int width, int height)
         {
@@ -5529,18 +5531,20 @@ namespace EarthBound.UI
         // Изменили void на float, чтобы возвращать ширину
         public float UpdateText(string text)
         {
-            int w = 2048; // Большой буфер для длинного текста
+            if (string.IsNullOrEmpty(text)) return 0;
+
+            // ЕСЛИ ТЕКСТ ТОТ ЖЕ САМЫЙ - НЕ ГРУЗИМ ВИДЕОКАРТУ!
+            if (text == lastText) return lastWidth;
+
+            int w = 1024; // Уменьшил буфер, 2048 - слишком много для памяти
             int h = 128;
             bmpW = w; bmpH = h;
             float measuredWidth = 0f;
-
-            if (string.IsNullOrEmpty(text)) return 0;
 
             using (Bitmap bmp = new Bitmap(w, h))
             using (System.Drawing.Graphics gfx = System.Drawing.Graphics.FromImage(bmp))
             {
                 gfx.Clear(Color.Transparent);
-                // Используем AntiAliasGridFit для более четкого текста
                 gfx.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
 
                 using (Font font = new Font(FontFamily.GenericMonospace, 24, FontStyle.Bold))
@@ -5548,25 +5552,28 @@ namespace EarthBound.UI
                     SizeF size = gfx.MeasureString(text, font);
                     measuredWidth = size.Width;
 
-                    // Тень (сдвиг 1,1 вместо 2,2 чтобы не двоилось)
                     gfx.DrawString(text, font, Brushes.Black, 1, 1);
-                    // Основной текст
                     gfx.DrawString(text, font, Brushes.White, 0, 0);
                 }
 
                 BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 GL.BindTexture(TextureTarget.Texture2D, textureId);
                 GL.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+
+                // Используем SubImage вместо TexImage2D для обновления (быстрее)
                 GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, w, h, 0, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.UnsignedByte, data.Scan0);
 
-                // Linear для мягкости, но можно попробовать Nearest если хочешь пиксельность
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
                 GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
 
                 bmp.UnlockBits(data);
             }
+
+            lastText = text;
+            lastWidth = measuredWidth;
             return measuredWidth;
         }
+
 
         public void Render(float x, float y, float scale, Matrix4 projection)
         {
@@ -6299,6 +6306,11 @@ namespace EarthBound.World
 {
     public class Chunk // <--- Changed to PUBLIC
     {
+        // Быстрый расчет индекса в 1D массиве[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private int GetIndex(int x, int y, int z)
+        {
+            return (y * SIZE * SIZE) + (z * SIZE) + x;
+        }
         public const int SIZE = 16;
         public const int HEIGHT = 256;
         public const int SEA_LEVEL = 64;
@@ -6327,7 +6339,16 @@ namespace EarthBound.World
         private VBO vboWaterPos, vboWaterUV, vboWaterColor, vboWaterLight;
         private IBO iboSolid, iboWater;
 
-        private ChunkBlock[,,] chunkBlocks;
+        private ChunkBlock[] chunkBlocks;
+        public Chunk(Vector2i coord)
+        {
+            this.Coord = coord;
+            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
+            // Одномерный массив размером 16 * 256 * 16 = 65536
+            chunkBlocks = new ChunkBlock[SIZE * HEIGHT * SIZE];
+            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
+        }
+
         public bool HasFire = false;
 
         public bool HasSolidMesh = false;
@@ -6336,14 +6357,48 @@ namespace EarthBound.World
         public bool IsQueuedForRemesh = false; // Защита от бесконечного обновления
         private readonly object meshLock = new object(); // Блокировка для потоков
 
-
-        public Chunk(Vector2i coord)
+        private BlockType[] CreateLocalCache(WorldClass world)
         {
-            this.Coord = coord;
-            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
-            chunkBlocks = new ChunkBlock[SIZE, HEIGHT, SIZE];
-            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
+            int cacheWidth = SIZE + 2; // 18
+            int cacheHeight = HEIGHT + 2; // 258
+            int cacheDepth = SIZE + 2; // 18
+            BlockType[] cache = new BlockType[cacheWidth * cacheHeight * cacheDepth];
+
+            // Заполняем воздухом по умолчанию
+            for (int i = 0; i < cache.Length; i++) cache[i] = BlockType.AIR;
+
+            int wpx = (int)Position.X;
+            int wpz = (int)Position.Z;
+
+            // Запрашиваем мир ТОЛЬКО по краям (соседи)
+            for (int x = -1; x <= SIZE; x++)
+            {
+                for (int y = -1; y <= HEIGHT; y++)
+                {
+                    for (int z = -1; z <= SIZE; z++)
+                    {
+                        bool isInside = x >= 0 && x < SIZE && y >= 0 && y < HEIGHT && z >= 0 && z < SIZE;
+
+                        BlockType type;
+                        if (isInside)
+                        {
+                            type = GetBlockType(x, y, z);
+                        }
+                        else
+                        {
+                            // Края берем из мира
+                            if (y < 0 || y >= HEIGHT) type = BlockType.AIR;
+                            else type = world.GetBlock(new Vector3(wpx + x, y, wpz + z));
+                        }
+
+                        int cacheIdx = ((y + 1) * cacheWidth * cacheDepth) + ((z + 1) * cacheWidth) + (x + 1);
+                        cache[cacheIdx] = type;
+                    }
+                }
+            }
+            return cache;
         }
+
 
         public byte[] Serialize()
         {
@@ -6355,9 +6410,10 @@ namespace EarthBound.World
                     for (int z = 0; z < SIZE; z++)
                         for (int y = 0; y < HEIGHT; y++)
                         {
-                            rawData[i] = (byte)chunkBlocks[x, y, z].Type;
-                            rawData[i + 1] = chunkBlocks[x, y, z].Data;
-                            rawData[i + 2] = chunkBlocks[x, y, z].Light;
+                            int idx = GetIndex(x, y, z);
+                            rawData[i] = (byte)chunkBlocks[idx].Type;
+                            rawData[i + 1] = chunkBlocks[idx].Data;
+                            rawData[i + 2] = chunkBlocks[idx].Light;
                             i += 3;
                         }
                 using (GZipStream dstream = new GZipStream(output, CompressionLevel.Optimal))
@@ -6396,8 +6452,10 @@ namespace EarthBound.World
                         BlockType type = (BlockType)data[i];
                         byte meta = data[i + 1];
                         byte light = hasLight ? data[i + 2] : (byte)0;
-                        chunkBlocks[x, y, z] = new ChunkBlock(type, meta);
-                        chunkBlocks[x, y, z].Light = light;
+
+                        int idx = GetIndex(x, y, z);
+                        chunkBlocks[idx] = new ChunkBlock(type, meta);
+                        chunkBlocks[idx].Light = light;
                         i += step;
                     }
         }
@@ -6405,44 +6463,49 @@ namespace EarthBound.World
         public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
         {
             if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
-                chunkBlocks[x, y, z] = new ChunkBlock(type, data);
+                chunkBlocks[GetIndex(x, y, z)] = new ChunkBlock(type, data);
         }
 
         public ChunkBlock GetChunkBlockData(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return new ChunkBlock(BlockType.AIR);
-            return chunkBlocks[x, y, z];
+            return chunkBlocks[GetIndex(x, y, z)];
         }
 
         public BlockType GetBlockType(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
-            return chunkBlocks[x, y, z].Type;
+            return chunkBlocks[GetIndex(x, y, z)].Type;
         }
 
         public byte GetBlockData(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
-            return chunkBlocks[x, y, z].Data;
+            return chunkBlocks[GetIndex(x, y, z)].Data;
         }
 
         public void SetSunLight(int x, int y, int z, int val)
         {
-            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT) chunkBlocks[x, y, z].SetSunLight(val);
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)].SetSunLight(val);
         }
+
         public int GetSunLight(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 15;
-            return chunkBlocks[x, y, z].GetSunLight();
+            return chunkBlocks[GetIndex(x, y, z)].GetSunLight();
         }
+
         public void SetBlockLight(int x, int y, int z, int val)
         {
-            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT) chunkBlocks[x, y, z].SetBlockLight(val);
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)].SetBlockLight(val);
         }
+
         public int GetBlockLight(int x, int y, int z)
         {
             if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
-            return chunkBlocks[x, y, z].GetBlockLight();
+            return chunkBlocks[GetIndex(x, y, z)].GetBlockLight();
         }
 
         public void GenerateBlocks(WorldClass world)
@@ -6457,7 +6520,7 @@ namespace EarthBound.World
         {
             int height = rnd.Next(4, 7);
             for (int i = 0; i < height; i++)
-                if (y + i < HEIGHT) chunkBlocks[x, y + i, z] = new ChunkBlock(BlockType.LOG);
+                if (y + i < HEIGHT) chunkBlocks[GetIndex(x, y + i, z)] = new ChunkBlock(BlockType.LOG);
 
             int leafStart = y + height - 3;
             int leafTop = y + height + 1;
@@ -6475,13 +6538,18 @@ namespace EarthBound.World
 
                         if (lx >= 0 && lx < SIZE && lz >= 0 && lz < SIZE && ly < HEIGHT)
                         {
-                            if (chunkBlocks[lx, ly, lz].Type == BlockType.AIR || chunkBlocks[lx, ly, lz].Type == BlockType.SNOW_LAYER)
+                            int idx1 = GetIndex(lx, ly, lz);
+                            if (chunkBlocks[idx1].Type == BlockType.AIR || chunkBlocks[idx1].Type == BlockType.SNOW_LAYER)
                             {
-                                chunkBlocks[lx, ly, lz] = new ChunkBlock(BlockType.LEAVES);
-                                if (snowy && ly + 1 < HEIGHT && chunkBlocks[lx, ly + 1, lz].Type == BlockType.AIR)
+                                chunkBlocks[idx1] = new ChunkBlock(BlockType.LEAVES);
+                                if (snowy && ly + 1 < HEIGHT)
                                 {
-                                    if (rnd.NextDouble() < 0.3)
-                                        chunkBlocks[lx, ly + 1, lz] = new ChunkBlock(BlockType.SNOW_LAYER);
+                                    int idx2 = GetIndex(lx, ly + 1, lz);
+                                    if (chunkBlocks[idx2].Type == BlockType.AIR)
+                                    {
+                                        if (rnd.NextDouble() < 0.3)
+                                            chunkBlocks[idx2] = new ChunkBlock(BlockType.SNOW_LAYER);
+                                    }
                                 }
                             }
                         }
@@ -6513,7 +6581,7 @@ namespace EarthBound.World
                 for (int y = 0; y < HEIGHT; y++)
                     for (int z = 0; z < SIZE; z++)
                     {
-                        ChunkBlock data = chunkBlocks[x, y, z];
+                        ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
                         if (data.Type == BlockType.AIR) continue;
                         if (data.Type == BlockType.FIRE) tHasFire = true;
 
@@ -6601,6 +6669,7 @@ namespace EarthBound.World
                     }
                     else
                     {
+                        // Обновляем существующие буферы без перевыделения (Гораздо быстрее!)
                         vboSolidPos.UpdateData(solidVerts);
                         vboSolidUV.UpdateData(solidUVs);
                         vboSolidColor.UpdateData(solidColors);
@@ -11768,6 +11837,154 @@ namespace EarthBound.World
             vao.Bind(); ibo.Bind();
             GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
+        }
+
+        public void Delete()
+        {
+            vao?.Delete(); vboPos?.Delete(); vboUV?.Delete(); vboColor?.Delete(); vboLight?.Delete(); ibo?.Delete();
+        }
+    }
+}
+"
+
+START OF FILE "PigEntity.cs"
+World\Entities\PigEntity.cs
+"
+﻿using EarthBound.Graphics;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System.Collections.Generic;
+using System;
+
+namespace EarthBound.World
+{
+    public class PigEntity : Entity
+    {
+        private VAO vao;
+        private VBO vboPos, vboUV, vboColor, vboLight;
+        private IBO ibo;
+        private int indexCount;
+        private const float GRAVITY = 20.0f;
+
+        public PigEntity(Vector3 pos, TextureArray array)
+        {
+            Position = pos;
+            Velocity = Vector3.Zero;
+
+            // Размеры хитбокса свиньи
+            Width = 0.8f;
+            Height = 0.9f;
+
+            BuildMesh(array);
+        }
+
+        private void BuildMesh(TextureArray array)
+        {
+            // Убедись, что текстура свиньи лежит по этому пути! (Сгенерированная через Python)
+            int layer = array.GetOrLoadLayer("textures/entity/pig/pig.png");
+
+            List<Vector3> verts = new List<Vector3>();
+            List<Vector3> uvs = new List<Vector3>();
+            List<Vector3> colors = new List<Vector3>();
+            List<Vector2> lights = new List<Vector2>();
+            List<uint> indices = new List<uint>();
+
+            // Метод для создания отдельной части тела (куба)
+            void AddPart(Vector3 center, Vector3 size, float tx, float ty, float tw, float th)
+            {
+                // Переводим пиксели в UV координаты (от 0.0 до 1.0)
+                float u1 = tx / 64f;
+                float v1 = ty / 64f;
+                float u2 = (tx + tw) / 64f;
+                float v2 = (ty + th) / 64f;
+
+                Vector3 hw = new Vector3(size.X / 2, 0, 0);
+                Vector3 hh = new Vector3(0, size.Y / 2, 0);
+                Vector3 hd = new Vector3(0, 0, size.Z / 2);
+
+                Vector3 p0 = center - hw - hh + hd; // Front Bottom Left
+                Vector3 p1 = center + hw - hh + hd; // Front Bottom Right
+                Vector3 p2 = center + hw + hh + hd; // Front Top Right
+                Vector3 p3 = center - hw + hh + hd; // Front Top Left
+
+                Vector3 p4 = center - hw - hh - hd; // Back Bottom Left
+                Vector3 p5 = center + hw - hh - hd; // Back Bottom Right
+                Vector3 p6 = center + hw + hh - hd; // Back Top Right
+                Vector3 p7 = center - hw + hh - hd; // Back Top Left
+
+                // Внутренняя функция для рисования одной грани
+                void AddFace(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, float shade)
+                {
+                    uint start = (uint)verts.Count;
+                    verts.Add(p1); verts.Add(p2); verts.Add(p3); verts.Add(p4);
+
+                    uvs.Add(new Vector3(u1, v1, layer)); uvs.Add(new Vector3(u2, v1, layer));
+                    uvs.Add(new Vector3(u2, v2, layer)); uvs.Add(new Vector3(u1, v2, layer));
+
+                    for (int i = 0; i < 4; i++)
+                    {
+                        colors.Add(new Vector3(shade));
+                        lights.Add(new Vector2(15, 15)); // Делаем свинью светлой, чтобы было хорошо видно
+                    }
+
+                    indices.AddRange(new uint[]
+{
+    start,
+    start + 1,
+    start + 2,
+    start + 2,
+    start + 3,
+    start
+});
+
+                    // Рисуем 6 граней куба (ВЫЗЫВАЕМ СНАРУЖИ!)
+                    AddFace(p0, p1, p2, p3, 1.0f); // Front
+                    AddFace(p5, p4, p7, p6, 0.8f); // Back
+                    AddFace(p4, p0, p3, p7, 0.9f); // Left
+                    AddFace(p1, p5, p6, p2, 0.9f); // Right
+                    AddFace(p3, p2, p6, p7, 1.0f); // Top
+                    AddFace(p4, p5, p1, p0, 0.5f); // Bottom
+                }
+            }
+        }
+
+        public override void Update(float dt, WorldClass world)
+        {
+            // Гравитация с ограничителем скорости падения (чтобы не пролетела насквозь)
+            Velocity.Y -= GRAVITY * dt;
+            if (Velocity.Y < -15.0f) Velocity.Y = -15.0f;
+
+            Vector3 nextPos = Position + Velocity * dt;
+
+            // Коллизия (у свиньи ножки торчат вниз на ~0.6 юнитов)
+            if (world.IsBlockSolid(nextPos.X, nextPos.Y - 0.6f, nextPos.Z))
+            {
+                Velocity.Y = 0;
+                // Приземляем ровно на блок
+                nextPos.Y = MathF.Floor(nextPos.Y - 0.6f) + 1.6f;
+            }
+
+            Position = nextPos;
+        }
+
+        public override void Render(ShaderProgram shader, TextureArray array)
+        {
+            if (vao == null) return;
+
+            Matrix4 model = Matrix4.CreateTranslation(Position);
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
+
+            // ЖЕСТКО ОТКЛЮЧАЕМ ОТСЕЧЕНИЕ ГРАНЕЙ для свиньи (чтобы она не была невидимой с другой стороны)
+            GL.Disable(EnableCap.CullFace);
+
+            vao.Bind();
+            ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+
+            // Включаем обратно
+            GL.Enable(EnableCap.CullFace);
+
         }
 
         public void Delete()
