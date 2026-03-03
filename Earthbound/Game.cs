@@ -476,7 +476,7 @@ namespace EarthBound
 
             // Переключение графиков
             if (KeyboardState.IsKeyPressed(Keys.F3)) showDebugInfo = !showDebugInfo;
-            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph; // ПЕРЕНЕСЛИ НА F8
+            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph; // ПЕРЕНЕСЛИ НА F8   
 
             // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
             // Нажми F5 для ясного неба, F6 для сильной облачности
@@ -1526,16 +1526,26 @@ namespace EarthBound
                 Matrix4 viewProj = view * projection;
 
                 GL.Disable(EnableCap.Blend);
-                // Pass TextureArray to render methods
+
+                // Enable SSBO mode for solid chunks
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
 
                 GL.Enable(EnableCap.Blend);
+
+                // Disable SSBO mode for entities
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 world.RenderEntities(shader, globalTextureArray);
 
                 Matrix4 modelReset = Matrix4.Identity;
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref modelReset);
 
+                // Enable SSBO mode for transparent chunks
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+
+                // Disable SSBO mode for clouds, outlines and everything else
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
 
                 // 1. Включаем специальный шейдер для облаков
                 cloudShader.Bind();

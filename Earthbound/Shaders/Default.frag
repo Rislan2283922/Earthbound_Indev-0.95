@@ -5,6 +5,8 @@ in vec3 vertColor;
 in vec2 lightLevels;
 in vec3 fragWorldPos;
 
+flat in int isAnimated;
+
 out vec4 FragColor;
 
 uniform sampler2DArray textureArray;
@@ -34,40 +36,49 @@ void main()
     // 1. Force cloud rendering
     if (isCloudRender == 1) {
         float dist = gl_FragCoord.z / gl_FragCoord.w;
-
-        // Clouds fade out with distance
         float cloudAlpha = clamp(1.0 - (dist / 800.0), 0.0, 1.0); 
-        
-        // Slightly tinted by sun color for sunset effect
         vec3 cloudColor = mix(vec3(1.0), globalLight, 0.3);
-        
         FragColor = vec4(cloudColor, cloudAlpha);
         return;
     }
 
-    // 2. World rendering
     vec3 myUV = texCoord;
+    
+    // Round layer to avoid graphic artifacts
+    myUV.z = round(myUV.z);
+
+    // IF THIS IS WATER - ignore broken UV from chunk and generate our own
+    if (isAnimated == 1 && isCrack == 0)
+    {
+        // Compute face normal directly in fragment
+        vec3 dx = dFdx(fragWorldPos);
+        vec3 dy = dFdy(fragWorldPos);
+        vec3 normal = normalize(cross(dx, dy));
+        vec3 absN = abs(normal);
+
+        // Choose texture coords based on block facing direction (Triplanar)
+        vec2 waterUV;
+        if (absN.y > absN.x && absN.y > absN.z) {
+            waterUV = fragWorldPos.xz; // Top / Bottom
+        } else if (absN.x > absN.z) {
+            waterUV = fragWorldPos.zy; // Left / Right
+        } else {
+            waterUV = fragWorldPos.xy; // Front / Back
+        }
+
+        // Add wave effect and flow
+        float wave = sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + 
+                     cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
+        waterUV.x += wave;
+        waterUV.y -= time * 0.3; 
+
+        // Overwrite UV, keep correct texture layer
+        myUV.xy = fract(waterUV);
+    }
+
     vec4 texColor = texture(textureArray, myUV);
 
     if (texColor.a < 0.1 && isCrack == 0) discard;
-
-    // Water animation
-    float fractPart = fract(myUV.z);
-    if (fractPart > 0.05 && fractPart < 0.15 && isCrack == 0)
-    {
-        float slope = fract(gl_FragCoord.y);
-        if (slope > 0.05 && slope < 0.95)
-        {
-            myUV.y -= time * 2.5;
-            myUV.x += sin(time * 10.0 + gl_FragCoord.z) * 0.05;
-        }
-        else
-        {
-            myUV.x += time * 0.1;
-            myUV.y += time * 0.1;
-        }
-        texColor = texture(textureArray, myUV);
-    }
 
     // Crack overlay
     if (isCrack == 1)
