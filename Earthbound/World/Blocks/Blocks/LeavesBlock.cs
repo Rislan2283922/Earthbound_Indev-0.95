@@ -7,22 +7,25 @@ namespace EarthBound.World.Blocks
     public class LeavesBlock : Block
     {
         public const int Index = 6;
-        public override bool IsTransparent => true;
-
-        // ДОБАВЛЕНО: Теперь листва частично блокирует свет, создавая тень
-        public override int Opacity => 3;
 
         public override string DisplayName => "Leaves";
-        public override string SoundCategory => "foliage";
+        public override string SoundCategory => "grass";
         public override float Hardness => 0.2f;
         public override bool IsFlammable => true;
-        public override bool IsSolid => false; // Листва НЕ сплошная (свет проходит, грани соседних блоков рисуются, НО свои внутренние - нет)
+        public override int LightEmission => 0;
 
-        protected override void AddFaceGeometry(Faces face, Vector3 wPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
+        // Делаем полупрозрачными для движка
+        public override bool IsTransparent => true;
+        public override bool IsSolid => true;
+
+        // Листва должна пропускать свет!
+        public override int Opacity => 3;
+
+        // Не рисуем внутренние грани листвы для огромного буста FPS
+        protected override bool ShouldDrawFace(Block neighbor)
         {
-            base.AddFaceGeometry(face, wPos, verts, uvs, colors, lights, chunk, localPos, world, nOff);
-            Vector3 tint = world.GetBiomeColor(wPos.X, wPos.Z);
-            for (int i = 1; i <= 4; i++) colors[colors.Count - i] *= tint;
+            if (neighbor.BlockID == this.BlockID) return false;
+            return !neighbor.IsSolid || neighbor.IsTransparent;
         }
     }
 }

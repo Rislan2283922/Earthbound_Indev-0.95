@@ -9,18 +9,20 @@ namespace EarthBound.World.Blocks
         public const int Index = 14;
 
         public override string DisplayName => "Ice";
-        public override string SoundCategory => "ice";
+        public override string SoundCategory => "glass";
         public override float Hardness => 0.5f;
         public override bool IsFlammable => false;
         public override int LightEmission => 0;
+
+        // Лед прозрачный и твердый
         public override bool IsTransparent => true;
+        public override bool IsSolid => true;
+        public override int Opacity => 2;
+
         protected override bool ShouldDrawFace(Block neighbor)
         {
-            // Не рисуем стенку только если соседний блок ТОЖЕ лед (чтобы лед сливался в один каток)
             if (neighbor.BlockID == this.BlockID) return false;
-
-            // Во ВСЕХ остальных случаях (земля, вода, воздух) - РИСУЕМ грань!
-            return true;
+            return !neighbor.IsSolid || neighbor.IsTransparent;
         }
     }
 }

@@ -3,6 +3,7 @@ using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System.Collections.Generic;
+using System;
 
 namespace EarthBound.World
 {
@@ -53,23 +54,44 @@ namespace EarthBound.World
 
         public override void Update(float dt, WorldClass world)
         {
-            Velocity.Y -= 20.0f * dt;
+            // Проверяем, в воде ли блок сейчас
+            bool inWater = world.IsWater(Position.X, Position.Y, Position.Z);
+
+            if (inWater)
+            {
+                Velocity.Y -= 5.0f * dt; // В воде тонет медленнее
+                Velocity.Y *= 0.9f;      // Сопротивление воды
+            }
+            else
+            {
+                Velocity.Y -= 20.0f * dt; // Обычная гравитация в воздухе
+            }
+
             Vector3 nextPos = Position + Velocity * dt;
 
-            // Проверяем коллизию только если мы падаем
+            // Проверяем коллизию только при падении вниз
             if (Velocity.Y < 0)
             {
                 int bx = (int)MathF.Floor(nextPos.X + 0.5f);
                 int by = (int)MathF.Floor(nextPos.Y); // Считаем по нижнему краю блока
                 int bz = (int)MathF.Floor(nextPos.Z + 0.5f);
 
-                // Если блок под нами твердый (или не воздух/вода), приземляемся
                 BlockType belowType = world.GetBlock(new Vector3(bx, by, bz));
 
+                // Если дно твердое (не воздух и не жидкости)
                 if (belowType != BlockType.AIR && belowType != BlockType.WATER && belowType != BlockType.LAVA && belowType != BlockType.FIRE)
                 {
-                    // Ставим блок чуть выше (там, куда мы упали)
-                    world.SetBlock(bx, by + 1, bz, Type);
+                    // Защита от наложения блоков (если место уже занято)
+                    BlockType currentType = world.GetBlock(new Vector3(bx, by + 1, bz));
+                    if (currentType == BlockType.AIR || currentType == BlockType.WATER || currentType == BlockType.LAVA)
+                    {
+                        world.SetBlock(bx, by + 1, bz, Type); // Приземляемся
+                    }
+                    else
+                    {
+                        world.SpawnItem(new Vector3(bx, by + 1, bz), Type); // Дропаемся как предмет
+                    }
+
                     IsDead = true;
                     Delete();
                     return;

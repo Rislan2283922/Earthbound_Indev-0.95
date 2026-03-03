@@ -439,10 +439,13 @@ namespace EarthBound.World
             }
 
             // Если мы поставили воздух, возможно, сверху был песок, который должен упасть.
-            // Но мы не будем вызывать гравитацию для самого блока, который только что поставили (защита от бесконечного падения).
             if (type == BlockType.AIR)
             {
                 CheckGravity(new Vector3i(x, y + 1, z));
+            }
+            else // Если мы поставили сам гравитационный блок (песок/гравий)
+            {
+                CheckGravity(new Vector3i(x, y, z));
             }
         }
 
@@ -706,44 +709,16 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            // Квадрат максимальной дистанции (чтобы не использовать дорогой Math.Sqrt)
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
+
+            // 1. Собираем только те чанки, что попали в камеру (Frustum)
+            List<Chunk> visibleChunks = new List<Chunk>();
 
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasSolidMesh) continue; // Пропуск пустых чанков
-
-                // Быстрая проверка дистанции от центра чанка до игрока
-                float centerX = c.Position.X + 8f;
-                float centerZ = c.Position.Z + 8f;
-                float dx = camPos.X - centerX;
-                float dz = camPos.Z - centerZ;
-
-                if ((dx * dx + dz * dz) > maxDistSq) continue; // Отсекаем всё, что за дальностью прорисовки
-
-                // Отсекаем всё, что не попадает в камеру
-                if (viewFrustum.Intersects(c.AABB))
-                {
-                    c.RenderSolid(shader);
-                }
-            }
-        }
-
-        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
-        {
-            // Здесь viewFrustum.Update делать не надо, он уже обновлен в RenderSolid
-            shader.Bind();
-            Chunk.BindChunkTexture(array);
-
-            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
-            maxDistSq *= maxDistSq;
-
-            foreach (var kvp in Chunks)
-            {
-                Chunk c = kvp.Value;
-                if (!c.HasWaterMesh) continue; // Пропуск сухих чанков
+                if (!c.HasSolidMesh) continue;
 
                 float centerX = c.Position.X + 8f;
                 float centerZ = c.Position.Z + 8f;
@@ -754,8 +729,67 @@ namespace EarthBound.World
 
                 if (viewFrustum.Intersects(c.AABB))
                 {
-                    c.RenderWater(shader);
+                    visibleChunks.Add(c);
                 }
+            }
+
+            // 2. OCCLUSION CULLING: Сортировка Front-to-Back.
+            // Рендерим от ближних к дальним. Видеокарта сама отсечет невидимые блоки за стенами.
+            visibleChunks.Sort((a, b) => {
+                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
+                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
+                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return distA.CompareTo(distB);
+            });
+
+            // 3. Финальный рендер
+            foreach (var c in visibleChunks)
+            {
+                c.RenderSolid(shader);
+            }
+        }
+
+        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
+        {
+            shader.Bind();
+            Chunk.BindChunkTexture(array);
+
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
+            maxDistSq *= maxDistSq;
+
+            List<Chunk> visibleChunks = new List<Chunk>();
+
+            foreach (var kvp in Chunks)
+            {
+                Chunk c = kvp.Value;
+                if (!c.HasWaterMesh) continue;
+
+                float centerX = c.Position.X + 8f;
+                float centerZ = c.Position.Z + 8f;
+                float dx = camPos.X - centerX;
+                float dz = camPos.Z - centerZ;
+
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
+
+                if (viewFrustum.Intersects(c.AABB))
+                {
+                    visibleChunks.Add(c);
+                }
+            }
+
+            // Прозрачные чанки ВСЕГДА сортируем от ДАЛЬНИХ к БЛИЖНИМ (Back-to-Front)
+            visibleChunks.Sort((a, b) => {
+                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
+                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
+                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return distB.CompareTo(distA); // Обратная сортировка
+            });
+
+            foreach (var c in visibleChunks)
+            {
+                c.RenderWater(shader);
             }
         }
 
