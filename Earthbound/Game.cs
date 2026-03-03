@@ -67,9 +67,14 @@ namespace EarthBound
         private double totalUpdateTimeMs = 0;
         private double totalRenderTimeMs = 0;
         private double totalChunkUpdateTimeMs = 0;
-        // ------------ облака ебаныее мб сработает
-        ShaderProgram cloudShader;
 
+        ShaderProgram cloudShader;
+        // --- PERFORMANCE GRAPH (F7) ---
+        private bool showFrameGraph = false;
+        private const int GRAPH_SIZE = 150; // Сколько кадров храним
+        private float[] historyUpdate = new float[150];
+        private float[] historyRender = new float[150];
+        private int historyIndex = 0;
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
         List<LicenseFile> licenseFiles = new List<LicenseFile>();
@@ -194,6 +199,54 @@ namespace EarthBound
             }
         }
 
+        private void RenderFrameGraph()
+        {
+            uiRenderer.Prepare();
+
+            float barWidth = 4.0f;
+            float startX = 20.0f;
+            float startY = Size.Y - 40.0f; // Рисуем снизу вверх
+            float scaleY = 3.0f; // 1 миллисекунда = 3 пикселя на экране
+
+            // Фон графика
+            uiRenderer.DrawRect(startX - 5, startY - (50 * scaleY), (GRAPH_SIZE * barWidth) + 10, (50 * scaleY) + 5, new Vector3(0, 0, 0), 0.6f);
+
+            for (int i = 0; i < GRAPH_SIZE; i++)
+            {
+                int idx = (historyIndex + i) % GRAPH_SIZE;
+                float upd = historyUpdate[idx];
+                float rnd = historyRender[idx];
+
+                float x = startX + (i * barWidth);
+
+                // Защита от слишком длинных полосок
+                if (upd > 50f) upd = 50f;
+                if (rnd > 50f) rnd = 50f;
+
+                // Синяя полоска - Update (Логика)
+                float hUpd = upd * scaleY;
+                uiRenderer.DrawRect(x, startY - hUpd, barWidth - 1, hUpd, new Vector3(0.2f, 0.4f, 1.0f), 1.0f);
+
+                // Красная полоска - Render (Отрисовка) ставится поверх синей
+                float hRnd = rnd * scaleY;
+                uiRenderer.DrawRect(x, startY - hUpd - hRnd, barWidth - 1, hRnd, new Vector3(1.0f, 0.2f, 0.2f), 1.0f);
+            }
+
+            // Рисуем линию 60 FPS (16.6 мс)
+            float y60 = startY - (16.6f * scaleY);
+            uiRenderer.DrawRect(startX, y60, GRAPH_SIZE * barWidth, 2, new Vector3(0.0f, 1.0f, 0.0f), 0.8f);
+
+            // Рисуем линию 30 FPS (33.3 мс)
+            float y30 = startY - (33.3f * scaleY);
+            uiRenderer.DrawRect(startX, y30, GRAPH_SIZE * barWidth, 2, new Vector3(1.0f, 1.0f, 0.0f), 0.8f);
+
+            // Текст-пояснения
+            textRenderer.UpdateText("60 FPS");
+            textRenderer.Render(startX + (GRAPH_SIZE * barWidth) + 10, y60 - 8, 0.3f, uiRenderer.GetProjection());
+
+            textRenderer.UpdateText("30 FPS");
+            textRenderer.Render(startX + (GRAPH_SIZE * barWidth) + 10, y30 - 8, 0.3f, uiRenderer.GetProjection());
+        }
         private Vector3 FindSafeSpawn()
         {
             // Ищем по спирали от центра мира
@@ -383,17 +436,23 @@ namespace EarthBound
             bool isMenu = (CurrentState != GameState.Playing && CurrentState != GameState.Paused && CurrentState != GameState.InventoryOpen && CurrentState != GameState.Dead);
             audio.UpdateMusic((float)args.Time, isMenu, Settings.MusicVolume);
 
-            // --- TICK SYSTEM LOGIC ---
+            // --- TICK SYSTEM LOGIC (С ЗАЩИТОЙ ОТ СПИРАЛИ СМЕРТИ) ---
             accumulatedTime += args.Time;
 
-            // Выполняем фиксированные тики (физика, логика мира)
+            // ФИКС: Если игра зависла (например, при загрузке или из-за винды), 
+            // не пытаемся просчитать 500 тиков за раз. Сбрасываем лишнее время!
+            if (accumulatedTime > 0.5)
+            {
+                accumulatedTime = 0.5; // Максимум 10 тиков за один кадр
+            }
+
             while (accumulatedTime >= TIME_PER_TICK)
             {
                 GameTick();
                 accumulatedTime -= TIME_PER_TICK;
             }
 
-            // Подсчет FPS и TPS (обновляем раз в секунду)
+            // Подсчет FPS и TPS
             oneSecondTimer += args.Time;
             frames++;
             if (oneSecondTimer >= 1.0)
@@ -401,29 +460,24 @@ namespace EarthBound
                 fps = frames;
                 tps = tickCounter;
 
-                // --- ПРОФИЛИРОВАНИЕ: ЛОГ КАЖДУЮ СЕКУНДУ ---
+                // ВОЗВРАЩАЕМ ВЫВОД В КОНСОЛЬ
                 double avgUpdate = frames > 0 ? totalUpdateTimeMs / frames : 0;
                 double avgRender = frames > 0 ? totalRenderTimeMs / frames : 0;
-                double avgChunkUpdate = frames > 0 ? totalChunkUpdateTimeMs / frames : 0;
-
-                Console.WriteLine($"[PERFORMANCE] FPS: {fps} | TPS: {tps} | Update: {avgUpdate:0.00}ms | Render(CPU): {avgRender:0.00}ms | Chunks(Build Mesh): {avgChunkUpdate:0.00}ms");
+                Console.WriteLine($"[PERFORMANCE] FPS: {fps} | TPS: {tps} | Update: {avgUpdate:0.00}ms | Render(CPU): {avgRender:0.00}ms");
 
                 totalUpdateTimeMs = 0;
                 totalRenderTimeMs = 0;
                 totalChunkUpdateTimeMs = 0;
-                // -------------------------------------------
 
                 frames = 0;
                 tickCounter = 0;
                 oneSecondTimer = 0;
             }
 
+            // Переключение графиков
+            if (KeyboardState.IsKeyPressed(Keys.F3)) showDebugInfo = !showDebugInfo;
+            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph; // ПЕРЕНЕСЛИ НА F8
 
-            // Переключение F3
-            if (KeyboardState.IsKeyPressed(Keys.F3))
-            {
-                showDebugInfo = !showDebugInfo;
-            }
             // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
             // Нажми F5 для ясного неба, F6 для сильной облачности
             if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
@@ -1393,14 +1447,26 @@ namespace EarthBound
                     break;
             }
 
-            // --- ВЕРСИЯ ИГРЫ (Рисуется в самом конце поверх всего) ---
+            // --- ВЕРСИЯ ИГРЫ ---
             RenderVersionWatermark();
-            // --------------------------------------------------------
 
-            renderTimer.Stop(); // ОСТАНАВЛИВАЕМ ДО VSYNC
-            totalRenderTimeMs += renderTimer.Elapsed.TotalMilliseconds;
+            // --- ОТРИСОВКА ГРАФИКА F7 ---
+            if (showFrameGraph)
+            {
+                RenderFrameGraph();
+            }
 
-            Context.SwapBuffers(); // (VSync может тормозить поток, поэтому время замеряем до него)
+            renderTimer.Stop();
+            double renderMs = renderTimer.Elapsed.TotalMilliseconds;
+            totalRenderTimeMs += renderMs;
+
+            // Сохраняем в кольцевой буфер для F7
+            historyUpdate[historyIndex] = (float)frameTimer.Elapsed.TotalMilliseconds;
+            historyRender[historyIndex] = (float)renderMs;
+            historyIndex++;
+            if (historyIndex >= GRAPH_SIZE) historyIndex = 0;
+
+            Context.SwapBuffers();
         }
         private void RenderGame()
         {

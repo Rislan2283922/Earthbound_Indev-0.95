@@ -403,7 +403,7 @@ namespace EarthBound.World
 
                         int vboID = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
-                        GL.BufferData(BufferTarget.ArrayBuffer, solidVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, solidVertexData, BufferUsageHint.DynamicDraw);
+                        GL.BufferData(BufferTarget.ArrayBuffer, solidVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, solidVertexData, BufferUsageHint.StaticDraw);
 
                         GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 0);
                         GL.EnableVertexAttribArray(0);
@@ -430,7 +430,7 @@ namespace EarthBound.World
                         vaoSolid.Bind();
                         int vboID = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
-                        GL.BufferData(BufferTarget.ArrayBuffer, solidVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, solidVertexData, BufferUsageHint.DynamicDraw);
+                        GL.BufferData(BufferTarget.ArrayBuffer, solidVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, solidVertexData, BufferUsageHint.StaticDraw);
                         GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 0);
                         GL.EnableVertexAttribArray(0);
                         GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 12);
@@ -457,7 +457,7 @@ namespace EarthBound.World
                     vaoWater.Bind();
                     int vboID = GL.GenBuffer();
                     GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
-                    GL.BufferData(BufferTarget.ArrayBuffer, waterVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, waterVertexData, BufferUsageHint.DynamicDraw);
+                    GL.BufferData(BufferTarget.ArrayBuffer, waterVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, waterVertexData, BufferUsageHint.StaticDraw);
 
                     GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 0);
                     GL.EnableVertexAttribArray(0);

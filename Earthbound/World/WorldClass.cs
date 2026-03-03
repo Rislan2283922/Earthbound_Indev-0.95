@@ -248,7 +248,7 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // 1. ВЫГРУЗКА В GPU (Мгновенно, в главном потоке)
+            // ЖЕСТКИЙ ЛИМИТ: Не больше 2 чанков за кадр! Иначе игра зависнет.
             int uploadsThisFrame = 0;
             while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
@@ -289,9 +289,12 @@ namespace EarthBound.World
                 });
             }
 
-            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
-            while (activeMeshTasks < MAX_MESH_TASKS && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)// 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
+            // Жесткий лимит: не больше 2 чанков в работу за ОДИН кадр.
+            int generationsThisFrame = 0;
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 2 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
+                generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
 
                 Task.Run(() =>
@@ -300,27 +303,21 @@ namespace EarthBound.World
                     {
                         Chunk c = new Chunk(targetCoord);
 
-                        // Пытаемся загрузить из файла (если ты добавил чтение RegionManager)
-                        // Если нет, генерируем с нуля:
                         c.GenerateBlocks(this);
                         Chunks.TryAdd(targetCoord, c);
-                        // --- ФИКС ЩЕЛЕЙ: Заставляем старых соседей перерисовать свои границы ---
+
                         QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
                         QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
                         QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
                         QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
-                        // -----------------------------------------------------------------------
-                        // Просчет света (Самая тяжелая часть, теперь она в фоне!)
+
                         lighting.InitializeSunlight(c);
                         UpdateBorderLight(targetCoord, new Vector2i(1, 0));
                         UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
                         UpdateBorderLight(targetCoord, new Vector2i(0, 1));
                         UpdateBorderLight(targetCoord, new Vector2i(0, -1));
 
-                        // Сборка 3D модели
                         c.BuildMesh(this);
-
-                        // Отправляем готовый чанк в главный поток для отрисовки
                         chunksReadyToUpload.Enqueue(c);
                     }
                     catch (Exception ex)
@@ -329,7 +326,6 @@ namespace EarthBound.World
                     }
                     finally
                     {
-                        // Снимаем блок
                         chunksBeingProcessed.TryRemove(targetCoord, out _);
                         System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                     }
@@ -411,34 +407,43 @@ namespace EarthBound.World
 
                 if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
 
-                // --- ИСПРАВЛЕНИЕ: Запоминаем старые данные ДО перезаписи ---
                 BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
                 byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
 
-                Chunks[coord].SetBlock(lx, y, lz, type, data);
+                // Если блок не изменился, ничего не делаем (супер-оптимизация)
+                if (oldType == type && data == Chunks[coord].GetBlockData(lx, y, lz)) return;
 
-                // Передаем старые данные в движок освещения
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
                 lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
 
-                Chunks[coord].BuildMesh(this);
-                Chunks[coord].UploadBuffers();
+                // ОПТИМИЗАЦИЯ: НЕ перестраиваем меш мгновенно! Отправляем в очередь (Фон).
+                // Раньше тут было Chunks[coord].BuildMesh(this) и UploadBuffers().
+                QueueUpdate(coord);
 
-                Vector3i p = new Vector3i(x, y, z);
-                ScheduleFluidUpdate(p);
-                ScheduleFluidUpdate(p + Vector3i.UnitX);
-                ScheduleFluidUpdate(p - Vector3i.UnitX);
-                ScheduleFluidUpdate(p + Vector3i.UnitY);
-                ScheduleFluidUpdate(p - Vector3i.UnitY);
-                ScheduleFluidUpdate(p + Vector3i.UnitZ);
-                ScheduleFluidUpdate(p - Vector3i.UnitZ);
+                // Обновляем жидкости ТОЛЬКО если изменился блок рядом с жидкостью
+                if (type == BlockType.WATER || type == BlockType.LAVA || type == BlockType.AIR || oldType == BlockType.WATER || oldType == BlockType.LAVA)
+                {
+                    ScheduleFluidUpdate(new Vector3i(x, y, z));
+                    ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                    ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                    ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                    ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                    ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                    ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+                }
 
                 if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
                 if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
                 if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
                 if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
             }
-            CheckGravity(new Vector3i(x, y + 1, z)); // Блок сверху
-            CheckGravity(new Vector3i(x, y, z));     // Сам блок (если мы поставили песок в воздухе)
+
+            // Если мы поставили воздух, возможно, сверху был песок, который должен упасть.
+            // Но мы не будем вызывать гравитацию для самого блока, который только что поставили (защита от бесконечного падения).
+            if (type == BlockType.AIR)
+            {
+                CheckGravity(new Vector3i(x, y + 1, z));
+            }
         }
 
         public void ScheduleFluidUpdate(Vector3i pos)
@@ -701,7 +706,8 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE + 16f);
+            // Квадрат максимальной дистанции (чтобы не использовать дорогой Math.Sqrt)
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
             foreach (var kvp in Chunks)
@@ -709,11 +715,15 @@ namespace EarthBound.World
                 Chunk c = kvp.Value;
                 if (!c.HasSolidMesh) continue; // Пропуск пустых чанков
 
-                // Упрощенная проверка дистанции (2D, без учета высоты)
-                float dx = camPos.X - (c.Position.X + 8f);
-                float dz = camPos.Z - (c.Position.Z + 8f);
-                if ((dx * dx + dz * dz) > maxDistSq) continue;
+                // Быстрая проверка дистанции от центра чанка до игрока
+                float centerX = c.Position.X + 8f;
+                float centerZ = c.Position.Z + 8f;
+                float dx = camPos.X - centerX;
+                float dz = camPos.Z - centerZ;
 
+                if ((dx * dx + dz * dz) > maxDistSq) continue; // Отсекаем всё, что за дальностью прорисовки
+
+                // Отсекаем всё, что не попадает в камеру
                 if (viewFrustum.Intersects(c.AABB))
                 {
                     c.RenderSolid(shader);
@@ -723,10 +733,11 @@ namespace EarthBound.World
 
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
+            // Здесь viewFrustum.Update делать не надо, он уже обновлен в RenderSolid
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE + 16f);
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
             foreach (var kvp in Chunks)
@@ -734,8 +745,11 @@ namespace EarthBound.World
                 Chunk c = kvp.Value;
                 if (!c.HasWaterMesh) continue; // Пропуск сухих чанков
 
-                float dx = camPos.X - (c.Position.X + 8f);
-                float dz = camPos.Z - (c.Position.Z + 8f);
+                float centerX = c.Position.X + 8f;
+                float centerZ = c.Position.Z + 8f;
+                float dx = camPos.X - centerX;
+                float dz = camPos.Z - centerZ;
+
                 if ((dx * dx + dz * dz) > maxDistSq) continue;
 
                 if (viewFrustum.Intersects(c.AABB))

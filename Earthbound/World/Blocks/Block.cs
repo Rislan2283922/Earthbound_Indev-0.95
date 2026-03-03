@@ -152,6 +152,11 @@ namespace EarthBound.World.Blocks
             }
             else
             {
+                int checkX = (int)MathF.Floor(worldPos.X) + neighborOffset.X;
+                int checkZ = (int)MathF.Floor(worldPos.Z) + neighborOffset.Z;
+
+                if (!world.IsChunkLoaded(checkX, checkZ)) return;
+
                 Vector3 nWorldPos = worldPos + new Vector3(neighborOffset.X, neighborOffset.Y, neighborOffset.Z);
                 BlockType nt = world.GetBlock(nWorldPos);
                 neighborBlock = BlocksManager.GetBlock(nt);
@@ -163,6 +168,14 @@ namespace EarthBound.World.Blocks
 
         protected virtual bool ShouldDrawFace(Block neighbor)
         {
+            // Если мы прозрачные (листва, вода, стекло) 
+            // и наш сосед ТОЧНО ТАКОЙ ЖЕ блок, то грань между нами рисовать НЕ НУЖНО
+            if (this.IsTransparent && neighbor.BlockID == this.BlockID)
+            {
+                return false;
+            }
+
+            // В остальных случаях рисуем грань, если сосед не твердый или прозрачный
             return !neighbor.IsSolid || neighbor.IsTransparent;
         }
 

@@ -56,18 +56,24 @@ namespace EarthBound.World
             Velocity.Y -= 20.0f * dt;
             Vector3 nextPos = Position + Velocity * dt;
 
-            if (world.IsBlockSolid(nextPos.X, nextPos.Y - 0.5f, nextPos.Z) ||
-                world.GetBlock(new Vector3(nextPos.X, nextPos.Y - 0.5f, nextPos.Z)) != BlockType.AIR)
+            // Проверяем коллизию только если мы падаем
+            if (Velocity.Y < 0)
             {
-                // ИСПРАВЛЕНИЕ: Правильное математическое округление для ровного приземления в сетку
-                int bx = (int)MathF.Floor(Position.X + 0.5f);
-                int by = (int)MathF.Floor(Position.Y + 0.5f);
-                int bz = (int)MathF.Floor(Position.Z + 0.5f);
+                int bx = (int)MathF.Floor(nextPos.X + 0.5f);
+                int by = (int)MathF.Floor(nextPos.Y); // Считаем по нижнему краю блока
+                int bz = (int)MathF.Floor(nextPos.Z + 0.5f);
 
-                world.SetBlock(bx, by, bz, Type);
-                IsDead = true;
-                Delete();
-                return;
+                // Если блок под нами твердый (или не воздух/вода), приземляемся
+                BlockType belowType = world.GetBlock(new Vector3(bx, by, bz));
+
+                if (belowType != BlockType.AIR && belowType != BlockType.WATER && belowType != BlockType.LAVA && belowType != BlockType.FIRE)
+                {
+                    // Ставим блок чуть выше (там, куда мы упали)
+                    world.SetBlock(bx, by + 1, bz, Type);
+                    IsDead = true;
+                    Delete();
+                    return;
+                }
             }
 
             Position += Velocity * dt;

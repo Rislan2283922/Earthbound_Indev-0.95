@@ -16,6 +16,7 @@ namespace EarthBound.World.Blocks
         public override string SoundCategory => "foliage";
         public override float Hardness => 0.2f;
         public override bool IsFlammable => true;
+        public override bool IsSolid => false; // Листва НЕ сплошная (свет проходит, грани соседних блоков рисуются, НО свои внутренние - нет)
 
         protected override void AddFaceGeometry(Faces face, Vector3 wPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, Vector3i localPos, WorldClass world, Vector3i nOff)
         {
