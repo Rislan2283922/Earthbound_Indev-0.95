@@ -18,6 +18,7 @@ namespace EarthBound.World.Blocks
         public virtual bool IsItem => false;
         public virtual int Opacity => IsTransparent ? 0 : 15;
 
+        protected List<AABB> CachedBoundingBoxes = null;
         public virtual void Initialize() { }
 
         // Генерация для МИРА (Чанков)
@@ -114,13 +115,14 @@ namespace EarthBound.World.Blocks
         // --- НОВАЯ СИСТЕМА КОЛЛИЗИЙ (Список коробок) ---
         public virtual List<AABB> GetBoundingBoxes(byte data)
         {
-            List<AABB> boxes = new List<AABB>();
+            if (CachedBoundingBoxes != null) return CachedBoundingBoxes;
+
+            CachedBoundingBoxes = new List<AABB>();
             if (IsSolid)
             {
-                // Стандартный куб
-                boxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f)));
+                CachedBoundingBoxes.Add(new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f, 0.5f)));
             }
-            return boxes;
+            return CachedBoundingBoxes;
         }
 
         public virtual int GetTextureLayer(Faces face, byte data)
@@ -186,17 +188,20 @@ namespace EarthBound.World.Blocks
             int sun0 = world.GetSunLight(nx, ny, nz);
             int blk0 = world.GetBlockLight(nx, ny, nz);
 
-            // ЛОКАЛЬНАЯ ФУНКЦИЯ ДЛЯ ПРАВИЛЬНОГО МЯГКОГО СВЕТА
-            int GetSmoothLight(Vector3i p, int baseL, bool isSun)
+            // Оптимизированная проверка без выделения памяти
+            bool IsSolidAt(int px, int py, int pz)
             {
-                // Фикс треугольников: если соседний чанк еще не прогружен, берем свет текущего блока
-                if (!world.IsChunkLoaded(p.X, p.Z)) return baseL;
+                if (!world.IsChunkLoaded(px, pz)) return false;
+                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
+                return b.Opacity > 0 && b.IsSolid;
+            }
 
-                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(p.X, p.Y, p.Z)));
-                // Фикс черных гор: если соседний блок твердый, не берем из него 0 света
+            int GetSmoothLight(int px, int py, int pz, int baseL, bool isSun)
+            {
+                if (!world.IsChunkLoaded(px, pz)) return baseL;
+                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
                 if (b.Opacity == 15) return baseL;
-
-                return isSun ? world.GetSunLight(p.X, p.Y, p.Z) : world.GetBlockLight(p.X, p.Y, p.Z);
+                return isSun ? world.GetSunLight(px, py, pz) : world.GetBlockLight(px, py, pz);
             }
 
             for (int i = 0; i < 4; i++)
@@ -215,43 +220,29 @@ namespace EarthBound.World.Blocks
                 else if (nOff.Z != 0) { s1x = dx; s2y = dy; }
                 else { s1y = dy; s2z = dz; }
 
-                Vector3i p0 = new Vector3i(nx, ny, nz);
-                Vector3i p1 = new Vector3i(nx + s1x, ny + s1y, nz + s1z);
-                Vector3i p2 = new Vector3i(nx + s2x, ny + s2y, nz + s2z);
-                Vector3i p3 = new Vector3i(nx + s1x + s2x, ny + s1y + s2y, nz + s1z + s2z);
+                // Больше никаких new Vector3i в цикле!
+                int p1x = nx + s1x, p1y = ny + s1y, p1z = nz + s1z;
+                int p2x = nx + s2x, p2y = ny + s2y, p2z = nz + s2z;
+                int p3x = nx + s1x + s2x, p3y = ny + s1y + s2y, p3z = nz + s1z + s2z;
 
-                // Если чанк не загружен, эти блоки будут считаться воздухом (IsSolid = false)
-                Block b1 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p1.X, p1.Y, p1.Z)));
-                Block b2 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p2.X, p2.Y, p2.Z)));
-                Block b3 = BlocksManager.GetBlock(world.GetBlock(new Vector3(p3.X, p3.Y, p3.Z)));
+                bool s1Solid = IsSolidAt(p1x, p1y, p1z);
+                bool s2Solid = IsSolidAt(p2x, p2y, p2z);
+                bool s3Solid = IsSolidAt(p3x, p3y, p3z);
 
-                bool s1Solid = b1.Opacity > 0 && b1.IsSolid;
-                bool s2Solid = b2.Opacity > 0 && b2.IsSolid;
-                bool s3Solid = b3.Opacity > 0 && b3.IsSolid;
+                int aoLevel = (s1Solid && s2Solid) ? 3 : ((s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0));
 
-                int aoLevel;
-                if (s1Solid && s2Solid) aoLevel = 3;
-                else aoLevel = (s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0);
-
-                // Делаем тени (AO) чуть мягче
-                float aoFactor = 1.0f - (aoLevel * 0.18f);
+                // Более мягкие тени (SC стиль)
+                float aoFactor = 1.0f - (aoLevel * 0.22f);
                 colors.Add(baseColor * aoFactor);
 
-                int sun1 = GetSmoothLight(p1, sun0, true);
-                int sun2 = GetSmoothLight(p2, sun0, true);
-                int sun3 = GetSmoothLight(p3, sun0, true);
+                int sun1 = GetSmoothLight(p1x, p1y, p1z, sun0, true);
+                int sun2 = GetSmoothLight(p2x, p2y, p2z, sun0, true);
+                int sun3 = (s1Solid && s2Solid) ? sun0 : GetSmoothLight(p3x, p3y, p3z, sun0, true);
 
-                int blk1 = GetSmoothLight(p1, blk0, false);
-                int blk2 = GetSmoothLight(p2, blk0, false);
-                int blk3 = GetSmoothLight(p3, blk0, false);
+                int blk1 = GetSmoothLight(p1x, p1y, p1z, blk0, false);
+                int blk2 = GetSmoothLight(p2x, p2y, p2z, blk0, false);
+                int blk3 = (s1Solid && s2Solid) ? blk0 : GetSmoothLight(p3x, p3y, p3z, blk0, false);
 
-                if (s1Solid && s2Solid)
-                {
-                    sun3 = sun0;
-                    blk3 = blk0;
-                }
-
-                // Усредняем свет
                 float avgSun = (sun0 + sun1 + sun2 + sun3) / 4.0f;
                 float avgBlk = (blk0 + blk1 + blk2 + blk3) / 4.0f;
 

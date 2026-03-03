@@ -89,7 +89,10 @@ namespace EarthBound.Graphics
 
                 if (!particles[i].IsAlive)
                 {
-                    particles.RemoveAt(i);
+                    // Быстрое удаление (Swap and Pop) - не сдвигает массив!
+                    int lastIndex = particles.Count - 1;
+                    particles[i] = particles[lastIndex];
+                    particles.RemoveAt(lastIndex);
                 }
             }
 

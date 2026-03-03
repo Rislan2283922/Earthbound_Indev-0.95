@@ -24,27 +24,30 @@ namespace EarthBound.World
         public Vector3 Position;
         public Box3 AABB;
 
-        // Mesh Data
-        private List<Vector3> solidVerts = new List<Vector3>();
-        private List<Vector3> solidUVs = new List<Vector3>();
-        private List<Vector3> solidColors = new List<Vector3>();
-        private List<Vector2> solidLightLevels = new List<Vector2>();
-        private List<uint> solidIndices = new List<uint>();
-        private uint solidIndexCount = 0;
+        // --- НОВЫЕ ПОЛЯ ДЛЯ ХРАНЕНИЯ МЕША ---
+        private EarthBound.Graphics.TerrainVertex[] solidVertexData;
+        private uint[] solidIndexData;
+        private EarthBound.Graphics.TerrainVertex[] waterVertexData;
+        private uint[] waterIndexData;
 
-        private List<Vector3> waterVerts = new List<Vector3>();
-        private List<Vector3> waterUVs = new List<Vector3>();
-        private List<Vector3> waterColors = new List<Vector3>();
-        private List<Vector2> waterLightLevels = new List<Vector2>();
-        private List<uint> waterIndices = new List<uint>();
-        private uint waterIndexCount = 0;
+        // --- ПУЛЫ ПАМЯТИ ДЛЯ ПОТОКОВ (Без GC мусора!) ---
+        [ThreadStatic] private static List<Vector3> ts_solidVerts;
+        [ThreadStatic] private static List<Vector3> ts_solidUVs;
+        [ThreadStatic] private static List<Vector3> ts_solidColors;
+        [ThreadStatic] private static List<Vector2> ts_solidLights;
+        [ThreadStatic] private static List<uint> ts_solidIndices;
 
-        private VAO vaoSolid, vaoWater;
-        private VBO vboSolidPos, vboSolidUV, vboSolidColor, vboSolidLight;
-        private VBO vboWaterPos, vboWaterUV, vboWaterColor, vboWaterLight;
-        private IBO iboSolid, iboWater;
+        [ThreadStatic] private static List<Vector3> ts_waterVerts;
+        [ThreadStatic] private static List<Vector3> ts_waterUVs;
+        [ThreadStatic] private static List<Vector3> ts_waterColors;
+        [ThreadStatic] private static List<Vector2> ts_waterLights;
+        [ThreadStatic] private static List<uint> ts_waterIndices;
 
         private ChunkBlock[] chunkBlocks;
+        // --- Оптимизированные OpenGL Объекты ---
+        private VAO vaoSolid, vaoWater;
+        private int vboSolidID = -1, vboWaterID = -1; // Теперь используем сырые ID для скорости
+        private IBO iboSolid, iboWater;
         public Chunk(Vector2i coord)
         {
             this.Coord = coord;
@@ -265,25 +268,43 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
-            // Создаем временные списки, чтобы не сломать рендер в главном потоке
-            List<Vector3> tSolidVerts = new List<Vector3>();
-            List<Vector3> tSolidUVs = new List<Vector3>();
-            List<Vector3> tSolidColors = new List<Vector3>();
-            List<Vector2> tSolidLightLevels = new List<Vector2>();
-            List<uint> tSolidIndices = new List<uint>();
-            uint tSolidIndexCount = 0;
+            // 1. Инициализируем пулы для текущего потока (Один раз за всё время игры!)
+            if (ts_solidVerts == null)
+            {
+                ts_solidVerts = new List<Vector3>(8192);
+                ts_solidUVs = new List<Vector3>(8192);
+                ts_solidColors = new List<Vector3>(8192);
+                ts_solidLights = new List<Vector2>(8192);
+                ts_solidIndices = new List<uint>(12288);
 
-            List<Vector3> tWaterVerts = new List<Vector3>();
-            List<Vector3> tWaterUVs = new List<Vector3>();
-            List<Vector3> tWaterColors = new List<Vector3>();
-            List<Vector2> tWaterLightLevels = new List<Vector2>();
-            List<uint> tWaterIndices = new List<uint>();
-            uint tWaterIndexCount = 0;
+                ts_waterVerts = new List<Vector3>(4096);
+                ts_waterUVs = new List<Vector3>(4096);
+                ts_waterColors = new List<Vector3>(4096);
+                ts_waterLights = new List<Vector2>(4096);
+                ts_waterIndices = new List<uint>(6144);
+            }
+
+            // 2. Очищаем списки (память не удаляется, просто сбрасывается счетчик)
+            ts_solidVerts.Clear();
+            ts_solidUVs.Clear();
+            ts_solidColors.Clear();
+            ts_solidLights.Clear();
+            ts_solidIndices.Clear();
+
+            ts_waterVerts.Clear();
+            ts_waterUVs.Clear();
+            ts_waterColors.Clear();
+            ts_waterLights.Clear();
+            ts_waterIndices.Clear();
 
             bool tHasFire = false;
+            uint tSolidIndexCount = 0;
+            uint tWaterIndexCount = 0;
 
             for (int x = 0; x < SIZE; x++)
+            {
                 for (int y = 0; y < HEIGHT; y++)
+                {
                     for (int z = 0; z < SIZE; z++)
                     {
                         ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
@@ -295,57 +316,71 @@ namespace EarthBound.World
                         Vector3i lPos = new Vector3i(x, y, z);
 
                         if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
-
                         {
-                            int startV = tWaterVerts.Count;
-                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, tWaterVerts, tWaterUVs, tWaterColors, tWaterLightLevels, world);
-                            int added = tWaterVerts.Count - startV;
+                            int startV = ts_waterVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_waterVerts, ts_waterUVs, ts_waterColors, ts_waterLights, world);
+                            int added = ts_waterVerts.Count - startV;
+
                             for (int i = 0; i < added; i += 4)
                             {
-                                tWaterIndices.Add(tWaterIndexCount + 0);
-                                tWaterIndices.Add(tWaterIndexCount + 1);
-                                tWaterIndices.Add(tWaterIndexCount + 2);
-                                tWaterIndices.Add(tWaterIndexCount + 2);
-                                tWaterIndices.Add(tWaterIndexCount + 3);
-                                tWaterIndices.Add(tWaterIndexCount + 0);
+                                ts_waterIndices.Add(tWaterIndexCount + 0);
+                                ts_waterIndices.Add(tWaterIndexCount + 1);
+                                ts_waterIndices.Add(tWaterIndexCount + 2);
+                                ts_waterIndices.Add(tWaterIndexCount + 2);
+                                ts_waterIndices.Add(tWaterIndexCount + 3);
+                                ts_waterIndices.Add(tWaterIndexCount + 0);
                                 tWaterIndexCount += 4;
                             }
                         }
                         else
                         {
-                            int startV = tSolidVerts.Count;
-                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, tSolidVerts, tSolidUVs, tSolidColors, tSolidLightLevels, world);
-                            int added = tSolidVerts.Count - startV;
+                            int startV = ts_solidVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_solidVerts, ts_solidUVs, ts_solidColors, ts_solidLights, world);
+                            int added = ts_solidVerts.Count - startV;
+
                             for (int i = 0; i < added; i += 4)
                             {
-                                tSolidIndices.Add(tSolidIndexCount + 0);
-                                tSolidIndices.Add(tSolidIndexCount + 1);
-                                tSolidIndices.Add(tSolidIndexCount + 2);
-                                tSolidIndices.Add(tSolidIndexCount + 2);
-                                tSolidIndices.Add(tSolidIndexCount + 3);
-                                tSolidIndices.Add(tSolidIndexCount + 0);
+                                ts_solidIndices.Add(tSolidIndexCount + 0);
+                                ts_solidIndices.Add(tSolidIndexCount + 1);
+                                ts_solidIndices.Add(tSolidIndexCount + 2);
+                                ts_solidIndices.Add(tSolidIndexCount + 2);
+                                ts_solidIndices.Add(tSolidIndexCount + 3);
+                                ts_solidIndices.Add(tSolidIndexCount + 0);
                                 tSolidIndexCount += 4;
                             }
                         }
                     }
+                }
+            }
 
-            // БЕЗОПАСНАЯ ПОДМЕНА ДАННЫХ (Блокируем поток на долю секунды)
+            // 3. Упаковываем в Interleaved формат
+            EarthBound.Graphics.TerrainVertex[] finalSolidVerts = new EarthBound.Graphics.TerrainVertex[ts_solidVerts.Count];
+            for (int i = 0; i < ts_solidVerts.Count; i++)
+            {
+                finalSolidVerts[i].Position = ts_solidVerts[i];
+                finalSolidVerts[i].TexCoord = ts_solidUVs[i];
+                finalSolidVerts[i].Color = ts_solidColors[i];
+                finalSolidVerts[i].Light = ts_solidLights[i];
+            }
+            uint[] finalSolidIndices = ts_solidIndices.ToArray();
+
+            EarthBound.Graphics.TerrainVertex[] finalWaterVerts = new EarthBound.Graphics.TerrainVertex[ts_waterVerts.Count];
+            for (int i = 0; i < ts_waterVerts.Count; i++)
+            {
+                finalWaterVerts[i].Position = ts_waterVerts[i];
+                finalWaterVerts[i].TexCoord = ts_waterUVs[i];
+                finalWaterVerts[i].Color = ts_waterColors[i];
+                finalWaterVerts[i].Light = ts_waterLights[i];
+            }
+            uint[] finalWaterIndices = ts_waterIndices.ToArray();
+
+            // 4. Безопасно передаем готовые массивы
             lock (meshLock)
             {
-                solidVerts = tSolidVerts;
-                solidUVs = tSolidUVs;
-                solidColors = tSolidColors;
-                solidLightLevels = tSolidLightLevels;
-                solidIndices = tSolidIndices;
-                solidIndexCount = tSolidIndexCount;
-
-                waterVerts = tWaterVerts;
-                waterUVs = tWaterUVs;
-                waterColors = tWaterColors;
-                waterLightLevels = tWaterLightLevels;
-                waterIndices = tWaterIndices;
-                waterIndexCount = tWaterIndexCount;
-
+                solidVertexData = finalSolidVerts;
+                solidIndexData = finalSolidIndices;
+                waterVertexData = finalWaterVerts;
+                waterIndexData = finalWaterIndices;
                 HasFire = tHasFire;
             }
         }
@@ -356,8 +391,8 @@ namespace EarthBound.World
         {
             lock (meshLock)
             {
-                HasSolidMesh = solidIndices.Count > 0;
-                HasWaterMesh = waterIndices.Count > 0;
+                HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
+                HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
 
                 if (HasSolidMesh)
                 {
@@ -365,61 +400,92 @@ namespace EarthBound.World
                     {
                         vaoSolid = new VAO();
                         vaoSolid.Bind();
-                        vboSolidPos = new VBO(solidVerts); vaoSolid.LinkToVAO(0, 3, vboSolidPos);
-                        vboSolidUV = new VBO(solidUVs); vaoSolid.LinkToVAO(1, 3, vboSolidUV);
-                        vboSolidColor = new VBO(solidColors); vaoSolid.LinkToVAO(2, 3, vboSolidColor);
-                        vboSolidLight = new VBO(solidLightLevels); vaoSolid.LinkToVAO(3, 2, vboSolidLight);
-                        iboSolid = new IBO(solidIndices);
+
+                        int vboID = GL.GenBuffer();
+                        GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
+                        GL.BufferData(BufferTarget.ArrayBuffer, solidVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, solidVertexData, BufferUsageHint.DynamicDraw);
+
+                        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 0);
+                        GL.EnableVertexAttribArray(0);
+                        GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 12);
+                        GL.EnableVertexAttribArray(1);
+                        GL.VertexAttribPointer(2, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 24);
+                        GL.EnableVertexAttribArray(2);
+                        GL.VertexAttribPointer(3, 2, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 36);
+                        GL.EnableVertexAttribArray(3);
+
+                        // Чтобы не ломать твой класс IBO, передаем массив как List
+                        iboSolid = new IBO(new List<uint>(solidIndexData));
                         vaoSolid.Unbind();
                     }
                     else
                     {
-                        // Обновляем существующие буферы без перевыделения (Гораздо быстрее!)
-                        vboSolidPos.UpdateData(solidVerts);
-                        vboSolidUV.UpdateData(solidUVs);
-                        vboSolidColor.UpdateData(solidColors);
-                        vboSolidLight.UpdateData(solidLightLevels);
-                        iboSolid.UpdateData(solidIndices);
+                        vaoSolid.Bind();
+                        // Обновляем буфер. В OpenTK нет прямого доступа к VBO ID из твоего класса VAO, 
+                        // поэтому лучше пересоздавать VAO/VBO для чанка при обновлении. Это надежнее для твоего кода.
+                        vaoSolid.Delete();
+                        iboSolid.Delete();
+
+                        vaoSolid = new VAO();
+                        vaoSolid.Bind();
+                        int vboID = GL.GenBuffer();
+                        GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
+                        GL.BufferData(BufferTarget.ArrayBuffer, solidVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, solidVertexData, BufferUsageHint.DynamicDraw);
+                        GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 0);
+                        GL.EnableVertexAttribArray(0);
+                        GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 12);
+                        GL.EnableVertexAttribArray(1);
+                        GL.VertexAttribPointer(2, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 24);
+                        GL.EnableVertexAttribArray(2);
+                        GL.VertexAttribPointer(3, 2, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 36);
+                        GL.EnableVertexAttribArray(3);
+                        iboSolid = new IBO(new List<uint>(solidIndexData));
+                        vaoSolid.Unbind();
                     }
                 }
 
+                // АНАЛОГИЧНО ДЛЯ ВОДЫ (waterVertexData и waterIndexData)
                 if (HasWaterMesh)
                 {
-                    if (vaoWater == null)
+                    if (vaoWater != null)
                     {
-                        vaoWater = new VAO();
-                        vaoWater.Bind();
-                        vboWaterPos = new VBO(waterVerts); vaoWater.LinkToVAO(0, 3, vboWaterPos);
-                        vboWaterUV = new VBO(waterUVs); vaoWater.LinkToVAO(1, 3, vboWaterUV);
-                        vboWaterColor = new VBO(waterColors); vaoWater.LinkToVAO(2, 3, vboWaterColor);
-                        vboWaterLight = new VBO(waterLightLevels); vaoWater.LinkToVAO(3, 2, vboWaterLight);
-                        iboWater = new IBO(waterIndices);
-                        vaoWater.Unbind();
+                        vaoWater.Delete();
+                        iboWater.Delete();
                     }
-                    else
-                    {
-                        vboWaterPos.UpdateData(waterVerts);
-                        vboWaterUV.UpdateData(waterUVs);
-                        vboWaterColor.UpdateData(waterColors);
-                        vboWaterLight.UpdateData(waterLightLevels);
-                        iboWater.UpdateData(waterIndices);
-                    }
+
+                    vaoWater = new VAO();
+                    vaoWater.Bind();
+                    int vboID = GL.GenBuffer();
+                    GL.BindBuffer(BufferTarget.ArrayBuffer, vboID);
+                    GL.BufferData(BufferTarget.ArrayBuffer, waterVertexData.Length * EarthBound.Graphics.TerrainVertex.SizeInBytes, waterVertexData, BufferUsageHint.DynamicDraw);
+
+                    GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 0);
+                    GL.EnableVertexAttribArray(0);
+                    GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 12);
+                    GL.EnableVertexAttribArray(1);
+                    GL.VertexAttribPointer(2, 3, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 24);
+                    GL.EnableVertexAttribArray(2);
+                    GL.VertexAttribPointer(3, 2, VertexAttribPointerType.Float, false, EarthBound.Graphics.TerrainVertex.SizeInBytes, 36);
+                    GL.EnableVertexAttribArray(3);
+
+                    iboWater = new IBO(new List<uint>(waterIndexData));
+                    vaoWater.Unbind();
                 }
             }
         }
 
         public void RenderSolid(ShaderProgram program)
         {
-            if (solidIndices.Count == 0 || vaoSolid == null) return;
+            if (!HasSolidMesh || vaoSolid == null) return;
             vaoSolid.Bind(); iboSolid.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, solidIndices.Count, DrawElementsType.UnsignedInt, 0);
+            GL.DrawElements(PrimitiveType.Triangles, solidIndexData.Length, DrawElementsType.UnsignedInt, 0);
         }
 
         public void RenderWater(ShaderProgram program)
         {
-            if (waterIndices.Count == 0 || vaoWater == null) return;
+            if (!HasWaterMesh || vaoWater == null) return;
             vaoWater.Bind(); iboWater.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, waterIndices.Count, DrawElementsType.UnsignedInt, 0);
+            GL.DrawElements(PrimitiveType.Triangles, waterIndexData.Length, DrawElementsType.UnsignedInt, 0);
         }
     }
 }

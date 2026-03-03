@@ -312,11 +312,11 @@ namespace EarthBound.UI
                            Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
             }
 
-            // Рисуем каждый квад
+            // Выделяем массив ОДИН раз до цикла
+            float[] quadVerts = new float[20];
+
             for (int i = 0; i < verts.Count; i += 4)
             {
-                float[] quadVerts = new float[4 * 5];
-
                 for (int v = 0; v < 4; v++)
                 {
                     Vector3 pos3 = verts[i + v];
