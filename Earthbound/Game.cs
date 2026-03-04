@@ -498,9 +498,6 @@ namespace EarthBound
             // --- КНОПКА СПАСЕНИЯ (F4) ---
             if (KeyboardState.IsKeyPressed(Keys.F4))
             {
-                shader = new ShaderProgram("Default.vert", "Default.frag");
-                ShaderProgram cloudShader = new ShaderProgram("Clouds.vert", "Clouds.frag");
-
                 // 1. Тепаем высоко
                 camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
                 // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
@@ -563,9 +560,8 @@ namespace EarthBound
 
                         if (isInLiquid && !wasInWater && camera.velocity.Y < -4.0f)
                         {
-                            // Всплеск при жестком падении в воду (радиус зависит от скорости)
-                            // Поднимаем точку спавна на +0.6 по Y, чтобы всплеск был НАД поверхностью воды
-                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.6f, 0), Math.Abs(camera.velocity.Y) * 0.3f);
+                            // Поднимаем точку спавна на +0.5 вверх, чтобы брызги вылетали НАД поверхностью воды
+                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.5f, 0), Math.Abs(camera.velocity.Y) * 0.3f);
                             audio.PlayFootstep("water", camera.position, 1.0f);
                         }
                         wasInWater = isInLiquid;

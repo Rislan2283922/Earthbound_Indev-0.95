@@ -1,4 +1,5 @@
 using EarthBound.World;
+using EarthBound.World.Blocks;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
@@ -20,6 +21,7 @@ namespace EarthBound.Graphics
             public int Layer;
             public float Gravity;
             public bool IsActive;
+            public int Type; // 0 = Обычный, 1 = Вода (Анимированная)
         }
 
         private const int MAX_PARTICLES = 8000;
@@ -32,7 +34,6 @@ namespace EarthBound.Graphics
         private TextureArray textureArray;
         private Random rnd = new Random();
 
-        // 4 вершины * (3 Pos + 3 UV + 3 Color + 2 Light) = 44 float на частицу
         private float[] vertexData = new float[MAX_PARTICLES * 44];
         private uint[] indexData = new uint[MAX_PARTICLES * 6];
 
@@ -42,7 +43,7 @@ namespace EarthBound.Graphics
             this.textureArray = textureArray;
 
             vao = new VAO();
-            vbo = new VBO(new System.Collections.Generic.List<Vector3>()); // Пустой инит
+            vbo = new VBO(new System.Collections.Generic.List<Vector3>());
             vao.Bind();
 
             int vboId = GL.GenBuffer();
@@ -74,7 +75,7 @@ namespace EarthBound.Graphics
             GL.EnableVertexAttribArray(3);
 
             vao.Unbind();
-            this.vbo.ID = vboId; // Перехватываем ID
+            this.vbo.ID = vboId;
         }
 
         private int GetFreeParticleIndex()
@@ -83,10 +84,10 @@ namespace EarthBound.Graphics
             {
                 if (!particles[i].IsActive) return i;
             }
-            return rnd.Next(MAX_PARTICLES); // Перезаписываем случайный, если лимит
+            return rnd.Next(MAX_PARTICLES);
         }
 
-        // --- МЕТОДЫ СПАВНА ---
+        // --- ЭМИТТЕРЫ ---
 
         public void EmitDebris(Vector3 position, int layer, Vector3 baseColor, int count = 15)
         {
@@ -96,46 +97,61 @@ namespace EarthBound.Graphics
                 float strength = 2.0f;
                 particles[idx] = new Particle
                 {
-                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.5f,
-                    // Скорость Y теперь отрицательная, капли должны ПАДАТЬ вниз, а не прыгать
-                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, -((float)rnd.NextDouble() * 1.0f + 0.5f), (float)rnd.NextDouble() - 0.5f),
-                    Lifetime = (float)rnd.NextDouble() * 0.4f + 0.2f,
-                    MaxLifetime = 0.6f,
-                    // Увеличили размер капель
-                    Size = (float)rnd.NextDouble() * 0.05f + 0.03f,
-                    Color = new Vector3(0.6f, 0.8f, 1.0f),
-                    Layer = textureArray.GetOrLoadLayer("blocks/liquids/light_water.png"),
-                    UVOffset = new Vector2(0, 0),
-                    UVScale = new Vector2(1, 1),
-                    Gravity = 5.0f, // Чуть усилили гравитацию
-                    IsActive = true
+                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * 0.5f,
+                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.8f + 0.2f, (float)rnd.NextDouble() - 0.5f) * strength,
+                    Lifetime = (float)rnd.NextDouble() * 1.5f + 0.5f,
+                    MaxLifetime = 2.0f,
+                    Size = (float)rnd.NextDouble() * 0.04f + 0.02f,
+                    Color = baseColor * ((float)rnd.NextDouble() * 0.2f + 0.8f),
+                    Layer = layer,
+                    UVOffset = new Vector2(rnd.Next(0, 4) * 0.25f, rnd.Next(0, 4) * 0.25f),
+                    UVScale = new Vector2(0.25f, 0.25f),
+                    Gravity = 15.0f,
+                    IsActive = true,
+                    Type = 0
                 };
             }
         }
 
         public void EmitSplash(Vector3 position, float strength)
         {
+            // Фикс "Взрыва": ограничиваем кол-во частиц
             int count = (int)(15 * strength);
-            if (count > 50) count = 50;
+            if (count > 60) count = 60;
+
+            // Загружаем мини-атлас 32x32 (4 кадра в 2x2)
+            int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
+
+            // Ограничиваем горизонтальную силу разлета (чтобы не улетали на соседние острова)
+            float horizStrength = Math.Clamp(strength * 0.6f, 0.2f, 2.0f);
 
             for (int i = 0; i < count; i++)
             {
                 int idx = GetFreeParticleIndex();
+
+                // Фикс "Летит в сторону": используем круговую математику (Sin/Cos)
+                float radius = (float)rnd.NextDouble();
+                float angle = (float)rnd.NextDouble() * MathF.PI * 2f;
+                float vx = MathF.Cos(angle) * radius;
+                float vz = MathF.Sin(angle) * radius;
+
                 particles[idx] = new Particle
                 {
-                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.8f,
-                    // Выталкиваем сильнее вверх (от 1.0 до 2.5), чтобы они выпрыгивали из воды
-                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 1.5f + 1.0f, (float)rnd.NextDouble() - 0.5f) * strength,
-                    Lifetime = (float)rnd.NextDouble() * 0.5f + 0.2f,
+                    // Появляемся ровно на поверхности, с небольшим разбросом
+                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.6f,
+                    // Летят ВВЕРХ и немного в стороны (как в SC)
+                    Velocity = new Vector3(vx * horizStrength, (float)rnd.NextDouble() * 3.5f + 1.5f, vz * horizStrength),
+                    Lifetime = (float)rnd.NextDouble() * 0.6f + 0.3f,
                     MaxLifetime = 1.0f,
-                    // Увеличили размер в 3-4 раза!
-                    Size = (float)rnd.NextDouble() * 0.08f + 0.05f,
-                    Color = new Vector3(0.5f, 0.7f, 1.0f),
-                    Layer = textureArray.GetOrLoadLayer("blocks/liquids/light_water.png"),
+                    // Адекватный размер
+                    Size = (float)rnd.NextDouble() * 0.05f + 0.04f,
+                    Color = new Vector3(0.8f, 0.9f, 1.0f), // Текстура уже голубая, чуть подсвечиваем
+                    Layer = waterLayer,
                     UVOffset = new Vector2(0, 0),
-                    UVScale = new Vector2(1, 1),
+                    UVScale = new Vector2(0.5f, 0.5f), // Скейл для 2x2 атласа
                     Gravity = 12.0f,
-                    IsActive = true
+                    IsActive = true,
+                    Type = 1 // 1 = Вода
                 };
             }
         }
@@ -143,24 +159,27 @@ namespace EarthBound.Graphics
         public void EmitFlow(Vector3 position)
         {
             int idx = GetFreeParticleIndex();
+            int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
+
             particles[idx] = new Particle
             {
-                Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.5f, (float)rnd.NextDouble() - 0.5f),
-                Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.5f, (float)rnd.NextDouble() - 0.5f),
-                Lifetime = (float)rnd.NextDouble() * 0.4f + 0.2f,
-                MaxLifetime = 0.6f,
-                // Reduced flow drop size
-                Size = (float)rnd.NextDouble() * 0.02f + 0.01f,
-                Color = new Vector3(0.6f, 0.8f, 1.0f),
-                Layer = textureArray.GetOrLoadLayer("blocks/liquids/light_water.png"),
+                Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.3f,
+                // Капли водопада падают ВНИЗ!
+                Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, -((float)rnd.NextDouble() * 1.5f + 1.0f), (float)rnd.NextDouble() - 0.5f) * 0.5f,
+                Lifetime = (float)rnd.NextDouble() * 0.4f + 0.3f,
+                MaxLifetime = 0.7f,
+                Size = (float)rnd.NextDouble() * 0.04f + 0.02f,
+                Color = new Vector3(0.8f, 0.9f, 1.0f),
+                Layer = waterLayer,
                 UVOffset = new Vector2(0, 0),
-                UVScale = new Vector2(1, 1),
-                Gravity = 2.0f,
-                IsActive = true
+                UVScale = new Vector2(0.5f, 0.5f),
+                Gravity = 8.0f,
+                IsActive = true,
+                Type = 1
             };
         }
 
-        // --- ЛОГИКА И РЕНДЕР ---
+        // --- ЛОГИКА ОБНОВЛЕНИЯ И РЕНДЕРА ---
 
         public void UpdateAndRender(float dt, WorldClass world, Camera camera, Vector3 globalLight)
         {
@@ -176,40 +195,87 @@ namespace EarthBound.Graphics
             {
                 if (!particles[i].IsActive) continue;
 
-                // Physics
+                // 1. Физика жизни
                 particles[i].Lifetime -= dt;
-                if (particles[i].Lifetime <= 0)
+                if (particles[i].Lifetime <= 0 || particles[i].Size <= 0)
                 {
                     particles[i].IsActive = false;
                     continue;
                 }
 
-                particles[i].Velocity.Y -= particles[i].Gravity * dt;
+                // 2. Air Drag (Трение о воздух из Survivalcraft) - частицы плавно тормозят по бокам
+                float drag = MathF.Pow(0.25f, dt);
+                particles[i].Velocity.X *= drag;
+                particles[i].Velocity.Z *= drag;
 
+                // 3. Гравитация
+                particles[i].Velocity.Y -= particles[i].Gravity * dt;
                 Vector3 nextPos = particles[i].Position + particles[i].Velocity * dt;
 
-                // --- ФИКС ДРОЖАНИЯ И ПРОВАЛИВАНИЯ В БЛОКИ ---
-                if (world.IsBlockSolid(nextPos.X, nextPos.Y, nextPos.Z))
+                // 4. Коллизии
+                int bx = (int)MathF.Floor(nextPos.X + 0.5f);
+                int by = (int)MathF.Floor(nextPos.Y + 0.5f);
+                int bz = (int)MathF.Floor(nextPos.Z + 0.5f);
+
+                BlockType currentBlock = world.GetBlock(new Vector3(bx, by, bz));
+
+                if (BlocksManager.GetBlock(currentBlock).IsSolid)
                 {
-                    particles[i].Velocity.Y = -particles[i].Velocity.Y * 0.3f; // Отскок
-                    particles[i].Velocity.X *= 0.6f; // Трение по полу
+                    // Отскок от твердых блоков
+                    particles[i].Velocity.Y = -particles[i].Velocity.Y * 0.3f;
+                    particles[i].Velocity.X *= 0.6f;
                     particles[i].Velocity.Z *= 0.6f;
-                    nextPos = particles[i].Position; // ОТМЕНЯЕМ движение в стену, чтобы не застрять!
+                    nextPos = particles[i].Position;
                 }
+                else if (particles[i].Type == 1 && currentBlock == BlockType.WATER)
+                {
+                    // ЛОГИКА ИЗ SC: Частица попала в воду! Она должна плавать на поверхности.
+                    byte data = world.GetBlockData(new Vector3(bx, by, bz));
+                    float waterHeight = (data == 0 || data == 8) ? 0.85f : (data / 8.0f) * 0.8f;
+                    float waterLevel = (by - 0.5f) + waterHeight; // Смещение из-за того что центр блока = 0.0
+
+                    if (nextPos.Y <= waterLevel)
+                    {
+                        particles[i].Velocity.Y = 0f;
+
+                        // Сильное трение об воду
+                        particles[i].Velocity.X *= MathF.Pow(0.01f, dt);
+                        particles[i].Velocity.Z *= MathF.Pow(0.01f, dt);
+
+                        // Рябь (Bobbing)
+                        float wave = 0.02f * MathF.Sin(nextPos.X * 2f + nextPos.Z * 2f + (1.0f - particles[i].Lifetime) * 15f);
+                        nextPos.Y = waterLevel + wave;
+
+                        // На воде брызги умирают и сдуваются в 2 раза быстрее
+                        particles[i].Lifetime -= 1.0f * dt;
+                        particles[i].Size -= 0.06f * dt;
+                    }
+                }
+
                 particles[i].Position = nextPos;
 
-                // Fade out
+                // 5. Анимация текстуры для ВОДЫ (SC Style: 3.99f * Time / Duration)
+                if (particles[i].Type == 1)
+                {
+                    float lifeProgress = 1.0f - (particles[i].Lifetime / particles[i].MaxLifetime);
+                    int frame = (int)(3.99f * lifeProgress); // Дает кадры 0, 1, 2, 3
+                    frame = Math.Clamp(frame, 0, 3);
+
+                    // Вычисляем UV для сетки 2x2
+                    particles[i].UVOffset.X = (frame % 2) * 0.5f;
+                    particles[i].UVOffset.Y = (frame / 2) * 0.5f;
+                }
+
+                // 6. Затухание
                 float alpha = particles[i].Lifetime / particles[i].MaxLifetime;
                 Vector3 finalCol = particles[i].Color * Math.Min(alpha * 1.5f, 1.0f);
 
-                // --- ФИКС ЧЕРНЫХ ПАРТИКЛОВ (Берем свет чуть ВЫШЕ частицы) ---
-                int sun = world.GetSunLight((int)nextPos.X, (int)(nextPos.Y + 0.1f), (int)nextPos.Z);
-                int blk = world.GetBlockLight((int)nextPos.X, (int)(nextPos.Y + 0.1f), (int)nextPos.Z);
-
-                // Защита: чтобы даже ночью или в пещере они не были 100% черными (как дегтярные кляксы)
+                // 7. Освещение
+                int sun = world.GetSunLight(bx, by, bz);
+                int blk = world.GetBlockLight(bx, by, bz);
                 if (sun < 2 && blk < 2) sun = 2;
 
-                // Build Quad (Billboard)
+                // 8. Построение билборда
                 Vector3 pos = particles[i].Position;
                 float size = particles[i].Size;
                 int layer = particles[i].Layer;
@@ -224,7 +290,6 @@ namespace EarthBound.Graphics
                 Vector3 p3 = pos + camRight * size + camUp * size;
                 Vector3 p4 = pos - camRight * size + camUp * size;
 
-                // Записываем 4 вершины в плоский массив (Stride = 11 floats)
                 AddVertex(ref ptr, p1, u0, v1, layer, finalCol, sun, blk);
                 AddVertex(ref ptr, p2, u1, v1, layer, finalCol, sun, blk);
                 AddVertex(ref ptr, p3, u1, v0, layer, finalCol, sun, blk);
@@ -235,25 +300,22 @@ namespace EarthBound.Graphics
 
             if (activeCount == 0) return;
 
-            // Рендер
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo.ID);
             GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, ptr * sizeof(float), vertexData);
 
             shader.Bind();
             textureArray.Bind();
 
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0); // Важно для Default.vert
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
 
             Matrix4 model = Matrix4.Identity;
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
             GL.Disable(EnableCap.CullFace);
-
             vao.Bind();
             GL.DrawElements(PrimitiveType.Triangles, activeCount * 6, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
-
             GL.Enable(EnableCap.CullFace);
         }
 
