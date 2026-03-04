@@ -458,7 +458,7 @@ namespace EarthBound.World
             }
         }
 
-        public void TickLiquids(float dt)
+        public void TickLiquids(float dt, ParticleEmitter emitter = null)
         {
             liquidTimer += dt;
             if (liquidTimer < LIQUID_TICK_RATE) return;
@@ -487,7 +487,7 @@ namespace EarthBound.World
             return Chunks.ContainsKey(new Vector2i(cx, cz));
         }
 
-        private void ProcessSingleLiquidBlock(Vector3i pos)
+        private void ProcessSingleLiquidBlock(Vector3i pos, ParticleEmitter emitter = null)
         {
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
@@ -497,9 +497,6 @@ namespace EarthBound.World
 
             bool isSource = (currentData == 8);
 
-            // ===============================
-            // ФИКС БЕСКОНЕЧНОЙ ВОДЫ (ВЫСЫХАНИЕ)
-            // ===============================
             if (!isSource)
             {
                 bool hasSupport = false;
@@ -509,21 +506,19 @@ namespace EarthBound.World
                 if (GetBlock(up) == type)
                 {
                     byte upData = GetBlockData(up);
-                    if (upData == 0) upData = 8;
-                    if (upData >= currentData)
-                        hasSupport = true;
+                    if (upData == 0 || upData > 0) hasSupport = true; // Если сверху любая вода, мы живы
                 }
 
                 // 2. Проверяем соседей сбоку
                 if (!hasSupport)
                 {
-                    Vector3i[] sides =
+                    Vector3i[] sides = new Vector3i[]
                     {
                 pos + Vector3i.UnitX,
                 pos - Vector3i.UnitX,
                 pos + Vector3i.UnitZ,
                 pos - Vector3i.UnitZ
-            };
+                    };
 
                     foreach (var side in sides)
                     {
@@ -547,41 +542,47 @@ namespace EarthBound.World
                     if (currentData >= 8 || currentData <= 1)
                         SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
                     else
-                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData - 1)); // ФИКС: Вода должна убывать, а не расти!
+                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData - 1));
 
                     return;
                 }
+            }
 
-                // ===============================
-                // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
-                // ===============================
+            // ===============================
+            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
+            // ===============================
 
-                // 1. Проверяем вниз
-                Vector3i down = pos - Vector3i.UnitY;
-                BlockType downBlock = GetBlock(down);
+            // 1. Проверяем вниз
+            Vector3i down = pos - Vector3i.UnitY;
+            BlockType downBlock = GetBlock(down);
 
-                if (downBlock == BlockType.AIR ||
-                    downBlock == BlockType.DEAD_BUSH ||
-                    downBlock == BlockType.FLOWER_RED ||
-                    downBlock == BlockType.FLOWER_YELLOW ||
-                    downBlock == BlockType.SNOW_LAYER)
+            if (downBlock == BlockType.AIR ||
+                downBlock == BlockType.DEAD_BUSH ||
+                downBlock == BlockType.FLOWER_RED ||
+                downBlock == BlockType.FLOWER_YELLOW ||
+                downBlock == BlockType.SNOW_LAYER)
+            {
+                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
+
+                // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
+                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.25)
                 {
-                    SetBlockSimple(down.X, down.Y, down.Z, type, 7); // ФИКС: Падающая вода теперь течение (7), а не новый бесконечный источник (8)!
-                    return;
+                    emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
                 }
+                return;
+            }
 
-                // 2. Течем в стороны
-                int decay = (type == BlockType.LAVA) ? 2 : 1;
+            // 2. Течем в стороны
+            int decay = (type == BlockType.LAVA) ? 2 : 1;
 
-                if (currentData > decay)
-                {
-                    byte nextData = (byte)(currentData - decay);
+            if (currentData > decay)
+            {
+                byte nextData = (byte)(currentData - decay);
 
-                    FlowTo(pos + Vector3i.UnitX, nextData, type);
-                    FlowTo(pos - Vector3i.UnitX, nextData, type);
-                    FlowTo(pos + Vector3i.UnitZ, nextData, type);
-                    FlowTo(pos - Vector3i.UnitZ, nextData, type);
-                }
+                FlowTo(pos + Vector3i.UnitX, nextData, type);
+                FlowTo(pos - Vector3i.UnitX, nextData, type);
+                FlowTo(pos + Vector3i.UnitZ, nextData, type);
+                FlowTo(pos - Vector3i.UnitZ, nextData, type);
             }
         }
 

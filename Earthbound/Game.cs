@@ -42,6 +42,10 @@ namespace EarthBound
         TextRenderer textRenderer;
         SkyRenderer skyRenderer;
         WorldTime worldTime;
+        // particles
+        private ParticleEmitter particleEmitter;
+        private bool wasInWater = false;
+
         // --- AUDIO ---
         AudioSystem audio;
         float nextStepDistance = 0.0f;
@@ -422,6 +426,8 @@ namespace EarthBound
             savedWorlds = SaveManager.GetWorlds();
             skyRenderer = new SkyRenderer();
             worldTime = new WorldTime();
+            particleEmitter = new ParticleEmitter(shader, globalTextureArray);
+
             if (Settings.IsFullscreen)
             {
                 WindowState = WindowState.Fullscreen;
@@ -545,6 +551,21 @@ namespace EarthBound
                                 CurrentState = GameState.Dead;
                                 CursorState = CursorState.Normal;
                             }
+                            // --- ВОДА И ВСПЛЕСКИ ---
+                            float r = 0.25f;
+                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y + 0.2f, camera.position.Z) ||
+                                               world.IsWater(camera.position.X - r, camera.position.Y + 0.2f, camera.position.Z - r) ||
+                                               world.IsWater(camera.position.X + r, camera.position.Y + 0.2f, camera.position.Z + r);
+                            bool eyesInWater = world.IsWater(camera.position.X, camera.position.Y + 1.8f, camera.position.Z);
+                            bool isInLiquid = feetInWater || eyesInWater;
+
+                            if (isInLiquid && !wasInWater && camera.velocity.Y < -4.0f)
+                            {
+                                // Всплеск при жестком падении в воду
+                                particleEmitter.EmitSplash(camera.position, Math.Abs(camera.velocity.Y) * 0.3f);
+                                audio.PlayFootstep("water", camera.position, 1.0f);
+                            }
+                            wasInWater = isInLiquid;
                         }
 
                         // 2. Логика Огня и Лавы
@@ -794,6 +815,21 @@ namespace EarthBound
                                 float speedMultiplier = GetMiningSpeed(toolType, targetType);
 
                                 breakingTimer += dt * speedMultiplier;
+                                // --- ЧАСТИЦЫ ПРЯМО ВО ВРЕМЯ ЛОМАНИЯ БЛОКА ---
+                                if (new Random().NextDouble() < 0.12) // 12% шанс спавна каждый кадр
+                                {
+                                    int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
+                                    Vector3 blockColor = Vector3.One;
+
+                                    // ФИКС ЛИСТВЫ: Оставляем зеленым ТОЛЬКО траву. Листва будет своего цвета (белого зимой).
+                                    if (targetType == BlockType.GRASS) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
+
+                                    // Выталкиваем частицу на ту грань, по которой бьем
+                                    Vector3 spawnPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f)
+                                                       + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.55f;
+
+                                    particleEmitter.EmitDebris(spawnPos, layer, blockColor, 1); // Выпускаем 1 частицу
+                                }
                                 hitSoundTimer -= dt;
                                 if (hitSoundTimer <= 0)
                                 {
@@ -811,6 +847,11 @@ namespace EarthBound
                                         if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
                                         else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
                                     }
+                                    // --- ПАРТИКЛЫ ЛОМАНИЯ ---
+                                    int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
+                                    Vector3 blockColor = Vector3.One;
+                                    if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
+                                    particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor);
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
@@ -1365,7 +1406,7 @@ namespace EarthBound
             if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && world != null)
             {
                 world.TickFire((float)TIME_PER_TICK);
-                world.TickLiquids((float)TIME_PER_TICK);
+                world.TickLiquids((float)TIME_PER_TICK, particleEmitter);
                 // Передаем камеру и аудио!
                 world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);
             }
@@ -1543,6 +1584,9 @@ namespace EarthBound
                 // Enable SSBO mode for transparent chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+                // Рендер частиц (после воды, чтобы они не перекрывались)
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+                particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);
 
                 // Disable SSBO mode for clouds, outlines and everything else
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
