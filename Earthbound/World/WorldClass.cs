@@ -544,44 +544,44 @@ namespace EarthBound.World
                 // 3. Если подпитки нет — высыхаем
                 if (!hasSupport)
                 {
-                    if (currentData >= 8)
+                    if (currentData >= 8 || currentData <= 1)
                         SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
                     else
-                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData + 1));
+                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData - 1)); // ФИКС: Вода должна убывать, а не расти!
 
                     return;
                 }
-            }
 
-            // ===============================
-            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
-            // ===============================
+                // ===============================
+                // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
+                // ===============================
 
-            // 1. Проверяем вниз
-            Vector3i down = pos - Vector3i.UnitY;
-            BlockType downBlock = GetBlock(down);
+                // 1. Проверяем вниз
+                Vector3i down = pos - Vector3i.UnitY;
+                BlockType downBlock = GetBlock(down);
 
-            if (downBlock == BlockType.AIR ||
-                downBlock == BlockType.DEAD_BUSH ||
-                downBlock == BlockType.FLOWER_RED ||
-                downBlock == BlockType.FLOWER_YELLOW ||
-                downBlock == BlockType.SNOW_LAYER)
-            {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 8);
-                return;
-            }
+                if (downBlock == BlockType.AIR ||
+                    downBlock == BlockType.DEAD_BUSH ||
+                    downBlock == BlockType.FLOWER_RED ||
+                    downBlock == BlockType.FLOWER_YELLOW ||
+                    downBlock == BlockType.SNOW_LAYER)
+                {
+                    SetBlockSimple(down.X, down.Y, down.Z, type, 7); // ФИКС: Падающая вода теперь течение (7), а не новый бесконечный источник (8)!
+                    return;
+                }
 
-            // 2. Течем в стороны
-            int decay = (type == BlockType.LAVA) ? 2 : 1;
+                // 2. Течем в стороны
+                int decay = (type == BlockType.LAVA) ? 2 : 1;
 
-            if (currentData > decay)
-            {
-                byte nextData = (byte)(currentData - decay);
+                if (currentData > decay)
+                {
+                    byte nextData = (byte)(currentData - decay);
 
-                FlowTo(pos + Vector3i.UnitX, nextData, type);
-                FlowTo(pos - Vector3i.UnitX, nextData, type);
-                FlowTo(pos + Vector3i.UnitZ, nextData, type);
-                FlowTo(pos - Vector3i.UnitZ, nextData, type);
+                    FlowTo(pos + Vector3i.UnitX, nextData, type);
+                    FlowTo(pos - Vector3i.UnitX, nextData, type);
+                    FlowTo(pos + Vector3i.UnitZ, nextData, type);
+                    FlowTo(pos - Vector3i.UnitZ, nextData, type);
+                }
             }
         }
 

@@ -361,8 +361,8 @@ namespace EarthBound.World
                 float frac = cleanZ - layer;
                 uint isWater = (frac > 0.05f) ? 1u : 0u;
 
-                // --- РАСЧЕТ НАПРАВЛЕНИЯ ТЕЧЕНИЯ ---
-                uint flowData = 5; // По умолчанию (без течения, центр)
+                // --- FLOW CALCULATION ---
+                uint flowData = 5; // Default center
                 if (isWater == 1u)
                 {
                     int bx = (int)MathF.Floor(p.X - Position.X);
@@ -372,13 +372,12 @@ namespace EarthBound.World
                     if (bx >= 0 && bx < SIZE && by >= 0 && by < HEIGHT && bz >= 0 && bz < SIZE)
                     {
                         byte myData = chunkBlocks[GetIndex(bx, by, bz)].Data;
-                        byte myLevel = myData == 0 ? (byte)8 : myData; // 8 = источник
+                        byte myLevel = myData == 0 ? (byte)8 : myData;
 
-                        if (myLevel < 8) // Если вода течет (ручей)
+                        if (myLevel < 8)
                         {
                             int fx = 0, fz = 0;
 
-                            // Проверяем соседей. Вода течет ОТ большего уровня К меньшему.
                             byte pX = bx > 0 ? chunkBlocks[GetIndex(bx - 1, by, bz)].Data : (byte)0;
                             byte nX = bx < SIZE - 1 ? chunkBlocks[GetIndex(bx + 1, by, bz)].Data : (byte)0;
                             byte pZ = bz > 0 ? chunkBlocks[GetIndex(bx, by, bz - 1)].Data : (byte)0;
@@ -394,12 +393,10 @@ namespace EarthBound.World
                             if (pZ > myLevel) fz += 1;
                             if (nZ > myLevel) fz -= 1;
 
-                            // Пакуем вектор от -1 до 1 в 4 бита
                             flowData = (uint)((fx + 1) | ((fz + 1) << 2));
                         }
                     }
                 }
-                // ------------------------------------
 
                 uint r = (uint)Math.Clamp(c.X * 15f, 0, 15);
                 uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
@@ -408,7 +405,6 @@ namespace EarthBound.World
                 uint bl = (uint)Math.Clamp(l.Y, 0, 15);
 
                 finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30);
-                // Прячем течение (flowData) в свободные 4 бита (28-31)
                 finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20) | (flowData << 28);
             }
             uint[] finalWaterIndices = ts_waterIndices.ToArray();

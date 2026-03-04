@@ -14,6 +14,8 @@ out vec3 vertColor;
 out vec2 lightLevels;
 out vec3 fragWorldPos;
 
+// Use 'flat' to prevent interpolation of flags and bitwise data
+flat out vec2 waterFlow;
 flat out int isAnimated;
 
 uniform mat4 model;
@@ -32,7 +34,7 @@ void main()
     vec2 light;
 
     if (useSSBO == 1) {
-
+        // Unpack SSBO data
         uvec2 data = vertices[gl_VertexID];
         uint d0 = data.x;
         uint d1 = data.y;
@@ -50,6 +52,10 @@ void main()
         float sl = float((d1 >> 12) & 0xFu);
         float bl = float((d1 >> 16) & 0xFu);
         layer = float((d1 >> 20) & 0xFFu);
+        
+        // Extract water flow direction from bits 28-31
+        uint rawFlow = (d1 >> 28) & 0xFu;
+        waterFlow = vec2(float(rawFlow & 3u) - 1.0, float((rawFlow >> 2) & 3u) - 1.0);
 
         pos = chunkPos + vec3(lx, ly, lz);
         col = vec3(r, g, b);
@@ -57,12 +63,13 @@ void main()
 
         if (isWater == 1u) {
             isAnimated = 1;
+            // Apply physical wave offset
             pos.y += sin(pos.x * 2.0 + time * 1.5) * 0.04 * cos(pos.z * 2.0 + time * 1.2);
         } else {
             isAnimated = 0;
         }
     } else {
-
+        // Standard rendering for entities, items, etc.
         pos = aPosition;
         u = aTexCoord.x;
         v = aTexCoord.y;
@@ -71,12 +78,16 @@ void main()
         float fractPart = fract(aTexCoord.z);
         if (fractPart > 0.05 && fractPart < 0.15) {
             isAnimated = 1;
+            // Apply physical wave offset for items
             pos.y += sin(pos.x * 2.0 + time * 1.5) * 0.04 * cos(pos.z * 2.0 + time * 1.2);
         } else {
             isAnimated = 0;
         }
         col = aColor;
         light = aLight;
+
+        // Prevent undefined behavior for non-SSBO objects
+        waterFlow = vec2(0.0); 
     }
 
     vec4 worldPosition = vec4(pos, 1.0) * model;
