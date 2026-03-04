@@ -478,7 +478,7 @@ namespace EarthBound.World
                 }
             }
 
-            foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos);
+            foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos, emitter);
         }
         public bool IsChunkLoaded(int x, int z)
         {

@@ -551,22 +551,24 @@ namespace EarthBound
                                 CurrentState = GameState.Dead;
                                 CursorState = CursorState.Normal;
                             }
-                            // --- ВОДА И ВСПЛЕСКИ ---
-                            float r = 0.25f;
-                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y + 0.2f, camera.position.Z) ||
-                                               world.IsWater(camera.position.X - r, camera.position.Y + 0.2f, camera.position.Z - r) ||
-                                               world.IsWater(camera.position.X + r, camera.position.Y + 0.2f, camera.position.Z + r);
-                            bool eyesInWater = world.IsWater(camera.position.X, camera.position.Y + 1.8f, camera.position.Z);
-                            bool isInLiquid = feetInWater || eyesInWater;
-
-                            if (isInLiquid && !wasInWater && camera.velocity.Y < -4.0f)
-                            {
-                                // Всплеск при жестком падении в воду
-                                particleEmitter.EmitSplash(camera.position, Math.Abs(camera.velocity.Y) * 0.3f);
-                                audio.PlayFootstep("water", camera.position, 1.0f);
-                            }
-                            wasInWater = isInLiquid;
                         }
+
+                        // --- ВОДА И ВСПЛЕСКИ (Теперь всегда проверяется!) ---
+                        float rSplash = 0.25f;
+                        bool feetInWater = world.IsWater(camera.position.X, camera.position.Y + 0.2f, camera.position.Z) ||
+                                           world.IsWater(camera.position.X - rSplash, camera.position.Y + 0.2f, camera.position.Z - rSplash) ||
+                                           world.IsWater(camera.position.X + rSplash, camera.position.Y + 0.2f, camera.position.Z + rSplash);
+                        bool eyesInWater = world.IsWater(camera.position.X, camera.position.Y + 1.8f, camera.position.Z);
+                        bool isInLiquid = feetInWater || eyesInWater;
+
+                        if (isInLiquid && !wasInWater && camera.velocity.Y < -4.0f)
+                        {
+                            // Всплеск при жестком падении в воду (радиус зависит от скорости)
+                            // Поднимаем точку спавна на +0.6 по Y, чтобы всплеск был НАД поверхностью воды
+                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.6f, 0), Math.Abs(camera.velocity.Y) * 0.3f);
+                            audio.PlayFootstep("water", camera.position, 1.0f);
+                        }
+                        wasInWater = isInLiquid;
 
                         // 2. Логика Огня и Лавы
                         Vector3 pPos = camera.position;
@@ -651,7 +653,7 @@ namespace EarthBound
                         if (camera.WalkDistance > nextStepDistance)
                         {
                             nextStepDistance = camera.WalkDistance + 2.5f;
-                            bool feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
+                            feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
 
                             if (feetInWater)
                             {

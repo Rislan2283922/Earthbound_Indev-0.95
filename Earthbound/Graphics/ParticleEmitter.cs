@@ -96,16 +96,18 @@ namespace EarthBound.Graphics
                 float strength = 2.0f;
                 particles[idx] = new Particle
                 {
-                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * 0.5f,
-                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.8f + 0.2f, (float)rnd.NextDouble() - 0.5f) * strength,
-                    Lifetime = (float)rnd.NextDouble() * 1.5f + 0.5f,
-                    MaxLifetime = 2.0f,
-                    Size = (float)rnd.NextDouble() * 0.04f + 0.02f,
-                    Color = baseColor * ((float)rnd.NextDouble() * 0.2f + 0.8f),
-                    Layer = layer,
-                    UVOffset = new Vector2(rnd.Next(0, 4) * 0.25f, rnd.Next(0, 4) * 0.25f), // Кусочек текстуры блока
-                    UVScale = new Vector2(0.25f, 0.25f),
-                    Gravity = 15.0f,
+                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.5f,
+                    // Скорость Y теперь отрицательная, капли должны ПАДАТЬ вниз, а не прыгать
+                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, -((float)rnd.NextDouble() * 1.0f + 0.5f), (float)rnd.NextDouble() - 0.5f),
+                    Lifetime = (float)rnd.NextDouble() * 0.4f + 0.2f,
+                    MaxLifetime = 0.6f,
+                    // Увеличили размер капель
+                    Size = (float)rnd.NextDouble() * 0.05f + 0.03f,
+                    Color = new Vector3(0.6f, 0.8f, 1.0f),
+                    Layer = textureArray.GetOrLoadLayer("blocks/liquids/light_water.png"),
+                    UVOffset = new Vector2(0, 0),
+                    UVScale = new Vector2(1, 1),
+                    Gravity = 5.0f, // Чуть усилили гравитацию
                     IsActive = true
                 };
             }
@@ -122,11 +124,12 @@ namespace EarthBound.Graphics
                 particles[idx] = new Particle
                 {
                     Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.8f,
-                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 1.5f + 0.5f, (float)rnd.NextDouble() - 0.5f) * strength,
+                    // Выталкиваем сильнее вверх (от 1.0 до 2.5), чтобы они выпрыгивали из воды
+                    Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 1.5f + 1.0f, (float)rnd.NextDouble() - 0.5f) * strength,
                     Lifetime = (float)rnd.NextDouble() * 0.5f + 0.2f,
                     MaxLifetime = 1.0f,
-                    // Reduced splash size
-                    Size = (float)rnd.NextDouble() * 0.03f + 0.015f,
+                    // Увеличили размер в 3-4 раза!
+                    Size = (float)rnd.NextDouble() * 0.08f + 0.05f,
                     Color = new Vector3(0.5f, 0.7f, 1.0f),
                     Layer = textureArray.GetOrLoadLayer("blocks/liquids/light_water.png"),
                     UVOffset = new Vector2(0, 0),

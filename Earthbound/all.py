@@ -46,7 +46,7 @@ with open(OUTPUT_FILE, "w", encoding="utf-8") as out:
                 out.write(REPLACEMENT_TEXT + "\n")
             else:
                 try:
-                    with open(full_path, "r", encoding="utf-8") as f:
+                    with open(full_path, "r", encoding="utf-8", errors="ignore") as f:
                         out.write(f.read())
                 except:
                     out.write("[ERROR: не удалось прочитать файл]\n")
