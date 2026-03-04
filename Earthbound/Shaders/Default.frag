@@ -47,6 +47,8 @@ void main()
     // Round layer to avoid graphic artifacts
     myUV.z = round(myUV.z);
 
+    vec4 texColor;
+
     // IF THIS IS WATER - ignore broken UV from chunk and generate our own
     if (isAnimated == 1 && isCrack == 0)
     {
@@ -66,17 +68,39 @@ void main()
             waterUV = fragWorldPos.xy; // Front / Back
         }
 
-        // Add wave effect and flow
+        // Add wave effect and flow (Kept your original waving!)
         float wave = sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + 
                      cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
         waterUV.x += wave;
         waterUV.y -= time * 0.3; 
 
-        // Overwrite UV, keep correct texture layer
-        myUV.xy = fract(waterUV);
-    }
+        // Smooth Atlas Animation (SC Style)
+        float animSpeed = 6.0; // FPS of the water animation
+        float frameTime = time * animSpeed;
+        int currentFrame = int(floor(frameTime)) % 6; 
+        int nextFrame = (currentFrame + 1) % 6;
+        float blendFactor = fract(frameTime);
 
-    vec4 texColor = texture(textureArray, myUV);
+        // Sample two consecutive layers
+        vec3 uv1 = vec3(fract(waterUV), myUV.z + float(currentFrame));
+        vec3 uv2 = vec3(fract(waterUV), myUV.z + float(nextFrame));
+
+        vec4 texColor1 = texture(textureArray, uv1);
+        vec4 texColor2 = texture(textureArray, uv2);
+
+        // Crossfade
+        texColor = mix(texColor1, texColor2, blendFactor);
+
+        // Color tint for grayscale atlas (SC Blue) and base transparency
+        vec3 scWaterColor = vec3(0.1, 0.45, 0.85);
+        texColor.rgb *= scWaterColor;
+        texColor.a *= 0.85; 
+    }
+    else
+    {
+        // Standard static blocks
+        texColor = texture(textureArray, myUV);
+    }
 
     if (texColor.a < 0.1 && isCrack == 0) discard;
 

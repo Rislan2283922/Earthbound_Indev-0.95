@@ -94,7 +94,7 @@ namespace EarthBound.World
             _blockPaths[BlockType.BOOKSHELF][Faces.BOTTOM] = "blocks/wood/planks.png";
 
             // --- FLUIDS & FIRE ---
-            AssignAll(BlockType.WATER, "blocks/liquids/water.png");
+            AssignAll(BlockType.WATER, "blocks/liquids/light_water.png");
             AssignAll(BlockType.LAVA, "blocks/liquids/lava.png");
             AssignAll(BlockType.FIRE, "blocks/fire/fire_0.png");
 

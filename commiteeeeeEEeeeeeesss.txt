@@ -1,0 +1,914 @@
+
+C:\Users\Rb\source\repos\Earthbound>git log
+commit 8c8f81c7d5be59a80e088d90ef909c917db285ce (HEAD -> master)
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Mar 4 00:31:33 2026 +0500
+
+    фикс воды + оптимизация 12 чанков
+
+commit e3791590f50e356cb7679e0824bda4b38ea36e69
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Mar 3 19:30:50 2026 +0500
+
+    До Vertex Pulling
+
+commit cfce77bc7ce935b2d024c67f6353ea8ef8ce08ee
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Mar 3 18:30:17 2026 +0500
+
+    ДО сильных оптимизаций баг песка и листвы
+
+commit 02c22e76a18a76192cbcc4a0030809965e7ce97c
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Mar 3 16:30:15 2026 +0500
+
+    ДЕЛО В Update ДО фикса Спирали смерти - Spiral of death
+
+commit 9cb4a85e9e16718ecca97600348c61e9c7f7fd91
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Mar 3 15:57:18 2026 +0500
+
+    до оптимизации + свинья не нужная
+
+commit 916b494780e4b440218271a848f109dd9856fb75
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 21:01:37 2026 +0500
+
+    ОПТИМИЗАЦИЯ но подозрительный chunk.cs
+
+commit a24962d21015967ad23cf4408a156aade277d39c
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 20:25:57 2026 +0500
+
+    До оптимизации
+
+commit 0e45ad9676841e5c82462c558e0e6a295d033399
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 15:52:41 2026 +0500
+
+    Норм настройки увеедомлений нема
+
+commit cb5b314296b264309551eb848f13e76f467fd9b6
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 14:59:06 2026 +0500
+
+    Норм облака ДО апдейта настроек и заготовки увеедомлений
+
+commit 4c2784a5c73ae85e963e7c5f3f850c945ca09d75
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 14:24:26 2026 +0500
+
+    До новых облаков (механика с minetest-luanti
+
+commit 2f76ba17cbf5892b84d041f20fcf7f7b22e76624
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 13:38:14 2026 +0500
+
+    хуета сломанная
+
+commit a43ff91c1d90555cb109845bab2adbe63303c437
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 00:47:46 2026 +0500
+
+    ебанутые облака
+
+commit 78e0b3d9f6da755400b94eff9549539b3e2c6165
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Mar 2 00:26:22 2026 +0500
+
+    сетка
+
+commit 6b46f5e9138c4f4f24c1b70f1ff630d192922ebf
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 20:55:42 2026 +0500
+
+    До облаков и entity
+
+commit aa5982544d300b65e4138caf9e7678af1a8b84a0
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 17:38:19 2026 +0500
+
+    СТАБИЛЬНАЯ ВЕРСИЯ ФИКС ЛИСТВЫ НО НОВАЯ ПРОБЛЕМА ВСЕ ЧЕРНОЕ ну почти все
+
+commit 5c3ae2a5fabfbd40558fc5ab852cc247ecf360ee
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 17:28:41 2026 +0500
+
+    Новое освещение Фикс теней ДО Фикса листвы и твердых теней
+
+commit f7a86a6990940ee296f51e00bb77e93c629c32cd
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 16:55:02 2026 +0500
+
+    Фулл замена освещения + ВОЗМОЖНО фикс иконок
+
+commit a36d40e647b7a3a8c0c30bfc50dd3aea8e9d1f76
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 15:19:58 2026 +0500
+
+    ДО фикса освещения
+
+commit 08201a7d80e070fa52ef06171c8fee540b15d0a0
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 14:53:29 2026 +0500
+
+    до фикса темноты
+
+commit 2b4b22ddf4f94bf71fd1f86e7057d1686c48b948
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 13:50:29 2026 +0500
+
+    хуета вода
+
+commit b8b6e8eb5ce6f1e93df64e872eb4ffd204e53dd6
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 01:37:07 2026 +0500
+
+    AO + волны у воды + недо фикс Стабильная версия на 01.03.2026 1:37
+
+commit 32746a89a6a2bb438d7658b4a7f04aa7634378c1
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Mar 1 01:15:53 2026 +0500
+
+    ДО AO СТАБИЛЬНАЯ ВЕРСИЯ
+
+commit 6a884cee10ec2a785cd2dc53b3eef1af089b25f0
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 17:44:30 2026 +0500
+
+    Мини оптимизация
+
+commit 7dcfb7fa57d1f76e2cbbd0dfd0f720a512796af8
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 16:55:43 2026 +0500
+
+    мини оптимизацияя
+
+commit 42334d31fc1fe5b23d7074be44a112df6ce208f7
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 16:45:22 2026 +0500
+
+    До оптимизации
+
+commit ebfb054ae912e0072d4919d322f8c415b1ba8b3e
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 16:28:07 2026 +0500
+
+    РЕАЛЬНО до дебага
+
+commit a83bca17ab44a9d5db337276bbeb1666c75f7253
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 16:15:53 2026 +0500
+
+    ДО дебага
+
+commit 099e3109f5e5d08cc65b6d5765a546d3cf5ba8d2
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 15:04:39 2026 +0500
+
+    фикс до музыки
+
+commit ae6e6e41453c42d67acb23b20de3a98794880746
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 14:41:38 2026 +0500
+
+    Фикс генерации НЕПОНЯТНАЯ ЗАЩИТА СПАВНА
+
+commit 11b03b3f9eab66c9dd0c84000911e340285778b8
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Feb 28 01:35:40 2026 +0500
+
+    до пизды
+
+commit 9777b675835445e64a52bfb2bac8f4c17c3f7a6e
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Feb 27 19:52:01 2026 +0500
+
+    баг инфекции
+
+commit 116deda9d6fcad06ab77392cfc2d0218fe604c6b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Feb 27 18:49:34 2026 +0500
+
+    недоделанный ебаный инвентарь hud select bug
+
+commit aa34186153bea50698dbd4e16bdd868ac00d82f8
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Feb 25 14:49:03 2026 +0500
+
+    до долбаебизма
+
+commit a16a12fb9c15a0ae16bbb41ad2d4b7bffbe48956
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Jan 26 16:23:01 2026 +0500
+
+    камбек мб
+
+commit b0d57fc317d0bdf70852e028978f8bda4fcfe16f
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Jan 7 04:17:41 2026 +0500
+
+    ну и хуйня
+
+commit 4051fa10c5b3eb17eec1483ad6fe9057af2cce06
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Jan 7 03:14:52 2026 +0500
+
+    хуево чета
+
+commit 92eabccc99520edfdedda7dd369d523a83e2570b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 21:06:32 2025 +0500
+
+    до пизды
+
+commit 71d9bb08793bf2fb5d3d186d62f229139fd4f3e9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 19:52:32 2025 +0500
+
+    ФИНАЛЬНЫЙ ФИКС ДО МОБОВ
+
+commit 937f8e32af1065e8844491c7df7b25228bc2d3a6
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 19:10:43 2025 +0500
+
+    ФИКС БАГОВ ПЕЩЕРЫ НОВЫЕ ПРЕДМЕТЫ
+
+commit 0f3008c2ae94a7a37560e77f124154c27e303465
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 17:02:55 2025 +0500
+
+    Руды не добавлены Но дохуя новых предметов
+
+commit a9758f6f8ad22ca2cf187ea360d6665b5f895a7a
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 16:50:23 2025 +0500
+
+    НОРМ ИНВЕНТАРЬ + МАТЕРИАЛЫ ДО ПИЗДЕЦААА + Мб обнова руд будет
+
+commit f54e9dc4d2129c3b8e8570e380edba61bb2bd3d1
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 14:45:01 2025 +0500
+
+    Норм музыка вроде БЫ
+
+commit c65a16cd51728bac049e4d230b3ac56ba9ba7ffd
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 28 00:12:08 2025 +0500
+
+    Баги
+
+commit 695a72dafcd2e936cc9ca2303bd188100798e077
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 23:11:14 2025 +0500
+
+    До музыки
+
+commit 7ae7ca1e5d1d3daa4150354893471a180bc6f0ce
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 20:51:47 2025 +0500
+
+    Фикс иконки
+
+commit 1e485a22b03bb3ca587ac6366443f12d3d71a905
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 18:12:39 2025 +0500
+
+    ФИКС Колизии ступенек - кастом блоков
+
+commit 01a4eb706c930116a8f732d9d3a07a0a1c5d13ed
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 15:47:35 2025 +0500
+
+    Фикс ледянных озер
+
+commit aef22e4d9b84449f4b647c6d35b9f97515c206ce
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 15:12:57 2025 +0500
+
+    Обновление генерации
+
+commit c1e54dfd92bc72ce716260d2e2a603265bdfa5c5
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 14:40:51 2025 +0500
+
+    Утопия
+
+commit 91d37daed73ac843433d5a1aef1ad6ecf1137a7b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 14:35:29 2025 +0500
+
+    Новая генерация
+
+commit 84530eaef41b82650b0f6d3e81d835f4128c46b6
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 14:07:06 2025 +0500
+
+    Норм версия ФИКС багов будет
+
+commit 6aaf9b315cc7659ff8cd56a5e49ef08a123f2eb4
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 03:52:13 2025 +0500
+
+    НОРМЕК тики есть баги есть Ватер принт + фпс + корды чат gemeni чекнуть надо
+
+commit 5a1130e776ad1b68e795f839184afcfe23bc53f1
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 27 00:21:11 2025 +0500
+
+    христмас нахуй
+
+commit 4cce90855cfd11a07c2287e68fc993c6ec2eb940
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 23:19:39 2025 +0500
+
+    Норм?
+
+commit 1ab7b1953e9f4e47f4a306424bffbcb107bcd7bb
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 21:49:40 2025 +0500
+
+    БАГ ВОДЫ И РУКИ
+
+commit b61ad34fb8cbb16df8f46027e66688a9e37dfde4
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 20:45:41 2025 +0500
+
+    Норм вроде ?
+
+commit 0dfbdab451d97b3ee9b9899a27d7138dbc1ae233
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 20:36:15 2025 +0500
+
+    Неизвестно
+
+commit 0c6120d9362dd73d3e533a7e3359be8552239ed9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 20:18:57 2025 +0500
+
+    пидр
+
+commit 5349922acfd59468cd1fb0c4fc13aab02425ccf4
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 19:46:14 2025 +0500
+
+    Тех обнова + Возможно тики
+
+commit 5d423a7297df07d2cb2c6c02e9d5df1f90e3cbe4
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 19:22:33 2025 +0500
+
+    ЩИЩ
+
+commit 50866868a0e154d5d0b94d84715677735ae26a2b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 18:59:23 2025 +0500
+
+    нормек
+
+commit 2b6cfa237661021a9b2f4583cbc23c55e24c9e02
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 18:25:17 2025 +0500
+
+    50 на 50
+
+commit 3a1252d74cb620efa35622f24994782491900ba1
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 18:03:39 2025 +0500
+
+    неудачна
+
+commit 5f487f3699fd0186dd7bc7c33739ad79bb873d47
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 17:46:35 2025 +0500
+
+    ДО ФИКСА
+
+commit e59b366520ba983214fdb64f0d372054dd0f9979
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 17:38:22 2025 +0500
+
+    ИДЕАЛЬНО Но цветы хуйня и лед не прозрачный
+
+commit a3914d1e83e38727e3378d5aaecd154ed581c4ee
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 16:08:56 2025 +0500
+
+    beefore shit
+
+commit 99a2db7a08a6ccfb0f9e7d5fe3dee546d678a409
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 13:13:31 2025 +0500
+
+    НОРМЕК до биомов
+
+commit 53bc4972e8acc5b4e8b7b39fb0ced9b43c57bcaf
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 13:11:07 2025 +0500
+
+    ФЛАк фак
+
+commit 801e10fab72fda2280fe177cde67782f87646010
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 01:53:15 2025 +0500
+
+    до пизды
+
+commit 3c9294179ad488d14f6b98dca2821a7e40bb0172
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 01:27:41 2025 +0500
+
+    ФИКС Камеры!
+
+commit 94d115fe575c01866d769c219dd6f3c46af83ffb
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 01:02:32 2025 +0500
+
+    НОРМ ВЕРСИЯ попытка фикса бага камеры
+
+commit d988930af02769e6874a4e114f013d781254e123
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 00:50:02 2025 +0500
+
+    шиза
+
+commit 9c216bf0fa20878de3d2777ffeaa112ffbd49768
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Fri Dec 26 00:03:23 2025 +0500
+
+    Light engine
+
+commit 1b23f69bb7c2be215c84a314ae9cc0536263f76d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 23:57:57 2025 +0500
+
+    7 ошибок
+
+commit 4010332b1608a8e33197340213a7cbbfa7821a3b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 23:15:38 2025 +0500
+
+    НОВОЕ ВСЕ
+
+commit c325ef5f7a43b77a6cb95116b3d6357808cdc42b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 18:38:02 2025 +0500
+
+    До удаления атласа
+
+commit 2aaf13cbc78719a19c1a5b1f1a55033f711d5d35
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 17:49:08 2025 +0500
+
+    До очередной шизы все еще мерцание
+
+commit 2ec72e6f460d270d7554ccdaddbcdb4e79de42e6
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 17:26:31 2025 +0500
+
+    Новый чат
+
+commit 0c57987c7395e3025b846ea1cdf79d7af3f1e412
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 04:44:35 2025 +0500
+
+    баги ФИКСАНИ
+
+commit acdf64f8a92dd6613a5fd78f98819fbb07f1602d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 03:49:46 2025 +0500
+
+    [p
+
+commit f072fdc7e3d1c547d46de3177f74de380508ef38
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 03:36:09 2025 +0500
+
+    Отображение блоков
+
+commit 187be68ee204c45926d838b2e691582779831474
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 01:05:04 2025 +0500
+
+    Не удачный фикс
+
+commit 6b30ce4f17b65c8e04b26fec9c3dfc9feaae85e9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Thu Dec 25 00:18:28 2025 +0500
+
+    до шизы очередной
+
+commit e52b6ac45b0a9184d433b76281b7209cd3393db8
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Dec 24 23:55:49 2025 +0500
+
+    бета тест ебаный атлас я ебал
+
+commit 3c351d971370ac302d2226d1e22ad2e3ec27bfe7
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Dec 24 23:35:15 2025 +0500
+
+    Атлас и all.txt
+
+commit 35568954aedcf8c83e37cbb9dc547f0dd17f7b47
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Dec 24 22:05:14 2025 +0500
+
+    Фикс багов НОВАЯ ВЕРСИЯ!
+
+commit 20c850a2c6cda0d64e911ba7167ecfce2a398813
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Dec 24 21:31:16 2025 +0500
+
+    Множество багов + упрощения + ЗВУКИ
+
+commit d53f6f43e35732ba681cd54745fbfb0452f30035
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Wed Dec 24 20:38:10 2025 +0500
+
+    Юр безопасность + Звуки!
+
+commit fe2a49fa4ddbf281c02d7449b30ad6e8c7b1c040
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Dec 23 22:52:47 2025 +0500
+
+    Новый атлас + all.txt
+
+commit de67b870493b7a39280f3885e92c1bc1f68bc9f9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Dec 23 19:56:12 2025 +0500
+
+    Окончание бета теста НОВЫЙ АТЛАС
+
+commit 86097687eb8a83447fc42716a4fac2c6711efe02
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Dec 23 19:21:55 2025 +0500
+
+    начало бета теста 1 ошибка
+
+commit f820299ae680941aa749f0adde78cf5022fd0491
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Dec 23 19:16:32 2025 +0500
+
+    Новый ресурс пак БЕТА ТЕСТ
+
+commit a2d418ed5370c113d7bdbf4611aeda1115a28947
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Tue Dec 23 15:38:40 2025 +0500
+
+    до нового атласа норм all.txt
+
+commit b276927a2cc3c38aa2766072bfebb19cf9480990
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 23:30:57 2025 +0500
+
+    Вроде оптимизация размера чанков ой веса
+
+commit 837292daf19843941e91b6396ebed4b88d031090
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 23:22:21 2025 +0500
+
+    фикс бага текста
+
+commit bbcb852f49a83eda29c40aaf2bde7f71147c6ccb
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 23:16:26 2025 +0500
+
+    Норм версия ТОК ЩЯС ЗАМЕТИЛ ебать как много весит мир ебанутся
+
+commit df4edad839007853474166e772667e6d39e8f456
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 22:58:13 2025 +0500
+
+    оптимизированная версияя
+
+commit 3adce3ff1c5d786a4e96786c6b2f9ff94d78f71d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 22:42:10 2025 +0500
+
+    с all.txt обновленным основа
+
+commit de675103c194a7a6c6fcbb1b5684044f9b623928
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 21:36:15 2025 +0500
+
+    До дебага Фикс стыков воды - нету фикса камеры
+
+commit 366cd1931c034e01fc14991a8cd71ad49fcbf5b9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 21:27:49 2025 +0500
+
+    Баг стыков воды + Физика воды + Новые деревья + Вода не на sea level
+
+commit 0564983d317ff1864e192fa931d89bc702e297a1
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 20:50:37 2025 +0500
+
+    Система суток Фикс багов 2-3~ Добавление освещения - Убран дебаг + Норм текстура оверлея
+
+commit 75968107c1aea325a7cf66c7fe6d29366fccf299
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 20:33:47 2025 +0500
+
+    Не те пиксели
+
+commit 7ccafbcbcdd58e2c67d7bcc033f22d5eecf13bbc
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 20:18:10 2025 +0500
+
+    До фикса луны - черного куба
+
+commit ba0b711232ed103a2dfb677796d9f133330f39f9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 20:10:15 2025 +0500
+
+    Фикс неба - солнца - отсутсвует луна
+
+commit 6a10483c003e86f7d840c7b908b8c72adaf869bf
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 19:47:20 2025 +0500
+
+    Ошибки Simplefied
+
+commit d2e871e0ca058007355ae68147e23a72e10a6f17
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 19:32:18 2025 +0500
+
+    Попытка фикса камеры упрощенно
+
+commit 526ee07aef27a785a95b910541ea245553a8f284
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 18:06:08 2025 +0500
+
+    Нормальная иконка
+
+commit 9344635747eac3988c0646cebe4c468aeca48066
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 17:18:51 2025 +0500
+
+    ПОСЛЕ Миграции на earthbound
+
+commit f465abed8c478ba199f3141eb1bc1c4151395b85
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 16:52:31 2025 +0500
+
+    Фикс иконки + До изменения имени проекта
+
+commit 3f09c4ac07c23867e22a967dd7021be878183bd5
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 16:45:21 2025 +0500
+
+    chatgpt фиксанул регионы
+
+commit 941f14b64162e40194a77ae46eeb321cbc56bcc9
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 16:18:57 2025 +0500
+
+    Хз регионы не фикснуты
+
+commit f86278b009afe35bc30a9d3e2cbd8b2809d394ed
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 02:32:43 2025 +0500
+
+    баг с регионами НЕТ СОХРАНЕНЯИЯ РЕГИОНОВ провал в пустоту
+
+commit be84b9fde95855fe8e6a88f3436a1d4ad9c48509
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 02:25:27 2025 +0500
+
+    3 ошибки Попытка исправления слотов итп
+
+commit 5a4a9b32540496e4c47da466f73dda82548738dd
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 02:22:23 2025 +0500
+
+    Нормальная иконка блоков - Баг с сохранением блоков измененных + Пофикшен баг с YOU DIED который был до этого не на месте
+
+commit a3f3b4435a73b8c68c990feeab831e7154c4d8d0
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 02:09:45 2025 +0500
+
+    хз вроде фикс блоков и сетки и добавление панельки
+
+commit 68388c9097b2e0cee2454dc043fbf06f23b5eb78
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 01:46:20 2025 +0500
+
+    Норм ХП
+
+commit 0e4067d4ca1a7417bdce4a2ff11fb17b116e0988
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Mon Dec 22 01:17:06 2025 +0500
+
+    3 попытка добавить хп
+
+commit 0296e9b2cc1ae8d5b7b60a2cc88d8767ab195dc5
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 23:51:56 2025 +0500
+
+    Подготовка к ХУЙНЕ
+
+commit bb9a624a0132d677460dadffaa3fb0d14ebb0394
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 20:50:26 2025 +0500
+
+    Фикс двойных миров
+
+commit e29e85a5796905831e16befa421581440e80ecaa
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 20:31:30 2025 +0500
+
+    Хз Фикс двоных миров
+
+commit 38f91e277f5255bfaf7f08070e217fb1e457bbbb
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 19:55:16 2025 +0500
+
+    Месиво бывшее
+
+commit 269511c170ccd9c45e0ad018442793f8a20907a2
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 19:42:35 2025 +0500
+
+    Неудачный фикс камеры
+
+commit 6ff47c019966db215ae5aee08b6422943f902847
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 18:46:07 2025 +0500
+
+    Не грузит иконку ФИКС Сохранение предметов - изменений
+
+commit 8449b859d8106d58f569b4b1fa49f5ae01d3bb5f
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 17:41:57 2025 +0500
+
+    Gemeni Хотбар фикс размеров
+
+commit d23ce55b10a2eaf7118c30c5cb8f70e48114647d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 12:02:54 2025 +0500
+
+    Квадрат Анимация
+
+commit 8ab34e930b4ddc4676baaf37f2c9b7e139f8ca14
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 11:25:13 2025 +0500
+
+    Сломанный шейдер
+
+commit 3ebbf07f3bf17ff27a2e98bfebacf6085916bddd
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 11:18:57 2025 +0500
+
+    Земля перед ебалом
+
+commit d7cc5ddbc85769ca5ab413531a6933b12080e5ac
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 10:34:24 2025 +0500
+
+    SEED FIX Last version
+
+commit b3af7d21c0971c43c772b525a71480648965bcc6
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sun Dec 21 10:30:57 2025 +0500
+
+    Мир не соотвествует сиду
+
+commit ab434b532b4a2bcee583654fabea52df45ec600b
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 22:14:02 2025 +0500
+
+    Нормальное меню + Нормальное сохранение - Нету сохранение статы персонажа - нету сохранения координат игрока + Бег на шифт
+
+commit c05aeec8d7f116aebbca63379049e87464c2da6f
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 21:27:26 2025 +0500
+
+    Нормальное меню + Нормальное сохранение - Нету сохранение статы персонажа - нету сохранения координат игрока
+
+commit f1f79778af583874fd033b74e17449c13ec8cb53
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 20:56:50 2025 +0500
+
+    Regions update
+
+commit 2bb7d04961edbb80f819677d46d9d9925b0895b0
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 20:34:57 2025 +0500
+
+    Первое Меню
+
+commit 42b023188a6226321e2fa72eb2de980c81e3579d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 20:31:10 2025 +0500
+
+    полоска
+
+commit ea5ce9d86301910758a074b8698a68ab6d95d20d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 20:22:27 2025 +0500
+
+    ОПАСНЕНЬКО пилот контужен
+
+commit 56e2464026589fd01eb7b0091de00adacef2dccd
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 19:38:02 2025 +0500
+
+    Голубой экран + Кирилица в шейдерах = хуйня
+
+commit cc36b384329f8b75c87ea705675e72cd8e0aee83
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 19:25:48 2025 +0500
+
+    Попытка меню Буст размера кода
+
+commit ea369077ba05ee2d171afc78151378aec68091ab
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 18:58:28 2025 +0500
+
+    Неудачный прицел
+
+commit 99d99b801d95cbf780c8832af9b4238c8c775774
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 17:59:01 2025 +0500
+
+    УРА НОРМ ТРАВА И норм камера
+
+commit 4fa01720f28483ce03563146e6ff9f81ee16ea6d
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 17:47:40 2025 +0500
+
+    серая трава НО норм камера
+
+commit 918b19e5be392e7417dd1d61b8b5c98cacfffacb
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 17:03:14 2025 +0500
+
+    Проблема с кирпичем Atlas remake
+
+commit 235d4eee029923164989df536d91b04885556975
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 16:33:59 2025 +0500
+
+    Обновление генерации мира
+
+commit 7d1b2ad179f2b29b0896f7458cb4983ff28d50ca
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 16:24:27 2025 +0500
+
+    НОРМ ТРАВАА
+
+commit 0a6c0ea58057e3e4a49f5176def3a48948a4ff3c
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 14:10:34 2025 +0500
+
+    Фикс ФПС + Бесконечный мир
+
+commit 6e01c8bbfe6b3f98dd0a58c67e9cb8ce35db8709
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 13:55:29 2025 +0500
+
+    Норм ген + Персонаж - Надписи об FPS - координатах
+
+commit f9cc813cce748989faff52c8e03ded9f6cd261d8
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 13:29:19 2025 +0500
+
+    Как  и было хуйней игра так и осталась
+
+commit 870e4bc8f5a3f798ef9181fffd4a2c4f192f17aa
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 13:02:38 2025 +0500
+
+    Баг с отрисовкой
+
+commit fd1237273a435eda80eef25d756422b82be44c2f
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 12:48:16 2025 +0500
+
+    start agaain
+
+commit 4376e47d05eae543d6e96caf1d333f715d5e6e66
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 12:34:29 2025 +0500
+
+    Start of the Earthbound
+
+commit b4043ed70c7615d7dd11afec4c75814147b26f23
+Author: Rb <ostrovskiii1206@gmail.com>
+Date:   Sat Dec 20 02:52:44 2025 +0500
+
+    A
+
+commit fa1059af048ee3298217f1e99bc4977a6f48f5e9 (origin/master, origin/HEAD)
+Author: Rb <Rb@DESKTOP-LDG77PR>
+Date:   Sat Dec 20 02:49:49 2025 +0500
+
+    Add project files.
+
+commit ed116b4375cdd9fe9c11b8333f3274c110614762
+Author: Rb <Rb@DESKTOP-LDG77PR>
+Date:   Sat Dec 20 02:49:45 2025 +0500
+
+    Add .gitattributes and .gitignore.
+(END)

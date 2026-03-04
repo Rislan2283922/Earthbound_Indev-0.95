@@ -69,28 +69,72 @@ namespace EarthBound.Graphics
                     StbImage.stbi_set_flip_vertically_on_load(1);
                     ImageResult image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
 
-                    byte[] finalData = image.Data;
-
-                    if (image.Width != WIDTH || image.Height != HEIGHT)
+                    // Check if it is a vertical texture atlas (Height > Width)
+                    if (image.Height > image.Width && image.Height % image.Width == 0)
                     {
-                        finalData = ResizePixels(image.Data, image.Width, image.Height, WIDTH, HEIGHT);
+                        int framesCount = image.Height / image.Width;
+                        int baseLayer = _currentLayerCount;
+                        int frameSize = image.Width;
+
+                        for (int f = 0; f < framesCount; f++)
+                        {
+                            byte[] frameData = new byte[frameSize * frameSize * 4];
+
+                            // Extract single frame from the atlas
+                            for (int y = 0; y < frameSize; y++)
+                            {
+                                int srcY = (f * frameSize) + y;
+                                int srcIndex = (srcY * frameSize) * 4;
+                                int dstIndex = (y * frameSize) * 4;
+                                Array.Copy(image.Data, srcIndex, frameData, dstIndex, frameSize * 4);
+                            }
+
+                            byte[] finalData = frameData;
+                            if (frameSize != WIDTH || frameSize != HEIGHT)
+                            {
+                                finalData = ResizePixels(frameData, frameSize, frameSize, WIDTH, HEIGHT);
+                            }
+
+                            GL.TexSubImage3D(
+                                TextureTarget.Texture2DArray,
+                                0, 0, 0, _currentLayerCount,
+                                WIDTH, HEIGHT, 1,
+                                PixelFormat.Rgba,
+                                PixelType.UnsignedByte,
+                                finalData
+                            );
+                            _currentLayerCount++;
+                        }
+
+                        _textureLayers[normalizedKey] = baseLayer;
+                        return baseLayer;
                     }
+                    else
+                    {
+                        // Standard block texture (1x1 ratio)
+                        byte[] finalData = image.Data;
 
-                    int newLayerIndex = _currentLayerCount;
+                        if (image.Width != WIDTH || image.Height != HEIGHT)
+                        {
+                            finalData = ResizePixels(image.Data, image.Width, image.Height, WIDTH, HEIGHT);
+                        }
 
-                    GL.TexSubImage3D(
-                        TextureTarget.Texture2DArray,
-                        0, 0, 0, newLayerIndex,
-                        WIDTH, HEIGHT, 1,
-                        PixelFormat.Rgba,
-                        PixelType.UnsignedByte,
-                        finalData
-                    );
+                        int newLayerIndex = _currentLayerCount;
 
-                    _textureLayers[normalizedKey] = newLayerIndex;
-                    _currentLayerCount++;
+                        GL.TexSubImage3D(
+                            TextureTarget.Texture2DArray,
+                            0, 0, 0, newLayerIndex,
+                            WIDTH, HEIGHT, 1,
+                            PixelFormat.Rgba,
+                            PixelType.UnsignedByte,
+                            finalData
+                        );
 
-                    return newLayerIndex;
+                        _textureLayers[normalizedKey] = newLayerIndex;
+                        _currentLayerCount++;
+
+                        return newLayerIndex;
+                    }
                 }
             }
             catch (Exception ex)
