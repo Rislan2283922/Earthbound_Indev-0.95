@@ -23,6 +23,7 @@ uniform float cloudOffsetX;
 uniform float cloudOffsetZ;
 uniform float cloudiness;
 uniform int isCloudRender;
+uniform vec2 waterFlow;
 
 vec3 hsv2rgb(vec3 c)
 {
@@ -43,8 +44,6 @@ void main()
     }
 
     vec3 myUV = texCoord;
-    
-    // Round layer to avoid graphic artifacts
     myUV.z = round(myUV.z);
 
     vec4 texColor;
@@ -52,46 +51,46 @@ void main()
     // IF THIS IS WATER - ignore broken UV from chunk and generate our own
     if (isAnimated == 1 && isCrack == 0)
     {
-        // Compute face normal directly in fragment
         vec3 dx = dFdx(fragWorldPos);
         vec3 dy = dFdy(fragWorldPos);
         vec3 normal = normalize(cross(dx, dy));
         vec3 absN = abs(normal);
 
-        // Choose texture coords based on block facing direction (Triplanar)
         vec2 waterUV;
         if (absN.y > absN.x && absN.y > absN.z) {
-            waterUV = fragWorldPos.xz; // Top / Bottom
+            waterUV = fragWorldPos.xz; 
         } else if (absN.x > absN.z) {
-            waterUV = fragWorldPos.zy; // Left / Right
+            waterUV = fragWorldPos.zy; 
         } else {
-            waterUV = fragWorldPos.xy; // Front / Back
+            waterUV = fragWorldPos.xy; 
         }
 
-        // Add wave effect and flow (Kept your original waving!)
+        float flowSpeed = length(waterFlow);
+        
+        float scrollSpeed = mix(0.1, 0.8, min(flowSpeed, 1.0)); 
+        
+        vec2 flowDir = flowSpeed > 0.1 ? normalize(waterFlow) : vec2(0.5, 0.5);
+
         float wave = sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + 
                      cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
         waterUV.x += wave;
-        waterUV.y -= time * 0.3; 
+        
+        waterUV.xy -= flowDir * time * scrollSpeed; 
 
-        // Smooth Atlas Animation (SC Style)
-        float animSpeed = 6.0; // FPS of the water animation
+        float animSpeed = mix(2.0, 8.0, min(flowSpeed, 1.0)); 
         float frameTime = time * animSpeed;
         int currentFrame = int(floor(frameTime)) % 6; 
         int nextFrame = (currentFrame + 1) % 6;
         float blendFactor = fract(frameTime);
 
-        // Sample two consecutive layers
         vec3 uv1 = vec3(fract(waterUV), myUV.z + float(currentFrame));
         vec3 uv2 = vec3(fract(waterUV), myUV.z + float(nextFrame));
 
         vec4 texColor1 = texture(textureArray, uv1);
         vec4 texColor2 = texture(textureArray, uv2);
 
-        // Crossfade
         texColor = mix(texColor1, texColor2, blendFactor);
 
-        // Color tint for grayscale atlas (SC Blue) and base transparency
         vec3 scWaterColor = vec3(0.1, 0.45, 0.85);
         texColor.rgb *= scWaterColor;
         texColor.a *= 0.85; 
@@ -102,7 +101,7 @@ void main()
         texColor = texture(textureArray, myUV);
     }
 
-    if (texColor.a < 0.1 && isCrack == 0) discard;
+    if (texColor.a < 0.01 && isCrack == 0) discard;
 
     // Crack overlay
     if (isCrack == 1)

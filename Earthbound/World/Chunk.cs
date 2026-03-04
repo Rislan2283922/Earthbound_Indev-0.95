@@ -356,13 +356,50 @@ namespace EarthBound.World
                 uint u = uv.X > 0.5f ? 1u : 0u;
                 uint v = uv.Y > 0.5f ? 1u : 0u;
 
-                // Fix precision errors and extract animation flag safely
                 float cleanZ = (float)Math.Round(uv.Z, 2);
                 uint layer = (uint)MathF.Floor(cleanZ);
                 float frac = cleanZ - layer;
-
-                // If there is a fraction ~0.1, it means water/lava animation
                 uint isWater = (frac > 0.05f) ? 1u : 0u;
+
+                // --- РАСЧЕТ НАПРАВЛЕНИЯ ТЕЧЕНИЯ ---
+                uint flowData = 5; // По умолчанию (без течения, центр)
+                if (isWater == 1u)
+                {
+                    int bx = (int)MathF.Floor(p.X - Position.X);
+                    int by = (int)MathF.Floor(p.Y);
+                    int bz = (int)MathF.Floor(p.Z - Position.Z);
+
+                    if (bx >= 0 && bx < SIZE && by >= 0 && by < HEIGHT && bz >= 0 && bz < SIZE)
+                    {
+                        byte myData = chunkBlocks[GetIndex(bx, by, bz)].Data;
+                        byte myLevel = myData == 0 ? (byte)8 : myData; // 8 = источник
+
+                        if (myLevel < 8) // Если вода течет (ручей)
+                        {
+                            int fx = 0, fz = 0;
+
+                            // Проверяем соседей. Вода течет ОТ большего уровня К меньшему.
+                            byte pX = bx > 0 ? chunkBlocks[GetIndex(bx - 1, by, bz)].Data : (byte)0;
+                            byte nX = bx < SIZE - 1 ? chunkBlocks[GetIndex(bx + 1, by, bz)].Data : (byte)0;
+                            byte pZ = bz > 0 ? chunkBlocks[GetIndex(bx, by, bz - 1)].Data : (byte)0;
+                            byte nZ = bz < SIZE - 1 ? chunkBlocks[GetIndex(bx, by, bz + 1)].Data : (byte)0;
+
+                            pX = pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER ? (byte)8 : pX;
+                            nX = nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER ? (byte)8 : nX;
+                            pZ = pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER ? (byte)8 : pZ;
+                            nZ = nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER ? (byte)8 : nZ;
+
+                            if (pX > myLevel) fx += 1;
+                            if (nX > myLevel) fx -= 1;
+                            if (pZ > myLevel) fz += 1;
+                            if (nZ > myLevel) fz -= 1;
+
+                            // Пакуем вектор от -1 до 1 в 4 бита
+                            flowData = (uint)((fx + 1) | ((fz + 1) << 2));
+                        }
+                    }
+                }
+                // ------------------------------------
 
                 uint r = (uint)Math.Clamp(c.X * 15f, 0, 15);
                 uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
@@ -371,7 +408,8 @@ namespace EarthBound.World
                 uint bl = (uint)Math.Clamp(l.Y, 0, 15);
 
                 finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30);
-                finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20);
+                // Прячем течение (flowData) в свободные 4 бита (28-31)
+                finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20) | (flowData << 28);
             }
             uint[] finalWaterIndices = ts_waterIndices.ToArray();
 
