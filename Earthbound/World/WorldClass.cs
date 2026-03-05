@@ -565,10 +565,16 @@ namespace EarthBound.World
                 SetBlockSimple(down.X, down.Y, down.Z, type, 7);
 
                 // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
-                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.25)
+                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
                 {
-                    emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
+                    // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
+                    int splashCount = new Random().Next(3, 7);
+                    for (int i = 0; i < splashCount; i++)
+                    {
+                        emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
+                    }
                 }
+
                 return;
             }
 

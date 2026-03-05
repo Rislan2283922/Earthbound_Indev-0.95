@@ -34,10 +34,7 @@ namespace EarthBound.Audio
 
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
-        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg";
-
-        // Ambient timer
-        private float ambientWaterTimer = 0.0f;
+        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg"; 
 
         public AudioSystem()
         {
@@ -299,21 +296,6 @@ namespace EarthBound.Audio
             PlaySound(blockPlaceSound, pos, pitch, 0.8f, 1.0f);
         }
 
-        public void PlayWaterAmbience(Vector3 playerPos)
-        {
-            // Pick a random water step sound, play it very slowly and quietly
-            if (!footstepLibrary.ContainsKey("water")) return;
-            var list = footstepLibrary["water"];
-            string file = list[new Random().Next(list.Count)];
-
-            // Position it randomly around player to create "surround" feel
-            Random rnd = new Random();
-            float rx = (float)rnd.NextDouble() * 10 - 5;
-            float rz = (float)rnd.NextDouble() * 10 - 5;
-            Vector3 offset = new Vector3(rx, 0, rz);
-
-            PlaySound(file, playerPos + offset, 0.5f, 0.3f, 1.0f);
-        }
 
         // Core Play Method
         public void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
@@ -466,36 +448,6 @@ namespace EarthBound.Audio
             AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
         }
 
-        internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
-        {
-            // Water Breeze Logic
-            ambientWaterTimer += dt;
-            if (ambientWaterTimer > 2.0f) // Check every 2 seconds
-            {
-                ambientWaterTimer = 0;
-                // Check if water is nearby (simple search)
-                bool nearWater = false;
-                for (int x = -4; x <= 4; x += 2)
-                {
-                    for (int y = -2; y <= 2; y++)
-                    {
-                        for (int z = -4; z <= 4; z += 2)
-                        {
-                            if (world.IsWater(playerPos.X + x, playerPos.Y + y, playerPos.Z + z))
-                            {
-                                nearWater = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                if (nearWater && new Random().NextDouble() > 0.4) // 60% chance if near water
-                {
-                    PlayWaterAmbience(playerPos);
-                }
-            }
-        }
         public void UpdateWaterAmbience(float volumeTarget)
         {
             if (waterBuffer == 0) return;

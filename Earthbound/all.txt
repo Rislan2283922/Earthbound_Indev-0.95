@@ -1122,10 +1122,11 @@ namespace EarthBound
                         bool eyesInWater = world.IsWater(camera.position.X, camera.position.Y + 1.8f, camera.position.Z);
                         bool isInLiquid = feetInWater || eyesInWater;
 
-                        if (isInLiquid && !wasInWater && camera.velocity.Y < -4.0f)
+                        // Срабатывает при меньшей скорости падения (-2.0f)
+                        if (isInLiquid && !wasInWater && camera.velocity.Y < -2.0f)
                         {
-                            // Поднимаем точку спавна на +0.5 вверх, чтобы брызги вылетали НАД поверхностью воды
-                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.5f, 0), Math.Abs(camera.velocity.Y) * 0.3f);
+                            // Множитель скорости увеличен с 0.3f до 1.5f (чем быстрее летел, тем ОГРОМНЕЕ всплеск)
+                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.5f, 0), Math.Abs(camera.velocity.Y) * 1.5f);
                             audio.PlayFootstep("water", camera.position, 1.0f);
                         }
                         wasInWater = isInLiquid;
@@ -1174,7 +1175,6 @@ namespace EarthBound
                         // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
-                        audio.UpdateAmbient((float)args.Time, world, camera.position);
 
                         Vector3 headPos = camera.GetEyePosition();
                         int headSunLight = world.GetSunLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
@@ -1378,20 +1378,20 @@ namespace EarthBound
 
                                 breakingTimer += dt * speedMultiplier;
                                 // --- ЧАСТИЦЫ ПРЯМО ВО ВРЕМЯ ЛОМАНИЯ БЛОКА ---
-                                if (new Random().NextDouble() < 0.12) // 12% шанс спавна каждый кадр
+                                if (new Random().NextDouble() < 0.35) // Шанс увеличен с 12% до 35%
                                 {
                                     int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                     Vector3 blockColor = Vector3.One;
 
-                                    // ФИКС ЛИСТВЫ: Оставляем зеленым ТОЛЬКО траву. Листва будет своего цвета (белого зимой).
-                                    if (targetType == BlockType.GRASS) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
+                                    if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
 
-                                    // Выталкиваем частицу на ту грань, по которой бьем
+                                    // Снижен отступ с 0.55f до 0.3f, чтобы партиклы липли к блоку
                                     Vector3 spawnPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f)
-                                                       + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.55f;
+                                                       + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.3f;
 
-                                    particleEmitter.EmitDebris(spawnPos, layer, blockColor, 1); // Выпускаем 1 частицу
+                                    particleEmitter.EmitDebris(spawnPos, layer, blockColor, 3); // Выпускаем 3 частицы за раз вместо 1
                                 }
+
                                 hitSoundTimer -= dt;
                                 if (hitSoundTimer <= 0)
                                 {
@@ -1413,7 +1413,8 @@ namespace EarthBound
                                     int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                     Vector3 blockColor = Vector3.One;
                                     if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
-                                    particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor);
+                                    // Выбрасываем сразу 40 частиц (вместо дефолтных 15), чтобы был сочный взрыв блока
+                                    particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor, 40);
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
@@ -3407,10 +3408,7 @@ namespace EarthBound.Audio
 
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
-        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg";
-
-        // Ambient timer
-        private float ambientWaterTimer = 0.0f;
+        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg"; 
 
         public AudioSystem()
         {
@@ -3672,21 +3670,6 @@ namespace EarthBound.Audio
             PlaySound(blockPlaceSound, pos, pitch, 0.8f, 1.0f);
         }
 
-        public void PlayWaterAmbience(Vector3 playerPos)
-        {
-            // Pick a random water step sound, play it very slowly and quietly
-            if (!footstepLibrary.ContainsKey("water")) return;
-            var list = footstepLibrary["water"];
-            string file = list[new Random().Next(list.Count)];
-
-            // Position it randomly around player to create "surround" feel
-            Random rnd = new Random();
-            float rx = (float)rnd.NextDouble() * 10 - 5;
-            float rz = (float)rnd.NextDouble() * 10 - 5;
-            Vector3 offset = new Vector3(rx, 0, rz);
-
-            PlaySound(file, playerPos + offset, 0.5f, 0.3f, 1.0f);
-        }
 
         // Core Play Method
         public void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
@@ -3839,36 +3822,6 @@ namespace EarthBound.Audio
             AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
         }
 
-        internal void UpdateAmbient(float dt, WorldClass world, Vector3 playerPos)
-        {
-            // Water Breeze Logic
-            ambientWaterTimer += dt;
-            if (ambientWaterTimer > 2.0f) // Check every 2 seconds
-            {
-                ambientWaterTimer = 0;
-                // Check if water is nearby (simple search)
-                bool nearWater = false;
-                for (int x = -4; x <= 4; x += 2)
-                {
-                    for (int y = -2; y <= 2; y++)
-                    {
-                        for (int z = -4; z <= 4; z += 2)
-                        {
-                            if (world.IsWater(playerPos.X + x, playerPos.Y + y, playerPos.Z + z))
-                            {
-                                nearWater = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                if (nearWater && new Random().NextDouble() > 0.4) // 60% chance if near water
-                {
-                    PlayWaterAmbience(playerPos);
-                }
-            }
-        }
         public void UpdateWaterAmbience(float volumeTarget)
         {
             if (waterBuffer == 0) return;
@@ -4375,7 +4328,8 @@ namespace EarthBound.Graphics
                 float strength = 2.0f;
                 particles[idx] = new Particle
                 {
-                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * 0.5f,
+                    //    0.5f  0.2f,    / ,      
+                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * 0.2f,
                     Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.8f + 0.2f, (float)rnd.NextDouble() - 0.5f) * strength,
                     Lifetime = (float)rnd.NextDouble() * 1.5f + 0.5f,
                     MaxLifetime = 2.0f,
@@ -4393,11 +4347,10 @@ namespace EarthBound.Graphics
 
         public void EmitSplash(Vector3 position, float strength)
         {
-            //  "":  - 
+            //         
             int count = (int)(15 * strength);
-            if (count > 60) count = 60;
+            if (count > 200) count = 200; //  60,   200
 
-            //  - 32x32 (4   2x2)
             int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
 
             //     (     )
@@ -4439,19 +4392,22 @@ namespace EarthBound.Graphics
             int idx = GetFreeParticleIndex();
             int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
 
+            //    (     )
+            float vx = ((float)rnd.NextDouble() - 0.5f) * 1.5f;
+            float vz = ((float)rnd.NextDouble() - 0.5f) * 1.5f;
+
             particles[idx] = new Particle
             {
-                Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.3f,
-                //    !
-                Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, -((float)rnd.NextDouble() * 1.5f + 1.0f), (float)rnd.NextDouble() - 0.5f) * 0.5f,
-                Lifetime = (float)rnd.NextDouble() * 0.4f + 0.3f,
-                MaxLifetime = 0.7f,
-                Size = (float)rnd.NextDouble() * 0.04f + 0.02f,
-                Color = new Vector3(0.8f, 0.9f, 1.0f),
+                Position = position + new Vector3(((float)rnd.NextDouble() - 0.5f) * 0.8f, 0, ((float)rnd.NextDouble() - 0.5f) * 0.8f),
+                Velocity = new Vector3(vx, -((float)rnd.NextDouble() * 3.0f + 1.0f), vz),
+                Lifetime = (float)rnd.NextDouble() * 0.5f + 0.4f,
+                MaxLifetime = 0.9f,
+                Size = (float)rnd.NextDouble() * 0.05f + 0.04f,
+                Color = new Vector3(0.85f, 0.95f, 1.0f), // -,  
                 Layer = waterLayer,
                 UVOffset = new Vector2(0, 0),
                 UVScale = new Vector2(0.5f, 0.5f),
-                Gravity = 8.0f,
+                Gravity = 10.0f,
                 IsActive = true,
                 Type = 1
             };
@@ -10319,10 +10275,16 @@ namespace EarthBound.World
                 SetBlockSimple(down.X, down.Y, down.Z, type, 7);
 
                 // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
-                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.25)
+                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
                 {
-                    emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
+                    // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
+                    int splashCount = new Random().Next(3, 7);
+                    for (int i = 0; i < splashCount; i++)
+                    {
+                        emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
+                    }
                 }
+
                 return;
             }
 

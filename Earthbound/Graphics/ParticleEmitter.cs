@@ -97,7 +97,8 @@ namespace EarthBound.Graphics
                 float strength = 2.0f;
                 particles[idx] = new Particle
                 {
-                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * 0.5f,
+                    // Умножение изменено с 0.5f на 0.2f, чтобы частицы появлялись ВНУТРИ/ОКОЛО блока, а не в метре от него
+                    Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() - 0.5f) * 0.2f,
                     Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, (float)rnd.NextDouble() * 0.8f + 0.2f, (float)rnd.NextDouble() - 0.5f) * strength,
                     Lifetime = (float)rnd.NextDouble() * 1.5f + 0.5f,
                     MaxLifetime = 2.0f,
@@ -115,11 +116,10 @@ namespace EarthBound.Graphics
 
         public void EmitSplash(Vector3 position, float strength)
         {
-            // Фикс "Взрыва": ограничиваем кол-во частиц
+            // Увеличили лимит частиц сплэша для мощных прыжков в воду
             int count = (int)(15 * strength);
-            if (count > 60) count = 60;
+            if (count > 200) count = 200; // Было 60, теперь лимит 200
 
-            // Загружаем мини-атлас 32x32 (4 кадра в 2x2)
             int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
 
             // Ограничиваем горизонтальную силу разлета (чтобы не улетали на соседние острова)
@@ -161,19 +161,22 @@ namespace EarthBound.Graphics
             int idx = GetFreeParticleIndex();
             int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
 
+            // Имитация брызг водопада (разлетаются в стороны и падают вниз)
+            float vx = ((float)rnd.NextDouble() - 0.5f) * 1.5f;
+            float vz = ((float)rnd.NextDouble() - 0.5f) * 1.5f;
+
             particles[idx] = new Particle
             {
-                Position = position + new Vector3((float)rnd.NextDouble() - 0.5f, 0, (float)rnd.NextDouble() - 0.5f) * 0.3f,
-                // Капли водопада падают ВНИЗ!
-                Velocity = new Vector3((float)rnd.NextDouble() - 0.5f, -((float)rnd.NextDouble() * 1.5f + 1.0f), (float)rnd.NextDouble() - 0.5f) * 0.5f,
-                Lifetime = (float)rnd.NextDouble() * 0.4f + 0.3f,
-                MaxLifetime = 0.7f,
-                Size = (float)rnd.NextDouble() * 0.04f + 0.02f,
-                Color = new Vector3(0.8f, 0.9f, 1.0f),
+                Position = position + new Vector3(((float)rnd.NextDouble() - 0.5f) * 0.8f, 0, ((float)rnd.NextDouble() - 0.5f) * 0.8f),
+                Velocity = new Vector3(vx, -((float)rnd.NextDouble() * 3.0f + 1.0f), vz),
+                Lifetime = (float)rnd.NextDouble() * 0.5f + 0.4f,
+                MaxLifetime = 0.9f,
+                Size = (float)rnd.NextDouble() * 0.05f + 0.04f,
+                Color = new Vector3(0.85f, 0.95f, 1.0f), // Бело-голубой, цвет пены
                 Layer = waterLayer,
                 UVOffset = new Vector2(0, 0),
                 UVScale = new Vector2(0.5f, 0.5f),
-                Gravity = 8.0f,
+                Gravity = 10.0f,
                 IsActive = true,
                 Type = 1
             };

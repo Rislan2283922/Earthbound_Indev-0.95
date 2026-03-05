@@ -558,10 +558,11 @@ namespace EarthBound
                         bool eyesInWater = world.IsWater(camera.position.X, camera.position.Y + 1.8f, camera.position.Z);
                         bool isInLiquid = feetInWater || eyesInWater;
 
-                        if (isInLiquid && !wasInWater && camera.velocity.Y < -4.0f)
+                        // Срабатывает при меньшей скорости падения (-2.0f)
+                        if (isInLiquid && !wasInWater && camera.velocity.Y < -2.0f)
                         {
-                            // Поднимаем точку спавна на +0.5 вверх, чтобы брызги вылетали НАД поверхностью воды
-                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.5f, 0), Math.Abs(camera.velocity.Y) * 0.3f);
+                            // Множитель скорости увеличен с 0.3f до 1.5f (чем быстрее летел, тем ОГРОМНЕЕ всплеск)
+                            particleEmitter.EmitSplash(camera.position + new Vector3(0, 0.5f, 0), Math.Abs(camera.velocity.Y) * 1.5f);
                             audio.PlayFootstep("water", camera.position, 1.0f);
                         }
                         wasInWater = isInLiquid;
@@ -610,7 +611,6 @@ namespace EarthBound
                         // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
                         camera.Update(KeyboardState, MouseState, args, world, false);
                         audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
-                        audio.UpdateAmbient((float)args.Time, world, camera.position);
 
                         Vector3 headPos = camera.GetEyePosition();
                         int headSunLight = world.GetSunLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
@@ -814,20 +814,20 @@ namespace EarthBound
 
                                 breakingTimer += dt * speedMultiplier;
                                 // --- ЧАСТИЦЫ ПРЯМО ВО ВРЕМЯ ЛОМАНИЯ БЛОКА ---
-                                if (new Random().NextDouble() < 0.12) // 12% шанс спавна каждый кадр
+                                if (new Random().NextDouble() < 0.35) // Шанс увеличен с 12% до 35%
                                 {
                                     int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                     Vector3 blockColor = Vector3.One;
 
-                                    // ФИКС ЛИСТВЫ: Оставляем зеленым ТОЛЬКО траву. Листва будет своего цвета (белого зимой).
-                                    if (targetType == BlockType.GRASS) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
+                                    if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
 
-                                    // Выталкиваем частицу на ту грань, по которой бьем
+                                    // Снижен отступ с 0.55f до 0.3f, чтобы партиклы липли к блоку
                                     Vector3 spawnPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f)
-                                                       + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.55f;
+                                                       + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.3f;
 
-                                    particleEmitter.EmitDebris(spawnPos, layer, blockColor, 1); // Выпускаем 1 частицу
+                                    particleEmitter.EmitDebris(spawnPos, layer, blockColor, 3); // Выпускаем 3 частицы за раз вместо 1
                                 }
+
                                 hitSoundTimer -= dt;
                                 if (hitSoundTimer <= 0)
                                 {
@@ -849,7 +849,8 @@ namespace EarthBound
                                     int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                     Vector3 blockColor = Vector3.One;
                                     if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
-                                    particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor);
+                                    // Выбрасываем сразу 40 частиц (вместо дефолтных 15), чтобы был сочный взрыв блока
+                                    particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor, 40);
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
