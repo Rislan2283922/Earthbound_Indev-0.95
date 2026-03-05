@@ -102,10 +102,28 @@ namespace EarthBound.World
             AssignAll(BlockType.STICK, "items/materials/stick.png");
             AssignAll(BlockType.LIGHTER, "items/misc/lighter_closed.png");
             AssignAll(BlockType.LIGHTER_ON, "items/misc/lighter_open.png");
-            AssignAll(BlockType.WOOD_SWORD, "items/tools/sword_wood.png");
-            AssignAll(BlockType.WOOD_PICKAXE, "items/tools/pickaxe_wood.png");
-            AssignAll(BlockType.WOOD_AXE, "items/tools/axe_wood.png");
-            AssignAll(BlockType.WOOD_SHOVEL, "items/tools/shovel_wood.png");
+
+            // Дерево
+            AssignAll(BlockType.WOOD_SWORD, "items/tools/wood_sword.png");
+            AssignAll(BlockType.WOOD_PICKAXE, "items/tools/wood_pickaxe.png");
+            AssignAll(BlockType.WOOD_AXE, "items/tools/wood_axe.png");
+            AssignAll(BlockType.WOOD_SHOVEL, "items/tools/wood_shovel.png");
+            // Текстуры для деревянной мотыги у тебя в списке нет! Если ее нет, нарисуй или пока закомментируй строку ниже:
+            // AssignAll(BlockType.WOOD_HOE, "items/tools/wood_hoe.png"); 
+
+            // Медь
+            AssignAll(BlockType.COPPER_SWORD, "items/tools/copper_sword.png");
+            AssignAll(BlockType.COPPER_PICKAXE, "items/tools/copper_pickaxe.png");
+            AssignAll(BlockType.COPPER_AXE, "items/tools/copper_axe.png");
+            AssignAll(BlockType.COPPER_SHOVEL, "items/tools/copper_shovel.png");
+            // Медной мотыги тоже нет в списке, учти это!
+
+            // Железо (у тебя называется metal, кроме меча)
+            AssignAll(BlockType.IRON_SWORD, "items/tools/iron_sword.png");
+            AssignAll(BlockType.IRON_PICKAXE, "items/tools/metal_pickaxe.png");
+            AssignAll(BlockType.IRON_AXE, "items/tools/metal_axe.png");
+            AssignAll(BlockType.IRON_SHOVEL, "items/tools/metal_shovel.png");
+            AssignAll(BlockType.IRON_HOE, "items/tools/metal_hoe.png");
         }
 
         private static void AssignAll(BlockType type, string path)

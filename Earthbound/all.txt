@@ -6873,6 +6873,13 @@ namespace EarthBound.World
 {
     public enum BlockType
     {
+        // Деревянные
+        WOOD_SWORD = 36, WOOD_PICKAXE = 37, WOOD_SHOVEL = 38, WOOD_AXE = 39,
+        // Медные 
+        COPPER_SWORD = 71, COPPER_PICKAXE = 72, COPPER_SHOVEL = 73, COPPER_AXE = 74,
+        // Железные 
+        IRON_SWORD = 76, IRON_PICKAXE = 77, IRON_SHOVEL = 78, IRON_AXE = 79, IRON_HOE = 80,
+
         AIR = 0,
         DIRT = 1, GRASS = 2, STONE = 3, COBBLESTONE = 4,
         LOG = 5, LEAVES = 6, PLANKS = 7,
@@ -6882,7 +6889,7 @@ namespace EarthBound.World
         GLASS = 21, SPONGE = 22, MOSSY_COBBLE = 23, OBSIDIAN = 24, BRICKS = 25,
         TNT = 26, BOOKSHELF = 27, WORKBENCH = 28, FURNACE = 29,
         DEAD_BUSH = 30, FLOWER_RED = 31, FLOWER_YELLOW = 32, MUSHROOM_RED = 33, MUSHROOM_BROWN = 34,
-        STICK = 35, WOOD_SWORD = 36, WOOD_PICKAXE = 37, WOOD_SHOVEL = 38, WOOD_AXE = 39,
+        STICK = 35,
         FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42,
 
         // --- НОВЫЕ БЛОКИ ---
@@ -9647,10 +9654,28 @@ namespace EarthBound.World
             AssignAll(BlockType.STICK, "items/materials/stick.png");
             AssignAll(BlockType.LIGHTER, "items/misc/lighter_closed.png");
             AssignAll(BlockType.LIGHTER_ON, "items/misc/lighter_open.png");
-            AssignAll(BlockType.WOOD_SWORD, "items/tools/sword_wood.png");
-            AssignAll(BlockType.WOOD_PICKAXE, "items/tools/pickaxe_wood.png");
-            AssignAll(BlockType.WOOD_AXE, "items/tools/axe_wood.png");
-            AssignAll(BlockType.WOOD_SHOVEL, "items/tools/shovel_wood.png");
+
+            // Дерево
+            AssignAll(BlockType.WOOD_SWORD, "items/tools/wood_sword.png");
+            AssignAll(BlockType.WOOD_PICKAXE, "items/tools/wood_pickaxe.png");
+            AssignAll(BlockType.WOOD_AXE, "items/tools/wood_axe.png");
+            AssignAll(BlockType.WOOD_SHOVEL, "items/tools/wood_shovel.png");
+            // Текстуры для деревянной мотыги у тебя в списке нет! Если ее нет, нарисуй или пока закомментируй строку ниже:
+            // AssignAll(BlockType.WOOD_HOE, "items/tools/wood_hoe.png"); 
+
+            // Медь
+            AssignAll(BlockType.COPPER_SWORD, "items/tools/copper_sword.png");
+            AssignAll(BlockType.COPPER_PICKAXE, "items/tools/copper_pickaxe.png");
+            AssignAll(BlockType.COPPER_AXE, "items/tools/copper_axe.png");
+            AssignAll(BlockType.COPPER_SHOVEL, "items/tools/copper_shovel.png");
+            // Медной мотыги тоже нет в списке, учти это!
+
+            // Железо (у тебя называется metal, кроме меча)
+            AssignAll(BlockType.IRON_SWORD, "items/tools/iron_sword.png");
+            AssignAll(BlockType.IRON_PICKAXE, "items/tools/metal_pickaxe.png");
+            AssignAll(BlockType.IRON_AXE, "items/tools/metal_axe.png");
+            AssignAll(BlockType.IRON_SHOVEL, "items/tools/metal_shovel.png");
+            AssignAll(BlockType.IRON_HOE, "items/tools/metal_hoe.png");
         }
 
         private static void AssignAll(BlockType type, string path)
@@ -12903,6 +12928,98 @@ namespace EarthBound.World.Blocks
 }
 "
 
+START OF FILE "CopperAxeItem.cs"
+World\Blocks\Items\CopperAxeItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class CopperAxeItem : Block
+    {
+        public const int Index = 74; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Copper Axe";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
+START OF FILE "CopperPickaxeItem.cs"
+World\Blocks\Items\CopperPickaxeItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class CopperPickaxeItem : Block
+    {
+        public const int Index = 72; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Copper Pickaxe";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
+START OF FILE "CopperShovelItem.cs"
+World\Blocks\Items\CopperShovelItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class CopperShovelItem : Block
+    {
+        public const int Index = 73; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Copper Shovel";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
+START OF FILE "CopperSwordItem.cs"
+World\Blocks\Items\CopperSwordItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class CopperSwordItem : Block
+    {
+        public const int Index = 71; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Copper Sword";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
 START OF FILE "DiamondItem.cs"
 World\Blocks\Items\DiamondItem.cs
 "
@@ -12963,6 +13080,52 @@ namespace EarthBound.World.Blocks
 }
 "
 
+START OF FILE "IronAxeItem.cs"
+World\Blocks\Items\IronAxeItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class IronAxeItem : Block
+    {
+        public const int Index = 79; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Iron Axe";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
+START OF FILE "IronHoeItem.cs"
+World\Blocks\Items\IronHoeItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class IronHoeItem : Block
+    {
+        public const int Index = 80; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Iron Hoe";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
 START OF FILE "IronIngotItem.cs"
 World\Blocks\Items\IronIngotItem.cs
 "
@@ -12981,6 +13144,75 @@ namespace EarthBound.World.Blocks
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 }
+"
+
+START OF FILE "IronPickaxeItem.cs"
+World\Blocks\Items\IronPickaxeItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class IronPickaxeItem : Block
+    {
+        public const int Index = 77; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Iron Pickaxe";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
+START OF FILE "IronShovelItem.cs"
+World\Blocks\Items\IronShovelItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class IronShovelItem : Block
+    {
+        public const int Index = 78; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Iron Shovel";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
+"
+
+START OF FILE "IronSwordItem.cs"
+World\Blocks\Items\IronSwordItem.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class IronSwordItem : Block
+    {
+        public const int Index = 76; 
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Iron Sword";
+        public override int LightEmission => 0;
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
+
 "
 
 START OF FILE "LighterItem.cs"
@@ -13067,25 +13299,21 @@ namespace EarthBound.World.Blocks
 START OF FILE "WoodAxeItem.cs"
 World\Blocks\Items\WoodAxeItem.cs
 "
-using System;
+﻿using System.Collections.Generic;
 using OpenTK.Mathematics;
-using System.Collections.Generic;
 
 namespace EarthBound.World.Blocks
 {
     public class WoodAxeItem : Block
     {
-        public const int Index = 39;
+        public const int Index = 39; 
         public override bool IsSolid => false;
         public override bool IsTransparent => true;
         public override bool IsItem => true;
         public override string DisplayName => "Wood Axe";
         public override int LightEmission => 0;
 
-        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) 
-        {
-            // Предметы не имеют геометрии в мире (как блоки)
-        }
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 }
 
@@ -13094,25 +13322,21 @@ namespace EarthBound.World.Blocks
 START OF FILE "WoodPickaxeItem.cs"
 World\Blocks\Items\WoodPickaxeItem.cs
 "
-using System;
+﻿using System.Collections.Generic;
 using OpenTK.Mathematics;
-using System.Collections.Generic;
 
 namespace EarthBound.World.Blocks
 {
     public class WoodPickaxeItem : Block
     {
-        public const int Index = 37;
+        public const int Index = 37; 
         public override bool IsSolid => false;
         public override bool IsTransparent => true;
         public override bool IsItem => true;
         public override string DisplayName => "Wood Pickaxe";
         public override int LightEmission => 0;
 
-        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) 
-        {
-            // Предметы не имеют геометрии в мире (как блоки)
-        }
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 }
 
@@ -13121,25 +13345,21 @@ namespace EarthBound.World.Blocks
 START OF FILE "WoodShovelItem.cs"
 World\Blocks\Items\WoodShovelItem.cs
 "
-using System;
+﻿using System.Collections.Generic;
 using OpenTK.Mathematics;
-using System.Collections.Generic;
 
 namespace EarthBound.World.Blocks
 {
     public class WoodShovelItem : Block
     {
-        public const int Index = 38;
+        public const int Index = 38; 
         public override bool IsSolid => false;
         public override bool IsTransparent => true;
         public override bool IsItem => true;
         public override string DisplayName => "Wood Shovel";
         public override int LightEmission => 0;
 
-        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) 
-        {
-            // Предметы не имеют геометрии в мире (как блоки)
-        }
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 }
 
@@ -13148,25 +13368,21 @@ namespace EarthBound.World.Blocks
 START OF FILE "WoodSwordItem.cs"
 World\Blocks\Items\WoodSwordItem.cs
 "
-using System;
+﻿using System.Collections.Generic;
 using OpenTK.Mathematics;
-using System.Collections.Generic;
 
 namespace EarthBound.World.Blocks
 {
     public class WoodSwordItem : Block
     {
-        public const int Index = 36;
+        public const int Index = 36; 
         public override bool IsSolid => false;
         public override bool IsTransparent => true;
         public override bool IsItem => true;
         public override string DisplayName => "Wood Sword";
         public override int LightEmission => 0;
 
-        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) 
-        {
-            // Предметы не имеют геометрии в мире (как блоки)
-        }
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 }
 

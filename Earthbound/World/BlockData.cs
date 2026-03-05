@@ -5,6 +5,13 @@ namespace EarthBound.World
 {
     public enum BlockType
     {
+        // Деревянные
+        WOOD_SWORD = 36, WOOD_PICKAXE = 37, WOOD_SHOVEL = 38, WOOD_AXE = 39,
+        // Медные 
+        COPPER_SWORD = 71, COPPER_PICKAXE = 72, COPPER_SHOVEL = 73, COPPER_AXE = 74,
+        // Железные 
+        IRON_SWORD = 76, IRON_PICKAXE = 77, IRON_SHOVEL = 78, IRON_AXE = 79, IRON_HOE = 80,
+
         AIR = 0,
         DIRT = 1, GRASS = 2, STONE = 3, COBBLESTONE = 4,
         LOG = 5, LEAVES = 6, PLANKS = 7,
@@ -14,7 +21,7 @@ namespace EarthBound.World
         GLASS = 21, SPONGE = 22, MOSSY_COBBLE = 23, OBSIDIAN = 24, BRICKS = 25,
         TNT = 26, BOOKSHELF = 27, WORKBENCH = 28, FURNACE = 29,
         DEAD_BUSH = 30, FLOWER_RED = 31, FLOWER_YELLOW = 32, MUSHROOM_RED = 33, MUSHROOM_BROWN = 34,
-        STICK = 35, WOOD_SWORD = 36, WOOD_PICKAXE = 37, WOOD_SHOVEL = 38, WOOD_AXE = 39,
+        STICK = 35,
         FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42,
 
         // --- НОВЫЕ БЛОКИ ---
