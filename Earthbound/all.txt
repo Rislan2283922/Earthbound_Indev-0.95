@@ -1447,34 +1447,59 @@ namespace EarthBound
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
-                                    // --- НОВАЯ ЛОГИКА ДРОПА ---
+                                    // --- NEW DROP LOGIC ---
                                     BlockType dropType = targetType;
                                     int dropCount = 1;
 
                                     if (targetType == BlockType.COAL_ORE) dropType = BlockType.COAL;
                                     else if (targetType == BlockType.DIAMOND_ORE) dropType = BlockType.DIAMOND;
-                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT; // Сразу плавим
-                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT; // Сразу плавим
+                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
+                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
                                     else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
-                                    else if (targetType == BlockType.GRASS) dropType = BlockType.DIRT;
-                                    else if (targetType == BlockType.LEAVES) 
+                                    else if (targetType == BlockType.GRASS)
                                     {
-                                        // Шанс выпасть саженцу (пока просто палка или ничего)
-                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
-                                        else dropType = BlockType.AIR; // Листва обычно не выпадает без ножниц
+                                        dropType = BlockType.DIRT;
+                                        // 10% chance to drop a wheat seed from grass
+                                        if (new Random().NextDouble() < 0.1)
+                                        {
+                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                                        }
                                     }
-                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR; // Стекло бьется
+                                    else if (targetType == BlockType.LEAVES)
+                                    {
+                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
+                                        else dropType = BlockType.AIR;
+                                    }
+                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR;
                                     else if (targetType == BlockType.GRAVEL)
                                     {
-                                        // При добыче гравия есть малый шанс кремня (10%)
                                         if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
+                                    }
+                                    // --- HARVESTING WHEAT ---
+                                    else if (targetType == BlockType.WHEAT_BLOCK)
+                                    {
+                                        byte wData = world.GetBlockData(hit.BlockPos);
+                                        int growth = wData & 0x07;
+
+                                        if (growth >= 7)
+                                        {
+                                            // Fully grown: drop 1-3 ears and 1-2 extra seeds
+                                            dropType = BlockType.WHEAT_EAR;
+                                            dropCount = new Random().Next(1, 4);
+                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                                        }
+                                        else
+                                        {
+                                            // Not fully grown: drop just 1 seed
+                                            dropType = BlockType.WHEAT_SEED;
+                                            dropCount = 1;
+                                        }
                                     }
 
                                     if (dropType != BlockType.AIR)
                                     {
                                         world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
                                     }
-                                    // ---------------------------
 
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
                                     audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
@@ -1632,18 +1657,16 @@ namespace EarthBound
                                         }
                                     }
                                 }
+
                                 // --- ЛОГИКА ВСПАХИВАНИЯ (МОТЫГА) ---
-                                else if (current.Type == BlockType.IRON_HOE) // Если в руке мотыга
+                                else if (current.Type == BlockType.IRON_HOE)
                                 {
                                     BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    // Вспахивать можно только траву, землю и незаконченную грядку
-                                    // И обязательно бить только по ВЕРХНЕЙ грани блока (нормаль Y == 1)
                                     if ((target == BlockType.GRASS || target == BlockType.DIRT || target == BlockType.FARMLAND) && hit.FaceNormal.Y == 1)
                                     {
                                         byte data = world.GetBlockData(hit.BlockPos);
 
-                                        // Если ударили по обычной земле/траве - превращаем в Farmland (Стадия 1)
                                         if (target != BlockType.FARMLAND)
                                         {
                                             world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, 1);
@@ -1651,19 +1674,15 @@ namespace EarthBound
                                         }
                                         else
                                         {
-                                            // Если уже грядка, но не финальная - повышаем уровень вспашки
                                             if (data < 5)
                                             {
-                                                // Рандомно повышаем на 1 или 2 стадии за удар
-                                                data += (byte)new Random().Next(1, 3);
-                                                if (data > 5) data = 5; // 5 - это готовая сухая грядка
-
+                                                // ФИКС: Прибавляем строго +1 за клик, чтобы видеть плавное изменение
+                                                data += 1;
                                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, data);
 
                                                 bool isFinished = (data >= 5);
                                                 audio.PlayHoeSound(camera.position, isFinished);
 
-                                                // Когда закончили - кидаем партиклы земли для красоты
                                                 if (isFinished)
                                                 {
                                                     Vector3 particlePos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
@@ -1671,10 +1690,32 @@ namespace EarthBound
                                                 }
                                             }
                                         }
-                                        // Отнимаем прочность (опционально, пока просто выходим чтобы не ставить блок)
                                         return;
                                     }
                                 }
+                                // --- ПОСАДКА СЕМЯН ПШЕНИЦЫ ---
+                                else if (current.Type == BlockType.WHEAT_SEED)
+                                {
+                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                    if (target == BlockType.FARMLAND && hit.FaceNormal.Y == 1)
+                                    {
+                                        byte farmData = world.GetBlockData(hit.BlockPos);
+
+                                        // ФИКС: Сажать можно ТОЛЬКО на готовую грядку (стадия 5 и выше)
+                                        if (farmData >= 5)
+                                        {
+                                            Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                            if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                            {
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.WHEAT_BLOCK, 0);
+                                                audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            }
+                                        }
+                                    }
+                                }
+
                                 // --- SNOW LAYER STACKING LOGIC ---
                                 else if (current.Type == BlockType.SNOW_LAYER)
                                 {
@@ -7153,7 +7194,11 @@ namespace EarthBound.World
         DIAMOND = 62,
         IRON_INGOT = 63,
         GOLD_INGOT = 64,
-        FLINT = 65
+        FLINT = 6,
+        // --- GARDEN ---
+        WHEAT_BLOCK = 90,
+        WHEAT_SEED = 91,
+        WHEAT_EAR = 92
     }
 
 
@@ -7846,6 +7891,9 @@ namespace EarthBound.World
                 BlockType.LEAVES,
                 BlockType.LOG
             }, new ItemStack(BlockType.CHRISTMAS_TREE, 1)));
+
+            // 1 Wheat Ear -> 30 Wheat Seeds
+            recipes.Add(new CraftingRecipe(1, 1, new BlockType[] { BlockType.WHEAT_EAR }, new ItemStack(BlockType.WHEAT_SEED, 30)));
         }
         public static ItemStack CheckRecipe(ItemStack[] grid, int gridWidth)
         {
@@ -9989,6 +10037,12 @@ namespace EarthBound.World
 
             // Подгружаем атлас для лавы (он заменит обычную текстуру)
             AssignAll(BlockType.LAVA, "blocks/liquids/lava_atlas.png");
+
+            // --- GAAAAARDEN ---
+            // Пшеница грузится как атлас (TextureArray автоматически разрежет вертикальную текстуру на слои)
+            AssignAll(BlockType.WHEAT_BLOCK, "blocks/garden/wheat_atlas.png");
+            AssignAll(BlockType.WHEAT_SEED, "blocks/garden/wheat_seed.png");
+            AssignAll(BlockType.WHEAT_EAR, "blocks/garden/wheat_ear.png");
         }
 
         private static void AssignAll(BlockType type, string path)
@@ -10432,45 +10486,91 @@ namespace EarthBound.World
                         TrySpreadFire(wp + Vector3i.UnitY, rnd);
                     }
 
-                    // --- ЛОГИКА ГРЯДОК (ВЫСЫХАНИЕ / УВЛАЖНЕНИЕ) ---
+                    // --- ЛОГИКА ГРЯДОК (УВЛАЖНЕНИЕ / ВЫСЫХАНИЕ) ---
                     else if (type == BlockType.FARMLAND)
                     {
                         byte data = c.GetBlockData(x, y, z);
                         bool isWet = false;
 
-                        // Ищем воду в радиусе 4 блоков (квадрат)
                         for (int dx = -4; dx <= 4; dx++)
-                        {
                             for (int dz = -4; dz <= 4; dz++)
-                            {
-                                for (int dy = 0; dy <= 1; dy++) // Проверяем на уровне грядки и на 1 выше
-                                {
+                                for (int dy = 0; dy <= 1; dy++)
                                     if (GetBlock(new Vector3(wp.X + dx, wp.Y + dy, wp.Z + dz)) == BlockType.WATER)
                                     {
                                         isWet = true;
-                                        goto WaterCheckDone; // Выходим из циклов, вода найдена!
+                                        goto WaterCheckDone;
                                     }
-                                }
-                            }
-                        }
-                    WaterCheckDone:
+                                WaterCheckDone:
 
                         if (isWet)
                         {
-                            // Если есть вода и грядка закончена (>=5), она темнеет (намокает до 7)
-                            if (data >= 5 && data < 7)
-                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, 7);
+                            // Если есть вода, грядка ПЛАВНО увлажняется (не мгновенно 7, а +1)
+                            if (data < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data + 1));
                         }
                         else
                         {
-                            // Если воды нет - грядка сохнет с шансом
-                            if (rnd.NextDouble() < 0.3)
+                            // Если воды нет, грядка сохнет
+                            if (rnd.NextDouble() < 0.02) // Шанс 10% на тик
                             {
-                                if (data > 1)
-                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
-                                else
-                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Если высохла в ноль - стала землей
+                                if (data > 1) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
+                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в землю
                             }
+                        }
+                    }
+
+                    // --- ЛОГИКА РОСТА И ПИТЬЯ ПШЕНИЦЫ ---
+                    else if (type == BlockType.WHEAT_BLOCK)
+                    {
+                        byte wheatData = c.GetBlockData(x, y, z);
+                        int growth = wheatData & 0x07;
+                        int health = (wheatData >> 3) & 0x03;
+
+                        Vector3i below = new Vector3i(wp.X, wp.Y - 1, wp.Z);
+                        BlockType soil = GetBlock(new Vector3(below.X, below.Y, below.Z));
+
+                        if (soil != BlockType.FARMLAND)
+                        {
+                            // Разрушение, если под ней не грядка
+                            SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
+                            SpawnItem(new Vector3(wp.X + 0.5f, wp.Y + 0.5f, wp.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                            continue;
+                        }
+
+                        byte farmData = GetBlockData(below);
+
+                        // Пшеница пытается "попить"
+                        if (farmData >= 2) // В грядке есть вода
+                        {
+                            // Пьет воду: отбираем влагу у грядки
+                            if (rnd.NextDouble() < 0.3) // 30% шанс выпить воду за тик
+                            {
+                                SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
+                            }
+
+                            // Выздоравливает, если была сухой
+                            if (health > 0 && rnd.NextDouble() < 0.5) health--;
+
+                            // Растет
+                            if (growth < 7 && health == 0 && rnd.NextDouble() < 0.15) growth++;
+                        }
+                        else // Воды нет! Засуха!
+                        {
+                            if (rnd.NextDouble() < 0.2) // 20% шанс, что станет хуже
+                            {
+                                health++;
+                                if (health > 3) // Умерла от жажды
+                                {
+                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
+                                    continue; // Ничего не дропает
+                                }
+                            }
+                        }
+
+                        // Упаковываем обратно и сохраняем
+                        byte newData = (byte)((health << 3) | growth);
+                        if (newData != wheatData)
+                        {
+                            SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
                         }
                     }
                 }
@@ -11916,6 +12016,7 @@ World\Blocks\Blocks\FarmlandBlock.cs
 "
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
+using System;
 
 namespace EarthBound.World.Blocks
 {
@@ -11925,8 +12026,8 @@ namespace EarthBound.World.Blocks
 
         public override bool IsSolid => false;
         public override bool IsTransparent => false;
-        public override int Opacity => 0; // ФИКС ЧЕРНЫХ ПОЛОС! Свет теперь проходит.
-        public override bool IsPlant => false; // ФИКС ИНВЕНТАРЯ (теперь это куб, а не крест)
+        public override int Opacity => 0; // Свет проходит сквозь грядку
+        public override bool IsPlant => false;
 
         public override string DisplayName => "Farmland";
         public override string SoundCategory => "grass";
@@ -11940,16 +12041,15 @@ namespace EarthBound.World.Blocks
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Жестко фиксируем опускание: на стадиях 1-4 опускаем на 1 пиксель, на 5 стади - на 2 пикселя
-            float drop = data >= 5 ? 0.125f : 0.0625f;
+            // Плавное опускание хитбокса (до 4 пикселей)
+            float drop = (data < 5) ? (data * 0.0625f) : 0.25f;
             return new List<AABB> { new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f - drop, 0.5f)) };
         }
 
-        // Рендер в мире
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
             byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
-            float drop = data >= 5 ? 0.125f : 0.0625f; // Синхронизируем визуал с хитбоксом
+            float drop = (data < 5) ? (data * 0.0625f) : 0.25f;
 
             CheckCustomFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
             CheckCustomFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);
@@ -11959,7 +12059,6 @@ namespace EarthBound.World.Blocks
             CheckCustomFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world, 0);
         }
 
-        // Рендер в инвентаре (вынуждаем рисовать как куб)
         public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
             AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
@@ -11979,7 +12078,7 @@ namespace EarthBound.World.Blocks
                 neighborBlock = BlocksManager.GetBlock(chunk.GetBlockType(nx, ny, nz));
             else
             {
-                int cx = (int)MathHelper.Floor(worldPos.X) + nOff.X; int cz = (int)MathHelper.Floor(worldPos.Z) + nOff.Z;
+                int cx = (int)MathF.Floor(worldPos.X) + nOff.X; int cz = (int)MathF.Floor(worldPos.Z) + nOff.Z;
                 if (!world.IsChunkLoaded(cx, cz)) return;
                 neighborBlock = BlocksManager.GetBlock(world.GetBlock(worldPos + new Vector3(nOff.X, nOff.Y, nOff.Z)));
             }
@@ -12000,20 +12099,36 @@ namespace EarthBound.World.Blocks
                     tint *= MathHelper.Lerp(1.0f, 0.6f, wetness);
                 }
 
-                int sun = world.GetSunLight(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
-                int blk = world.GetBlockLight(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
+                // ФИКС ОСВЕЩЕНИЯ (Используем мировые координаты вместо локальных!)
+                int wx = (int)MathF.Floor(worldPos.X);
+                int wy = (int)MathF.Floor(worldPos.Y);
+                int wz = (int)MathF.Floor(worldPos.Z);
+                int sun = world.GetSunLight(wx + nOff.X, wy + nOff.Y, wz + nOff.Z);
+                int blk = world.GetBlockLight(wx + nOff.X, wy + nOff.Y, wz + nOff.Z);
 
                 for (int i = 0; i < 4; i++)
                 {
                     Vector3 v = rawVertices[i];
-                    if (v.Y > 0) v.Y -= drop;
+                    if (v.Y > 0) v.Y -= drop; // Опускаем верхние вершины
 
                     verts.Add(v + worldPos);
                     colors.Add(tint);
                     lights.Add(new Vector2(sun, blk));
                 }
-                uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
-                uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+
+                // Фикс текстуры, чтобы она обрезалась сверху, а не плющилась
+                if (face == Faces.TOP || face == Faces.BOTTOM)
+                {
+                    uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+                    uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+                }
+                else
+                {
+                    uvs.Add(new Vector3(0, 0, layer));
+                    uvs.Add(new Vector3(1, 0, layer));
+                    uvs.Add(new Vector3(1, 1.0f - drop, layer));
+                    uvs.Add(new Vector3(0, 1.0f - drop, layer));
+                }
             }
         }
     }
@@ -13365,6 +13480,92 @@ namespace EarthBound.World.Blocks
 }
 "
 
+START OF FILE "WheatBlock.cs"
+World\Blocks\Blocks\WheatBlock.cs
+"
+﻿using System;
+using OpenTK.Mathematics;
+using System.Collections.Generic;
+
+namespace EarthBound.World.Blocks
+{
+    public class WheatBlock : Block
+    {
+        public const int Index = 90;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override string DisplayName => "Wheat Crop";
+        public override string SoundCategory => "grass";
+        public override float Hardness => 0.0f;
+        public override int LightEmission => 0;
+        public override bool IsFlammable => true;
+        public override bool IsPlant => true;
+
+        public override List<AABB> GetBoundingBoxes(byte data)
+        {
+            return new List<AABB> { new AABB(new Vector3(-0.3f, -0.5f, -0.3f), new Vector3(0.3f, 0.2f, 0.3f)) };
+        }
+
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
+        {
+            byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
+
+            int growth = data & 0x07;
+            int health = (data >> 3) & 0x03;
+
+            int baseLayer = GetTextureLayer(Faces.FRONT, 0);
+
+            // ФИКС ПЕРЕВЕРНУТОГО АТЛАСА:
+            // Т.к. изображение переворачивается при загрузке, кадры идут снизу вверх.
+            // Верхний кадр в PNG (health 0, growth 0) имеет самый ВЫСОКИЙ индекс слоя.
+            int animLayer = baseLayer + 31 - (health * 8 + growth);
+
+            int sunL = chunk.GetSunLight(localPos.X, localPos.Y, localPos.Z);
+            int blockL = chunk.GetBlockLight(localPos.X, localPos.Y, localPos.Z);
+            Vector2 lightVec = new Vector2(sunL, blockL);
+            Vector3 center = worldPos;
+
+            float yBot = -0.5f - 0.125f;
+            float yTop = 0.5f - 0.125f;
+            float off = 0.25f;
+
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(-off, yBot, -0.5f), center + new Vector3(-off, yBot, 0.5f),
+                center + new Vector3(-off, yTop, 0.5f), center + new Vector3(-off, yTop, -0.5f),
+                animLayer, Vector3.One, lightVec);
+
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(off, yBot, -0.5f), center + new Vector3(off, yBot, 0.5f),
+                center + new Vector3(off, yTop, 0.5f), center + new Vector3(off, yTop, -0.5f),
+                animLayer, Vector3.One, lightVec);
+
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(-0.5f, yBot, -off), center + new Vector3(0.5f, yBot, -off),
+                center + new Vector3(0.5f, yTop, -off), center + new Vector3(-0.5f, yTop, -off),
+                animLayer, Vector3.One, lightVec);
+
+            AddQuad(verts, uvs, colors, lights,
+                center + new Vector3(-0.5f, yBot, off), center + new Vector3(0.5f, yBot, off),
+                center + new Vector3(0.5f, yTop, off), center + new Vector3(-0.5f, yTop, off),
+                animLayer, Vector3.One, lightVec);
+        }
+
+        private void AddQuad(List<Vector3> v, List<Vector3> uv, List<Vector3> c, List<Vector2> l, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, int layer, Vector3 col, Vector2 light)
+        {
+            // Front
+            v.Add(p1); v.Add(p2); v.Add(p3); v.Add(p4);
+            uv.Add(new Vector3(0, 0, layer)); uv.Add(new Vector3(1, 0, layer)); uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(0, 1, layer));
+            for (int i = 0; i < 4; i++) { c.Add(col); l.Add(light); }
+
+            // Back
+            v.Add(p4); v.Add(p3); v.Add(p2); v.Add(p1);
+            uv.Add(new Vector3(0, 1, layer)); uv.Add(new Vector3(1, 1, layer)); uv.Add(new Vector3(1, 0, layer)); uv.Add(new Vector3(0, 0, layer));
+            for (int i = 0; i < 4; i++) { c.Add(col); l.Add(light); }
+        }
+    }
+}
+"
+
 START OF FILE "WorkbenchBlock.cs"
 World\Blocks\Blocks\WorkbenchBlock.cs
 "
@@ -13793,6 +13994,36 @@ namespace EarthBound.World.Blocks
     }
 }
 
+"
+
+START OF FILE "WheatItems.cs"
+World\Blocks\Items\WheatItems.cs
+"
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class WheatSeedItem : Block
+    {
+        public const int Index = 91;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Wheat Seeds";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+
+    public class WheatEarItem : Block
+    {
+        public const int Index = 92;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsItem => true;
+        public override string DisplayName => "Wheat Ear";
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
+    }
+}
 "
 
 START OF FILE "WoodAxeItem.cs"

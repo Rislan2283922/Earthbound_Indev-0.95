@@ -136,6 +136,12 @@ namespace EarthBound.World
 
             // Подгружаем атлас для лавы (он заменит обычную текстуру)
             AssignAll(BlockType.LAVA, "blocks/liquids/lava_atlas.png");
+
+            // --- GAAAAARDEN ---
+            // Пшеница грузится как атлас (TextureArray автоматически разрежет вертикальную текстуру на слои)
+            AssignAll(BlockType.WHEAT_BLOCK, "blocks/garden/wheat_atlas.png");
+            AssignAll(BlockType.WHEAT_SEED, "blocks/garden/wheat_seed.png");
+            AssignAll(BlockType.WHEAT_EAR, "blocks/garden/wheat_ear.png");
         }
 
         private static void AssignAll(BlockType type, string path)

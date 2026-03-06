@@ -384,45 +384,91 @@ namespace EarthBound.World
                         TrySpreadFire(wp + Vector3i.UnitY, rnd);
                     }
 
-                    // --- ЛОГИКА ГРЯДОК (ВЫСЫХАНИЕ / УВЛАЖНЕНИЕ) ---
+                    // --- ЛОГИКА ГРЯДОК (УВЛАЖНЕНИЕ / ВЫСЫХАНИЕ) ---
                     else if (type == BlockType.FARMLAND)
                     {
                         byte data = c.GetBlockData(x, y, z);
                         bool isWet = false;
 
-                        // Ищем воду в радиусе 4 блоков (квадрат)
                         for (int dx = -4; dx <= 4; dx++)
-                        {
                             for (int dz = -4; dz <= 4; dz++)
-                            {
-                                for (int dy = 0; dy <= 1; dy++) // Проверяем на уровне грядки и на 1 выше
-                                {
+                                for (int dy = 0; dy <= 1; dy++)
                                     if (GetBlock(new Vector3(wp.X + dx, wp.Y + dy, wp.Z + dz)) == BlockType.WATER)
                                     {
                                         isWet = true;
-                                        goto WaterCheckDone; // Выходим из циклов, вода найдена!
+                                        goto WaterCheckDone;
                                     }
-                                }
-                            }
-                        }
-                    WaterCheckDone:
+                                WaterCheckDone:
 
                         if (isWet)
                         {
-                            // Если есть вода и грядка закончена (>=5), она темнеет (намокает до 7)
-                            if (data >= 5 && data < 7)
-                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, 7);
+                            // Если есть вода, грядка ПЛАВНО увлажняется (не мгновенно 7, а +1)
+                            if (data < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data + 1));
                         }
                         else
                         {
-                            // Если воды нет - грядка сохнет с шансом
-                            if (rnd.NextDouble() < 0.3)
+                            // Если воды нет, грядка сохнет
+                            if (rnd.NextDouble() < 0.02) // Шанс 10% на тик
                             {
-                                if (data > 1)
-                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
-                                else
-                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Если высохла в ноль - стала землей
+                                if (data > 1) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
+                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в землю
                             }
+                        }
+                    }
+
+                    // --- ЛОГИКА РОСТА И ПИТЬЯ ПШЕНИЦЫ ---
+                    else if (type == BlockType.WHEAT_BLOCK)
+                    {
+                        byte wheatData = c.GetBlockData(x, y, z);
+                        int growth = wheatData & 0x07;
+                        int health = (wheatData >> 3) & 0x03;
+
+                        Vector3i below = new Vector3i(wp.X, wp.Y - 1, wp.Z);
+                        BlockType soil = GetBlock(new Vector3(below.X, below.Y, below.Z));
+
+                        if (soil != BlockType.FARMLAND)
+                        {
+                            // Разрушение, если под ней не грядка
+                            SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
+                            SpawnItem(new Vector3(wp.X + 0.5f, wp.Y + 0.5f, wp.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                            continue;
+                        }
+
+                        byte farmData = GetBlockData(below);
+
+                        // Пшеница пытается "попить"
+                        if (farmData >= 2) // В грядке есть вода
+                        {
+                            // Пьет воду: отбираем влагу у грядки
+                            if (rnd.NextDouble() < 0.3) // 30% шанс выпить воду за тик
+                            {
+                                SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
+                            }
+
+                            // Выздоравливает, если была сухой
+                            if (health > 0 && rnd.NextDouble() < 0.5) health--;
+
+                            // Растет
+                            if (growth < 7 && health == 0 && rnd.NextDouble() < 0.15) growth++;
+                        }
+                        else // Воды нет! Засуха!
+                        {
+                            if (rnd.NextDouble() < 0.2) // 20% шанс, что станет хуже
+                            {
+                                health++;
+                                if (health > 3) // Умерла от жажды
+                                {
+                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
+                                    continue; // Ничего не дропает
+                                }
+                            }
+                        }
+
+                        // Упаковываем обратно и сохраняем
+                        byte newData = (byte)((health << 3) | growth);
+                        if (newData != wheatData)
+                        {
+                            SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
                         }
                     }
                 }

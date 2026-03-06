@@ -883,34 +883,59 @@ namespace EarthBound
 
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
-                                    // --- НОВАЯ ЛОГИКА ДРОПА ---
+                                    // --- NEW DROP LOGIC ---
                                     BlockType dropType = targetType;
                                     int dropCount = 1;
 
                                     if (targetType == BlockType.COAL_ORE) dropType = BlockType.COAL;
                                     else if (targetType == BlockType.DIAMOND_ORE) dropType = BlockType.DIAMOND;
-                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT; // Сразу плавим
-                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT; // Сразу плавим
+                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
+                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
                                     else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
-                                    else if (targetType == BlockType.GRASS) dropType = BlockType.DIRT;
-                                    else if (targetType == BlockType.LEAVES) 
+                                    else if (targetType == BlockType.GRASS)
                                     {
-                                        // Шанс выпасть саженцу (пока просто палка или ничего)
-                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
-                                        else dropType = BlockType.AIR; // Листва обычно не выпадает без ножниц
+                                        dropType = BlockType.DIRT;
+                                        // 10% chance to drop a wheat seed from grass
+                                        if (new Random().NextDouble() < 0.1)
+                                        {
+                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                                        }
                                     }
-                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR; // Стекло бьется
+                                    else if (targetType == BlockType.LEAVES)
+                                    {
+                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
+                                        else dropType = BlockType.AIR;
+                                    }
+                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR;
                                     else if (targetType == BlockType.GRAVEL)
                                     {
-                                        // При добыче гравия есть малый шанс кремня (10%)
                                         if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
+                                    }
+                                    // --- HARVESTING WHEAT ---
+                                    else if (targetType == BlockType.WHEAT_BLOCK)
+                                    {
+                                        byte wData = world.GetBlockData(hit.BlockPos);
+                                        int growth = wData & 0x07;
+
+                                        if (growth >= 7)
+                                        {
+                                            // Fully grown: drop 1-3 ears and 1-2 extra seeds
+                                            dropType = BlockType.WHEAT_EAR;
+                                            dropCount = new Random().Next(1, 4);
+                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                                        }
+                                        else
+                                        {
+                                            // Not fully grown: drop just 1 seed
+                                            dropType = BlockType.WHEAT_SEED;
+                                            dropCount = 1;
+                                        }
                                     }
 
                                     if (dropType != BlockType.AIR)
                                     {
                                         world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
                                     }
-                                    // ---------------------------
 
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
                                     audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
@@ -1068,18 +1093,16 @@ namespace EarthBound
                                         }
                                     }
                                 }
+
                                 // --- ЛОГИКА ВСПАХИВАНИЯ (МОТЫГА) ---
-                                else if (current.Type == BlockType.IRON_HOE) // Если в руке мотыга
+                                else if (current.Type == BlockType.IRON_HOE)
                                 {
                                     BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    // Вспахивать можно только траву, землю и незаконченную грядку
-                                    // И обязательно бить только по ВЕРХНЕЙ грани блока (нормаль Y == 1)
                                     if ((target == BlockType.GRASS || target == BlockType.DIRT || target == BlockType.FARMLAND) && hit.FaceNormal.Y == 1)
                                     {
                                         byte data = world.GetBlockData(hit.BlockPos);
 
-                                        // Если ударили по обычной земле/траве - превращаем в Farmland (Стадия 1)
                                         if (target != BlockType.FARMLAND)
                                         {
                                             world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, 1);
@@ -1087,19 +1110,15 @@ namespace EarthBound
                                         }
                                         else
                                         {
-                                            // Если уже грядка, но не финальная - повышаем уровень вспашки
                                             if (data < 5)
                                             {
-                                                // Рандомно повышаем на 1 или 2 стадии за удар
-                                                data += (byte)new Random().Next(1, 3);
-                                                if (data > 5) data = 5; // 5 - это готовая сухая грядка
-
+                                                // ФИКС: Прибавляем строго +1 за клик, чтобы видеть плавное изменение
+                                                data += 1;
                                                 world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, data);
 
                                                 bool isFinished = (data >= 5);
                                                 audio.PlayHoeSound(camera.position, isFinished);
 
-                                                // Когда закончили - кидаем партиклы земли для красоты
                                                 if (isFinished)
                                                 {
                                                     Vector3 particlePos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
@@ -1107,10 +1126,32 @@ namespace EarthBound
                                                 }
                                             }
                                         }
-                                        // Отнимаем прочность (опционально, пока просто выходим чтобы не ставить блок)
                                         return;
                                     }
                                 }
+                                // --- ПОСАДКА СЕМЯН ПШЕНИЦЫ ---
+                                else if (current.Type == BlockType.WHEAT_SEED)
+                                {
+                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                    if (target == BlockType.FARMLAND && hit.FaceNormal.Y == 1)
+                                    {
+                                        byte farmData = world.GetBlockData(hit.BlockPos);
+
+                                        // ФИКС: Сажать можно ТОЛЬКО на готовую грядку (стадия 5 и выше)
+                                        if (farmData >= 5)
+                                        {
+                                            Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                            if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                            {
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.WHEAT_BLOCK, 0);
+                                                audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            }
+                                        }
+                                    }
+                                }
+
                                 // --- SNOW LAYER STACKING LOGIC ---
                                 else if (current.Type == BlockType.SNOW_LAYER)
                                 {

@@ -119,6 +119,9 @@ namespace EarthBound.World
                 BlockType.LEAVES,
                 BlockType.LOG
             }, new ItemStack(BlockType.CHRISTMAS_TREE, 1)));
+
+            // 1 Wheat Ear -> 30 Wheat Seeds
+            recipes.Add(new CraftingRecipe(1, 1, new BlockType[] { BlockType.WHEAT_EAR }, new ItemStack(BlockType.WHEAT_SEED, 30)));
         }
         public static ItemStack CheckRecipe(ItemStack[] grid, int gridWidth)
         {

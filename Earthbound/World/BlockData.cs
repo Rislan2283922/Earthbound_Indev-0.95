@@ -39,7 +39,11 @@ namespace EarthBound.World
         DIAMOND = 62,
         IRON_INGOT = 63,
         GOLD_INGOT = 64,
-        FLINT = 65
+        FLINT = 6,
+        // --- GARDEN ---
+        WHEAT_BLOCK = 90,
+        WHEAT_SEED = 91,
+        WHEAT_EAR = 92
     }
 
 

@@ -1,5 +1,6 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
+using System;
 
 namespace EarthBound.World.Blocks
 {
@@ -9,8 +10,8 @@ namespace EarthBound.World.Blocks
 
         public override bool IsSolid => false;
         public override bool IsTransparent => false;
-        public override int Opacity => 0; // ФИКС ЧЕРНЫХ ПОЛОС! Свет теперь проходит.
-        public override bool IsPlant => false; // ФИКС ИНВЕНТАРЯ (теперь это куб, а не крест)
+        public override int Opacity => 0; // Свет проходит сквозь грядку
+        public override bool IsPlant => false;
 
         public override string DisplayName => "Farmland";
         public override string SoundCategory => "grass";
@@ -24,16 +25,15 @@ namespace EarthBound.World.Blocks
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Жестко фиксируем опускание: на стадиях 1-4 опускаем на 1 пиксель, на 5 стади - на 2 пикселя
-            float drop = data >= 5 ? 0.125f : 0.0625f;
+            // Плавное опускание хитбокса (до 4 пикселей)
+            float drop = (data < 5) ? (data * 0.0625f) : 0.25f;
             return new List<AABB> { new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f - drop, 0.5f)) };
         }
 
-        // Рендер в мире
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
             byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
-            float drop = data >= 5 ? 0.125f : 0.0625f; // Синхронизируем визуал с хитбоксом
+            float drop = (data < 5) ? (data * 0.0625f) : 0.25f;
 
             CheckCustomFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
             CheckCustomFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);
@@ -43,7 +43,6 @@ namespace EarthBound.World.Blocks
             CheckCustomFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world, 0);
         }
 
-        // Рендер в инвентаре (вынуждаем рисовать как куб)
         public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
             AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
@@ -63,7 +62,7 @@ namespace EarthBound.World.Blocks
                 neighborBlock = BlocksManager.GetBlock(chunk.GetBlockType(nx, ny, nz));
             else
             {
-                int cx = (int)MathHelper.Floor(worldPos.X) + nOff.X; int cz = (int)MathHelper.Floor(worldPos.Z) + nOff.Z;
+                int cx = (int)MathF.Floor(worldPos.X) + nOff.X; int cz = (int)MathF.Floor(worldPos.Z) + nOff.Z;
                 if (!world.IsChunkLoaded(cx, cz)) return;
                 neighborBlock = BlocksManager.GetBlock(world.GetBlock(worldPos + new Vector3(nOff.X, nOff.Y, nOff.Z)));
             }
@@ -84,20 +83,36 @@ namespace EarthBound.World.Blocks
                     tint *= MathHelper.Lerp(1.0f, 0.6f, wetness);
                 }
 
-                int sun = world.GetSunLight(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
-                int blk = world.GetBlockLight(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
+                // ФИКС ОСВЕЩЕНИЯ (Используем мировые координаты вместо локальных!)
+                int wx = (int)MathF.Floor(worldPos.X);
+                int wy = (int)MathF.Floor(worldPos.Y);
+                int wz = (int)MathF.Floor(worldPos.Z);
+                int sun = world.GetSunLight(wx + nOff.X, wy + nOff.Y, wz + nOff.Z);
+                int blk = world.GetBlockLight(wx + nOff.X, wy + nOff.Y, wz + nOff.Z);
 
                 for (int i = 0; i < 4; i++)
                 {
                     Vector3 v = rawVertices[i];
-                    if (v.Y > 0) v.Y -= drop;
+                    if (v.Y > 0) v.Y -= drop; // Опускаем верхние вершины
 
                     verts.Add(v + worldPos);
                     colors.Add(tint);
                     lights.Add(new Vector2(sun, blk));
                 }
-                uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
-                uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+
+                // Фикс текстуры, чтобы она обрезалась сверху, а не плющилась
+                if (face == Faces.TOP || face == Faces.BOTTOM)
+                {
+                    uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+                    uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+                }
+                else
+                {
+                    uvs.Add(new Vector3(0, 0, layer));
+                    uvs.Add(new Vector3(1, 0, layer));
+                    uvs.Add(new Vector3(1, 1.0f - drop, layer));
+                    uvs.Add(new Vector3(0, 1.0f - drop, layer));
+                }
             }
         }
     }
