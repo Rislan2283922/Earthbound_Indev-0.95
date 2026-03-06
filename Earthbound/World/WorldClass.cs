@@ -588,63 +588,68 @@ namespace EarthBound.World
                     }
                 }
 
-                // 3. Если подпитки нет — высыхаем
+                // 3. Dry up if there is no support
                 if (!hasSupport)
                 {
-                    if (currentData >= 8 || currentData <= 1)
+                    if (currentData <= 1)
+                    {
                         SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                        return; // Block is completely gone
+                    }
                     else
-                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData - 1));
+                    {
+                        // Decrease volume but continue flowing logic below
+                        currentData = (byte)(currentData - 1);
+                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, currentData);
+                    }
+                }
+            }
+
+                // ===============================
+                // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
+                // ===============================
+
+                // 1. Проверяем вниз
+                Vector3i down = pos - Vector3i.UnitY;
+                BlockType downBlock = GetBlock(down);
+
+                if (downBlock == BlockType.AIR ||
+                    downBlock == BlockType.DEAD_BUSH ||
+                    downBlock == BlockType.FLOWER_RED ||
+                    downBlock == BlockType.FLOWER_YELLOW ||
+                    downBlock == BlockType.SNOW_LAYER ||
+                    downBlock == BlockType.FIRE)
+                {
+                    SetBlockSimple(down.X, down.Y, down.Z, type, 7);
+
+                    // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
+                    if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
+                    {
+                        // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
+                        int splashCount = new Random().Next(3, 7);
+                        for (int i = 0; i < splashCount; i++)
+                        {
+                            emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
+                        }
+                    }
 
                     return;
                 }
-            }
 
-            // ===============================
-            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
-            // ===============================
+                // 2. Течем в стороны
+                int decay = (type == BlockType.LAVA) ? 2 : 1;
 
-            // 1. Проверяем вниз
-            Vector3i down = pos - Vector3i.UnitY;
-            BlockType downBlock = GetBlock(down);
-
-            if (downBlock == BlockType.AIR ||
-                downBlock == BlockType.DEAD_BUSH ||
-                downBlock == BlockType.FLOWER_RED ||
-                downBlock == BlockType.FLOWER_YELLOW ||
-                downBlock == BlockType.SNOW_LAYER ||
-                downBlock == BlockType.FIRE) 
-            {
-                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
-
-                // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
-                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
+                if (currentData > decay)
                 {
-                    // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
-                    int splashCount = new Random().Next(3, 7);
-                    for (int i = 0; i < splashCount; i++)
-                    {
-                        emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
-                    }
+                    byte nextData = (byte)(currentData - decay);
+
+                    // Добавили передачу emitter
+                    FlowTo(pos + Vector3i.UnitX, nextData, type, emitter);
+                    FlowTo(pos - Vector3i.UnitX, nextData, type, emitter);
+                    FlowTo(pos + Vector3i.UnitZ, nextData, type, emitter);
+                    FlowTo(pos - Vector3i.UnitZ, nextData, type, emitter);
                 }
-
-                return;
             }
-
-            // 2. Течем в стороны
-            int decay = (type == BlockType.LAVA) ? 2 : 1;
-
-            if (currentData > decay)
-            {
-                byte nextData = (byte)(currentData - decay);
-
-                // Добавили передачу emitter
-                FlowTo(pos + Vector3i.UnitX, nextData, type, emitter);
-                FlowTo(pos - Vector3i.UnitX, nextData, type, emitter);
-                FlowTo(pos + Vector3i.UnitZ, nextData, type, emitter);
-                FlowTo(pos - Vector3i.UnitZ, nextData, type, emitter);
-            }
-        }
 
         private void FlowTo(Vector3i pos, byte level, BlockType fluidType, ParticleEmitter emitter)
         {

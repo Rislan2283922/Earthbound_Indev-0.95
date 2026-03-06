@@ -10,6 +10,11 @@ namespace EarthBound.World
         public int Slot { get; set; }
         public string ItemID { get; set; }
         public int Count { get; set; }
+        public int Volume { get; set; }
+
+        //  сохранение прочности
+        public int CurrentDurability { get; set; }
+        public int MaxDurability { get; set; }
     }
 
     [Serializable]
@@ -20,10 +25,9 @@ namespace EarthBound.World
         public float XP { get; set; } = 0;
         public int Level { get; set; } = 0;
 
-        // --- NEW: Fire State ---
+        // --- Fire State ---
         public bool IsBurning { get; set; } = false;
         public float BurnTimer { get; set; } = 0.0f;
-        // -----------------------
 
         public float X { get; set; }
         public float Y { get; set; }
@@ -50,7 +54,15 @@ namespace EarthBound.World
                 var s = inv.Slots[i];
                 if (s != null)
                 {
-                    Inventory.Add(new InventorySlot { Slot = i, ItemID = s.Type.ToString(), Count = s.Count });
+                    Inventory.Add(new InventorySlot
+                    {
+                        Slot = i,
+                        ItemID = s.Type.ToString(),
+                        Count = s.Count,
+                        Volume = s.Volume,
+                        CurrentDurability = s.CurrentDurability,
+                        MaxDurability = s.MaxDurability
+                    });
                 }
             }
         }
@@ -73,7 +85,18 @@ namespace EarthBound.World
                     {
                         if (Enum.TryParse(slot.ItemID, out BlockType type))
                         {
-                            inv.Slots[slot.Slot] = new ItemStack(type, slot.Count);
+                            // Создаем стак. Конструктор сам выставит базовую прочность,
+                            // но мы её перезапишем сохраненной!
+                            ItemStack newItem = new ItemStack(type, slot.Count);
+                            newItem.Volume = slot.Volume;
+
+                            if (slot.MaxDurability > 0)
+                            {
+                                newItem.CurrentDurability = slot.CurrentDurability;
+                                newItem.MaxDurability = slot.MaxDurability;
+                            }
+
+                            inv.Slots[slot.Slot] = newItem;
                         }
                     }
                 }

@@ -316,7 +316,7 @@ namespace EarthBound
 
             float textY = y + 50;
 
-            // Показываем прочность, если она есть
+            // Render durability if item has it
             if (stack.MaxDurability > 0)
             {
                 textRenderer.UpdateText($"Durability: {stack.CurrentDurability}/{stack.MaxDurability}");
@@ -324,13 +324,25 @@ namespace EarthBound
                 textY += 20;
             }
 
-            string desc = BlocksManager.GetBlock(stack.Type).Description;
-            string[] lines = desc.Split('\n');
-            foreach (var line in lines)
+            // Render volume for filled buckets
+            if (stack.Type == BlockType.WATER_WOODEN_BUCKET || stack.Type == BlockType.WATER_METAL_BUCKET || stack.Type == BlockType.LAVA_METAL_BUCKET)
             {
-                textRenderer.UpdateText(line);
-                textRenderer.Render(x + 90, textY, 0.35f, uiRenderer.GetProjection());
+                textRenderer.UpdateText($"Filled: {stack.Volume}L / 1000L");
+                textRenderer.Render(x + 90, textY, 0.4f, uiRenderer.GetProjection());
                 textY += 20;
+            }
+
+            // Render item description lines
+            string desc = EarthBound.World.Blocks.BlocksManager.GetBlock(stack.Type).Description;
+            if (!string.IsNullOrEmpty(desc))
+            {
+                var lines = desc.Split('\n');
+                foreach (var line in lines)
+                {
+                    textRenderer.UpdateText(line);
+                    textRenderer.Render(x + 90, textY, 0.35f, uiRenderer.GetProjection());
+                    textY += 20;
+                }
             }
         }
 
@@ -936,62 +948,95 @@ namespace EarthBound
                                 // --- ЛОГИКА ВЕДЕР ---
                                 if (current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET || current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET)
                                 {
-                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
 
-                                    // НАБОР ВОДЫ ИЛИ ЛАВЫ (Пустое ведро кликает по жидкости)
-                                    if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (target == BlockType.WATER || target == BlockType.LAVA))
+                                    BlockType hitTarget = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                    BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+
+                                    // Луч пролетает сквозь воду и бьет в блок ЗА/ПОД ней.
+                                    // Значит, вода находится перед блоком, в который ударил луч (в placePos).
+                                    Vector3i targetPos = hit.BlockPos;
+                                    BlockType targetFluid = hitTarget;
+
+                                    if ((hitTarget != BlockType.WATER && hitTarget != BlockType.LAVA) &&
+                                        (placeTarget == BlockType.WATER || placeTarget == BlockType.LAVA))
                                     {
-                                        if (target == BlockType.WATER)
+                                        targetPos = placePos;
+                                        targetFluid = placeTarget;
+                                    }
+
+                                    // 1. НАБОР ВОДЫ ИЛИ ЛАВЫ (Пустое ведро кликает по жидкости)
+                                    if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (targetFluid == BlockType.WATER || targetFluid == BlockType.LAVA))
+                                    {
+                                        byte fluidData = world.GetBlockData(targetPos);
+                                        // Данные воды: 0 или 8 = полный блок (1000Л). 1-7 = лужа (уровень * 125Л)
+                                        int volumeLiters = (fluidData == 0 || fluidData >= 8) ? 1000 : fluidData * 125;
+
+                                        if (targetFluid == BlockType.WATER)
                                         {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                            world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
                                             current.Type = current.Type == BlockType.WOODEN_BUCKET ? BlockType.WATER_WOODEN_BUCKET : BlockType.WATER_METAL_BUCKET;
-                                            audio.PlayBucketSound(true, camera.position); // Звук набора
+                                            current.Volume = volumeLiters;
+                                            audio.PlayBucketSound(true, camera.position);
                                         }
-                                        else if (target == BlockType.LAVA)
+                                        else if (targetFluid == BlockType.LAVA)
                                         {
                                             if (current.Type == BlockType.WOODEN_BUCKET)
                                             {
-                                                // Деревянное ведро горит, лава чуть опускается
-                                                byte lavaData = world.GetBlockData(hit.BlockPos);
-                                                if (lavaData == 0 || lavaData == 8) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.LAVA, 7);
+                                                // Деревянное ведро горит, лава вычерпывается частично
+                                                if (fluidData == 0 || fluidData == 8) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, 7);
+                                                else if (fluidData > 1) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, (byte)(fluidData - 1));
+                                                else world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
 
                                                 current.Type = BlockType.BURNING_WOODEN_BUCKET;
-                                                current.CurrentDurability = 1500; // 1.5 секунды до удаления
+                                                current.CurrentDurability = 1500; // 1.5 сек до сгорания
                                                 audio.PlaySteamSound(camera.position);
                                             }
                                             else
                                             {
-                                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                                world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
                                                 current.Type = BlockType.LAVA_METAL_BUCKET;
+                                                current.Volume = volumeLiters;
                                                 audio.PlayBucketSound(true, camera.position);
                                             }
                                         }
                                         handSwing = 1.0f; return;
                                     }
 
-                                    // РАЗЛИВ ЖИДКОСТИ (Полное ведро кликает по твердому блоку)
-                                    if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET) && world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                    // 2. РАЗЛИВ ЖИДКОСТИ (Полное ведро)
+                                    if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET))
                                     {
-                                        BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
-                                        world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, 8); // Ставим источник
-
-                                        // Тратим прочность
-                                        current.CurrentDurability--;
-                                        if (current.CurrentDurability <= 0)
+                                        BlockType pt = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                        if (pt == BlockType.AIR || pt == BlockType.FIRE || pt == BlockType.DEAD_BUSH || pt == BlockType.FLOWER_RED || pt == BlockType.FLOWER_YELLOW || pt == BlockType.SNOW_LAYER)
                                         {
-                                            inventory.ConsumeItem(selectedHotbarSlot, 1);
-                                        }
-                                        else
-                                        {
-                                            // Возвращаем пустое ведро
-                                            current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
-                                        }
+                                            BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
 
-                                        audio.PlayBucketSound(false, camera.position); // Звук разлива
-                                        handSwing = 1.0f; return;
+                                            // Вычисляем, какой блок ставить (лужу или полный источник)
+                                            byte dataToPlace = (byte)(current.Volume / 125);
+                                            if (dataToPlace >= 8) dataToPlace = 8; // Полный источник
+                                            if (dataToPlace <= 0) dataToPlace = 1; // Хотя бы маленькая лужица
+
+                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, dataToPlace);
+
+                                            // Тратим прочность
+                                            current.CurrentDurability--;
+                                            if (current.CurrentDurability <= 0)
+                                            {
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            }
+                                            else
+                                            {
+                                                // Возвращаем пустое ведро
+                                                current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
+                                                current.Volume = 0;
+                                            }
+
+                                            audio.PlayBucketSound(false, camera.position);
+                                            handSwing = 1.0f; return;
+                                        }
                                     }
                                 }
+
                                 // --- IGNITE LOGIC ---
                                 if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
                                 {
