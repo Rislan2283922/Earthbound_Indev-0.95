@@ -953,8 +953,6 @@ namespace EarthBound
                                     BlockType hitTarget = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                     BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
 
-                                    // Луч пролетает сквозь воду и бьет в блок ЗА/ПОД ней.
-                                    // Значит, вода находится перед блоком, в который ударил луч (в placePos).
                                     Vector3i targetPos = hit.BlockPos;
                                     BlockType targetFluid = hitTarget;
 
@@ -965,12 +963,17 @@ namespace EarthBound
                                         targetFluid = placeTarget;
                                     }
 
-                                    // 1. НАБОР ВОДЫ ИЛИ ЛАВЫ (Пустое ведро кликает по жидкости)
+                                    // 1. Pickup fluid
                                     if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (targetFluid == BlockType.WATER || targetFluid == BlockType.LAVA))
                                     {
                                         byte fluidData = world.GetBlockData(targetPos);
-                                        // Данные воды: 0 или 8 = полный блок (1000Л). 1-7 = лужа (уровень * 125Л)
-                                        int volumeLiters = (fluidData == 0 || fluidData >= 8) ? 1000 : fluidData * 125;
+
+                                        // Convert partial source markers back to real levels
+                                        byte actualLevel = fluidData;
+                                        if (fluidData == 0 || fluidData == 8) actualLevel = 8;
+                                        else if (fluidData > 8) actualLevel = (byte)(fluidData - 8);
+
+                                        int volumeLiters = (actualLevel >= 8) ? 1000 : actualLevel * 125;
 
                                         if (targetFluid == BlockType.WATER)
                                         {
@@ -983,13 +986,12 @@ namespace EarthBound
                                         {
                                             if (current.Type == BlockType.WOODEN_BUCKET)
                                             {
-                                                // Деревянное ведро горит, лава вычерпывается частично
-                                                if (fluidData == 0 || fluidData == 8) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, 7);
+                                                if (actualLevel >= 8) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, 15);
                                                 else if (fluidData > 1) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, (byte)(fluidData - 1));
                                                 else world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
 
                                                 current.Type = BlockType.BURNING_WOODEN_BUCKET;
-                                                current.CurrentDurability = 1500; // 1.5 сек до сгорания
+                                                current.CurrentDurability = 1500;
                                                 audio.PlaySteamSound(camera.position);
                                             }
                                             else
@@ -1003,7 +1005,7 @@ namespace EarthBound
                                         handSwing = 1.0f; return;
                                     }
 
-                                    // 2. РАЗЛИВ ЖИДКОСТИ (Полное ведро)
+                                    // 2. Place fluid
                                     if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET))
                                     {
                                         BlockType pt = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
@@ -1011,14 +1013,15 @@ namespace EarthBound
                                         {
                                             BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
 
-                                            // Вычисляем, какой блок ставить (лужу или полный источник)
                                             byte dataToPlace = (byte)(current.Volume / 125);
-                                            if (dataToPlace >= 8) dataToPlace = 8; // Полный источник
-                                            if (dataToPlace <= 0) dataToPlace = 1; // Хотя бы маленькая лужица
+                                            if (dataToPlace >= 8) dataToPlace = 8;
+                                            if (dataToPlace <= 0) dataToPlace = 1;
+
+                                            // MARK AS MINI-SOURCE (+8 offset)
+                                            if (dataToPlace < 8) dataToPlace += 8;
 
                                             world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, dataToPlace);
 
-                                            // Тратим прочность
                                             current.CurrentDurability--;
                                             if (current.CurrentDurability <= 0)
                                             {
@@ -1026,7 +1029,6 @@ namespace EarthBound
                                             }
                                             else
                                             {
-                                                // Возвращаем пустое ведро
                                                 current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
                                                 current.Volume = 0;
                                             }

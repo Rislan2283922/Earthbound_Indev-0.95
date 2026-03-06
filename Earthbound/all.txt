@@ -880,7 +880,7 @@ namespace EarthBound
 
             float textY = y + 50;
 
-            // Показываем прочность, если она есть
+            // Render durability if item has it
             if (stack.MaxDurability > 0)
             {
                 textRenderer.UpdateText($"Durability: {stack.CurrentDurability}/{stack.MaxDurability}");
@@ -888,13 +888,25 @@ namespace EarthBound
                 textY += 20;
             }
 
-            string desc = BlocksManager.GetBlock(stack.Type).Description;
-            string[] lines = desc.Split('\n');
-            foreach (var line in lines)
+            // Render volume for filled buckets
+            if (stack.Type == BlockType.WATER_WOODEN_BUCKET || stack.Type == BlockType.WATER_METAL_BUCKET || stack.Type == BlockType.LAVA_METAL_BUCKET)
             {
-                textRenderer.UpdateText(line);
-                textRenderer.Render(x + 90, textY, 0.35f, uiRenderer.GetProjection());
+                textRenderer.UpdateText($"Filled: {stack.Volume}L / 1000L");
+                textRenderer.Render(x + 90, textY, 0.4f, uiRenderer.GetProjection());
                 textY += 20;
+            }
+
+            // Render item description lines
+            string desc = EarthBound.World.Blocks.BlocksManager.GetBlock(stack.Type).Description;
+            if (!string.IsNullOrEmpty(desc))
+            {
+                var lines = desc.Split('\n');
+                foreach (var line in lines)
+                {
+                    textRenderer.UpdateText(line);
+                    textRenderer.Render(x + 90, textY, 0.35f, uiRenderer.GetProjection());
+                    textY += 20;
+                }
             }
         }
 
@@ -1500,62 +1512,97 @@ namespace EarthBound
                                 // --- ЛОГИКА ВЕДЕР ---
                                 if (current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET || current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET)
                                 {
-                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                     Vector3i placePos = hit.BlockPos + hit.FaceNormal;
 
-                                    // НАБОР ВОДЫ ИЛИ ЛАВЫ (Пустое ведро кликает по жидкости)
-                                    if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (target == BlockType.WATER || target == BlockType.LAVA))
+                                    BlockType hitTarget = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                    BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+
+                                    Vector3i targetPos = hit.BlockPos;
+                                    BlockType targetFluid = hitTarget;
+
+                                    if ((hitTarget != BlockType.WATER && hitTarget != BlockType.LAVA) &&
+                                        (placeTarget == BlockType.WATER || placeTarget == BlockType.LAVA))
                                     {
-                                        if (target == BlockType.WATER)
+                                        targetPos = placePos;
+                                        targetFluid = placeTarget;
+                                    }
+
+                                    // 1. Pickup fluid
+                                    if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (targetFluid == BlockType.WATER || targetFluid == BlockType.LAVA))
+                                    {
+                                        byte fluidData = world.GetBlockData(targetPos);
+
+                                        // Convert partial source markers back to real levels
+                                        byte actualLevel = fluidData;
+                                        if (fluidData == 0 || fluidData == 8) actualLevel = 8;
+                                        else if (fluidData > 8) actualLevel = (byte)(fluidData - 8);
+
+                                        int volumeLiters = (actualLevel >= 8) ? 1000 : actualLevel * 125;
+
+                                        if (targetFluid == BlockType.WATER)
                                         {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                            world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
                                             current.Type = current.Type == BlockType.WOODEN_BUCKET ? BlockType.WATER_WOODEN_BUCKET : BlockType.WATER_METAL_BUCKET;
-                                            audio.PlayBucketSound(true, camera.position); // Звук набора
+                                            current.Volume = volumeLiters;
+                                            audio.PlayBucketSound(true, camera.position);
                                         }
-                                        else if (target == BlockType.LAVA)
+                                        else if (targetFluid == BlockType.LAVA)
                                         {
                                             if (current.Type == BlockType.WOODEN_BUCKET)
                                             {
-                                                // Деревянное ведро горит, лава чуть опускается
-                                                byte lavaData = world.GetBlockData(hit.BlockPos);
-                                                if (lavaData == 0 || lavaData == 8) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.LAVA, 7);
+                                                if (actualLevel >= 8) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, 15);
+                                                else if (fluidData > 1) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, (byte)(fluidData - 1));
+                                                else world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
 
                                                 current.Type = BlockType.BURNING_WOODEN_BUCKET;
-                                                current.CurrentDurability = 1500; // 1.5 секунды до удаления
+                                                current.CurrentDurability = 1500;
                                                 audio.PlaySteamSound(camera.position);
                                             }
                                             else
                                             {
-                                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                                world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
                                                 current.Type = BlockType.LAVA_METAL_BUCKET;
+                                                current.Volume = volumeLiters;
                                                 audio.PlayBucketSound(true, camera.position);
                                             }
                                         }
                                         handSwing = 1.0f; return;
                                     }
 
-                                    // РАЗЛИВ ЖИДКОСТИ (Полное ведро кликает по твердому блоку)
-                                    if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET) && world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                    // 2. Place fluid
+                                    if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET))
                                     {
-                                        BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
-                                        world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, 8); // Ставим источник
-
-                                        // Тратим прочность
-                                        current.CurrentDurability--;
-                                        if (current.CurrentDurability <= 0)
+                                        BlockType pt = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                        if (pt == BlockType.AIR || pt == BlockType.FIRE || pt == BlockType.DEAD_BUSH || pt == BlockType.FLOWER_RED || pt == BlockType.FLOWER_YELLOW || pt == BlockType.SNOW_LAYER)
                                         {
-                                            inventory.ConsumeItem(selectedHotbarSlot, 1);
-                                        }
-                                        else
-                                        {
-                                            // Возвращаем пустое ведро
-                                            current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
-                                        }
+                                            BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
 
-                                        audio.PlayBucketSound(false, camera.position); // Звук разлива
-                                        handSwing = 1.0f; return;
+                                            byte dataToPlace = (byte)(current.Volume / 125);
+                                            if (dataToPlace >= 8) dataToPlace = 8;
+                                            if (dataToPlace <= 0) dataToPlace = 1;
+
+                                            // MARK AS MINI-SOURCE (+8 offset)
+                                            if (dataToPlace < 8) dataToPlace += 8;
+
+                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, dataToPlace);
+
+                                            current.CurrentDurability--;
+                                            if (current.CurrentDurability <= 0)
+                                            {
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            }
+                                            else
+                                            {
+                                                current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
+                                                current.Volume = 0;
+                                            }
+
+                                            audio.PlayBucketSound(false, camera.position);
+                                            handSwing = 1.0f; return;
+                                        }
                                     }
                                 }
+
                                 // --- IGNITE LOGIC ---
                                 if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
                                 {
@@ -6021,8 +6068,7 @@ void main()
     myUV.z = round(myUV.z);
     vec4 texColor;
 
-    // OPTIMIZATION: Compute derivatives OUTSIDE the 'if' statement!
-    // Doing this inside 'if (isAnimated == 1)' causes massive FPS drops on many GPUs.
+    // OPTIMIZATION: Compute derivatives OUTSIDE the if statement!
     vec3 dx = dFdx(fragWorldPos);
     vec3 dy = dFdy(fragWorldPos);
 
@@ -6046,6 +6092,7 @@ void main()
         }
 
         if (isAnimated == 1) {
+            // Water logic
             waterUV.x += sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
             waterUV -= scrollOffset; 
             float frameTime = time * (flowSpeed > 0.1 ? 6.0 : 2.0);
@@ -6059,46 +6106,18 @@ void main()
             texColor.rgb *= vec3(0.1, 0.45, 0.85);
             texColor.a *= 0.85; 
         } else {
-            waterUV -= scrollOffset * 0.5; // Лава течет медленнее
-            float frameTime = time * 8.0; // Скорость смены кадров
+            // Lava logic
+            waterUV -= scrollOffset * 0.5; 
+            float frameTime = time * 8.0; 
             int currentFrame = int(floor(frameTime)) % 46; 
             texColor = texture(textureArray, vec3(fract(waterUV), myUV.z + float(currentFrame)));
         }
-    }
-
-        // Apply physical wave
-        float wave = sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + 
-                     cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
-        waterUV.x += wave;
-        waterUV -= scrollOffset; 
-
-        // Crossfade animation speed
-        float animSpeed = flowSpeed > 0.1 ? 6.0 : 2.0; 
-        float frameTime = time * animSpeed;
-        int currentFrame = int(floor(frameTime)) % 6; 
-        int nextFrame = (currentFrame + 1) % 6;
-        float blendFactor = fract(frameTime);
-
-        // Sample layers
-        vec3 uv1 = vec3(fract(waterUV), myUV.z + float(currentFrame));
-        vec3 uv2 = vec3(fract(waterUV), myUV.z + float(nextFrame));
-
-        vec4 texColor1 = texture(textureArray, uv1);
-        vec4 texColor2 = texture(textureArray, uv2);
-
-        texColor = mix(texColor1, texColor2, blendFactor);
-
-        // Color tint
-        vec3 scWaterColor = vec3(0.1, 0.45, 0.85);
-        texColor.rgb *= scWaterColor;
-        texColor.a *= 0.85; 
     }
     else
     {
         texColor = texture(textureArray, myUV);
     }
 
-    // FIX: Lowered alpha threshold so transparent ice doesn't disappear
     if (texColor.a < 0.01 && isCrack == 0) discard;
 
     // Crack overlay
@@ -7539,7 +7558,7 @@ namespace EarthBound.World
                     if (bx >= 0 && bx < SIZE && by >= 0 && by < HEIGHT && bz >= 0 && bz < SIZE)
                     {
                         byte myData = chunkBlocks[GetIndex(bx, by, bz)].Data;
-                        byte myLevel = myData == 0 ? (byte)8 : myData;
+                        byte myLevel = (myData == 0 || myData == 8) ? (byte)8 : (myData > 8 ? (byte)(myData - 8) : myData);
 
                         if (myLevel < 8)
                         {
@@ -7550,10 +7569,10 @@ namespace EarthBound.World
                             byte pZ = bz > 0 ? chunkBlocks[GetIndex(bx, by, bz - 1)].Data : (byte)0;
                             byte nZ = bz < SIZE - 1 ? chunkBlocks[GetIndex(bx, by, bz + 1)].Data : (byte)0;
 
-                            pX = pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER ? (byte)8 : pX;
-                            nX = nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER ? (byte)8 : nX;
-                            pZ = pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER ? (byte)8 : pZ;
-                            nZ = nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER ? (byte)8 : nZ;
+                            pX = (pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (pX > 8 ? (byte)(pX - 8) : pX);
+                            nX = (nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (nX > 8 ? (byte)(nX - 8) : nX);
+                            pZ = (pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER) ? (byte)8 : (pZ > 8 ? (byte)(pZ - 8) : pZ);
+                            nZ = (nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER) ? (byte)8 : (nZ > 8 ? (byte)(nZ - 8) : nZ);
 
                             if (pX > myLevel) fx += 1;
                             if (nX > myLevel) fx -= 1;
@@ -7952,6 +7971,7 @@ namespace EarthBound.World
         public int Count;
         public int MaxDurability;
         public int CurrentDurability;
+        public int Volume; // <--- ЛИТРЫ (до 1000)
         public const int MAX_STACK = 64;
 
         public ItemStack(BlockType type, int count)
@@ -7959,10 +7979,14 @@ namespace EarthBound.World
             Type = type;
             Count = count;
 
-            // Устанавливаем прочность для ведер
+            // Устанавливаем прочность
             if (type == BlockType.WOODEN_BUCKET || type == BlockType.WATER_WOODEN_BUCKET) { MaxDurability = 500; CurrentDurability = 500; }
             else if (type == BlockType.METAL_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET) { MaxDurability = 50000; CurrentDurability = 50000; }
             else { MaxDurability = 0; CurrentDurability = 0; }
+
+            // Базовый объем для полных ведер
+            if (type == BlockType.WATER_WOODEN_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET) Volume = 1000;
+            else Volume = 0;
         }
 
         public ItemStack() { }
@@ -8661,6 +8685,11 @@ namespace EarthBound.World
         public int Slot { get; set; }
         public string ItemID { get; set; }
         public int Count { get; set; }
+        public int Volume { get; set; }
+
+        //  сохранение прочности
+        public int CurrentDurability { get; set; }
+        public int MaxDurability { get; set; }
     }
 
     [Serializable]
@@ -8671,10 +8700,9 @@ namespace EarthBound.World
         public float XP { get; set; } = 0;
         public int Level { get; set; } = 0;
 
-        // --- NEW: Fire State ---
+        // --- Fire State ---
         public bool IsBurning { get; set; } = false;
         public float BurnTimer { get; set; } = 0.0f;
-        // -----------------------
 
         public float X { get; set; }
         public float Y { get; set; }
@@ -8701,7 +8729,15 @@ namespace EarthBound.World
                 var s = inv.Slots[i];
                 if (s != null)
                 {
-                    Inventory.Add(new InventorySlot { Slot = i, ItemID = s.Type.ToString(), Count = s.Count });
+                    Inventory.Add(new InventorySlot
+                    {
+                        Slot = i,
+                        ItemID = s.Type.ToString(),
+                        Count = s.Count,
+                        Volume = s.Volume,
+                        CurrentDurability = s.CurrentDurability,
+                        MaxDurability = s.MaxDurability
+                    });
                 }
             }
         }
@@ -8724,7 +8760,18 @@ namespace EarthBound.World
                     {
                         if (Enum.TryParse(slot.ItemID, out BlockType type))
                         {
-                            inv.Slots[slot.Slot] = new ItemStack(type, slot.Count);
+                            // Создаем стак. Конструктор сам выставит базовую прочность,
+                            // но мы её перезапишем сохраненной!
+                            ItemStack newItem = new ItemStack(type, slot.Count);
+                            newItem.Volume = slot.Volume;
+
+                            if (slot.MaxDurability > 0)
+                            {
+                                newItem.CurrentDurability = slot.CurrentDurability;
+                                newItem.MaxDurability = slot.MaxDurability;
+                            }
+
+                            inv.Slots[slot.Slot] = newItem;
                         }
                     }
                 }
@@ -10545,42 +10592,37 @@ namespace EarthBound.World
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
 
-            byte currentData = GetBlockData(pos);
-            if (currentData == 0) currentData = 8; // Источник
+            byte rawData = GetBlockData(pos);
+            byte actualLevel = rawData;
+            bool isSource = false;
 
-            bool isSource = (currentData == 8);
+            // FIX: If Data > 8, it's a partial source placed by a bucket
+            if (rawData == 0 || rawData == 8) { isSource = true; actualLevel = 8; }
+            else if (rawData > 8) { isSource = true; actualLevel = (byte)(rawData - 8); }
 
             if (!isSource)
             {
                 bool hasSupport = false;
 
-                // 1. Проверяем сверху
                 Vector3i up = pos + Vector3i.UnitY;
                 if (GetBlock(up) == type)
                 {
                     byte upData = GetBlockData(up);
-                    if (upData == 0 || upData > 0) hasSupport = true; // Если сверху любая вода, мы живы
+                    byte upLevel = (upData == 0 || upData == 8) ? (byte)8 : (upData > 8 ? (byte)(upData - 8) : upData);
+                    if (upLevel > 0) hasSupport = true;
                 }
 
-                // 2. Проверяем соседей сбоку
                 if (!hasSupport)
                 {
-                    Vector3i[] sides = new Vector3i[]
-                    {
-                pos + Vector3i.UnitX,
-                pos - Vector3i.UnitX,
-                pos + Vector3i.UnitZ,
-                pos - Vector3i.UnitZ
-                    };
-
+                    var sides = new Vector3i[4] { pos + Vector3i.UnitX, pos - Vector3i.UnitX, pos + Vector3i.UnitZ, pos - Vector3i.UnitZ };
                     foreach (var side in sides)
                     {
                         if (GetBlock(side) == type)
                         {
                             byte sideData = GetBlockData(side);
-                            if (sideData == 0) sideData = 8;
+                            byte sideLevel = (sideData == 0 || sideData == 8) ? (byte)8 : (sideData > 8 ? (byte)(sideData - 8) : sideData);
 
-                            if (sideData > currentData)
+                            if (sideLevel > actualLevel)
                             {
                                 hasSupport = true;
                                 break;
@@ -10589,60 +10631,38 @@ namespace EarthBound.World
                     }
                 }
 
-                // 3. Если подпитки нет — высыхаем
                 if (!hasSupport)
                 {
-                    if (currentData >= 8 || currentData <= 1)
-                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
-                    else
-                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData - 1));
-
-                    return;
+                    if (actualLevel <= 1) { SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR); return; }
+                    else { SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(actualLevel - 1)); }
                 }
             }
 
-            // ===============================
-            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
-            // ===============================
-
-            // 1. Проверяем вниз
             Vector3i down = pos - Vector3i.UnitY;
             BlockType downBlock = GetBlock(down);
 
-            if (downBlock == BlockType.AIR ||
-                downBlock == BlockType.DEAD_BUSH ||
-                downBlock == BlockType.FLOWER_RED ||
-                downBlock == BlockType.FLOWER_YELLOW ||
-                downBlock == BlockType.SNOW_LAYER ||
-                downBlock == BlockType.FIRE) 
+            if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER || downBlock == BlockType.FIRE)
             {
                 SetBlockSimple(down.X, down.Y, down.Z, type, 7);
 
-                // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
-                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
+                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6)
                 {
-                    // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
                     int splashCount = new Random().Next(3, 7);
-                    for (int i = 0; i < splashCount; i++)
-                    {
-                        emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
-                    }
+                    for (int i = 0; i < splashCount; i++) emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
                 }
-
                 return;
             }
 
-            // 2. Течем в стороны
             int decay = (type == BlockType.LAVA) ? 2 : 1;
 
-            if (currentData > decay)
+            if (actualLevel > decay)
             {
-                byte nextData = (byte)(currentData - decay);
+                byte nextData = (byte)(actualLevel - decay);
 
-                FlowTo(pos + Vector3i.UnitX, nextData, type);
-                FlowTo(pos - Vector3i.UnitX, nextData, type);
-                FlowTo(pos + Vector3i.UnitZ, nextData, type);
-                FlowTo(pos - Vector3i.UnitZ, nextData, type);
+                FlowTo(pos + Vector3i.UnitX, nextData, type, emitter);
+                FlowTo(pos - Vector3i.UnitX, nextData, type, emitter);
+                FlowTo(pos + Vector3i.UnitZ, nextData, type, emitter);
+                FlowTo(pos - Vector3i.UnitZ, nextData, type, emitter);
             }
         }
 
@@ -12450,10 +12470,15 @@ namespace EarthBound.World.Blocks
             BlockType type = world.GetBlock(new Vector3(x, y, z));
             if (type == myType)
             {
-                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; //   
+                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; // Liquid above
                 byte data = world.GetBlockData(new Vector3(x, y, z));
-                if (data == 8 || data == 0) return 0.85f; // 
-                return (data / 8.0f) * 0.8f; //   
+
+                byte level = data;
+                if (data == 8 || data == 0) level = 8;
+                else if (data > 8) level = (byte)(data - 8);
+
+                if (level == 8) return 0.85f;
+                return (level / 8.0f) * 0.8f;
             }
             return -1.0f;
         }
@@ -13257,10 +13282,15 @@ namespace EarthBound.World.Blocks
             BlockType type = world.GetBlock(new Vector3(x, y, z));
             if (type == myType)
             {
-                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; //   
+                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; // Liquid above
                 byte data = world.GetBlockData(new Vector3(x, y, z));
-                if (data == 8 || data == 0) return 0.85f; // 
-                return (data / 8.0f) * 0.8f; //   
+
+                byte level = data;
+                if (data == 8 || data == 0) level = 8;
+                else if (data > 8) level = (byte)(data - 8);
+
+                if (level == 8) return 0.85f;
+                return (level / 8.0f) * 0.8f;
             }
             return -1.0f;
         }
@@ -14080,6 +14110,24 @@ namespace EarthBound.World
                     AddFace(p4, p5, p1, p0, 0.5f); // Bottom
                 }
             }
+
+            // === ВЫЗЫВАЕМ ПОСТРОЕНИЕ ТЕЛА СВИНЬИ ===
+            AddPart(new Vector3(0, 0.5f, 0), new Vector3(0.8f, 0.8f, 1.6f), 28, 16, 20, 16); // Тело
+            AddPart(new Vector3(0, 0.9f, 0.8f), new Vector3(0.6f, 0.6f, 0.6f), 0, 0, 16, 16); // Голова
+            AddPart(new Vector3(-0.2f, 0.15f, -0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 1
+            AddPart(new Vector3(0.2f, 0.15f, -0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 2
+            AddPart(new Vector3(-0.2f, 0.15f, 0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 3
+            AddPart(new Vector3(0.2f, 0.15f, 0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 4
+
+            // И ТОЛЬКО ТЕПЕРЬ ЗАГРУЖАЕМ В ВИДЕОКАРТУ:
+            indexCount = indices.Count;
+            vao = new VAO(); vao.Bind();
+            vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
+            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
+            vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
+            vboLight = new VBO(lights); vao.LinkToVAO(3, 2, vboLight);
+            ibo = new IBO(indices);
+            vao.Unbind();
         }
 
         public override void Update(float dt, WorldClass world)
@@ -14132,7 +14180,7 @@ namespace EarthBound.World
 START OF FILE "TntEntity.cs"
 World\Entities\TntEntity.cs
 "
-﻿using EarthBound.Graphics;
+﻿    using EarthBound.Graphics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;

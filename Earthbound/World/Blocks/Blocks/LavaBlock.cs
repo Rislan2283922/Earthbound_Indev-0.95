@@ -71,10 +71,15 @@ namespace EarthBound.World.Blocks
             BlockType type = world.GetBlock(new Vector3(x, y, z));
             if (type == myType)
             {
-                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; // Сверху тоже вода
+                if (world.GetBlock(new Vector3(x, y + 1, z)) == myType) return 1.0f; // Liquid above
                 byte data = world.GetBlockData(new Vector3(x, y, z));
-                if (data == 8 || data == 0) return 0.85f; // Источник
-                return (data / 8.0f) * 0.8f; // Плавный спуск течения
+
+                byte level = data;
+                if (data == 8 || data == 0) level = 8;
+                else if (data > 8) level = (byte)(data - 8);
+
+                if (level == 8) return 0.85f;
+                return (level / 8.0f) * 0.8f;
             }
             return -1.0f;
         }

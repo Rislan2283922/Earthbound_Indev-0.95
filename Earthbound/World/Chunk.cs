@@ -372,7 +372,7 @@ namespace EarthBound.World
                     if (bx >= 0 && bx < SIZE && by >= 0 && by < HEIGHT && bz >= 0 && bz < SIZE)
                     {
                         byte myData = chunkBlocks[GetIndex(bx, by, bz)].Data;
-                        byte myLevel = myData == 0 ? (byte)8 : myData;
+                        byte myLevel = (myData == 0 || myData == 8) ? (byte)8 : (myData > 8 ? (byte)(myData - 8) : myData);
 
                         if (myLevel < 8)
                         {
@@ -383,10 +383,10 @@ namespace EarthBound.World
                             byte pZ = bz > 0 ? chunkBlocks[GetIndex(bx, by, bz - 1)].Data : (byte)0;
                             byte nZ = bz < SIZE - 1 ? chunkBlocks[GetIndex(bx, by, bz + 1)].Data : (byte)0;
 
-                            pX = pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER ? (byte)8 : pX;
-                            nX = nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER ? (byte)8 : nX;
-                            pZ = pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER ? (byte)8 : pZ;
-                            nZ = nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER ? (byte)8 : nZ;
+                            pX = (pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (pX > 8 ? (byte)(pX - 8) : pX);
+                            nX = (nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (nX > 8 ? (byte)(nX - 8) : nX);
+                            pZ = (pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER) ? (byte)8 : (pZ > 8 ? (byte)(pZ - 8) : pZ);
+                            nZ = (nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER) ? (byte)8 : (nZ > 8 ? (byte)(nZ - 8) : nZ);
 
                             if (pX > myLevel) fx += 1;
                             if (nX > myLevel) fx -= 1;

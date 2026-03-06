@@ -544,42 +544,37 @@ namespace EarthBound.World
             BlockType type = GetBlock(pos);
             if (type != BlockType.WATER && type != BlockType.LAVA) return;
 
-            byte currentData = GetBlockData(pos);
-            if (currentData == 0) currentData = 8; // Источник
+            byte rawData = GetBlockData(pos);
+            byte actualLevel = rawData;
+            bool isSource = false;
 
-            bool isSource = (currentData == 8);
+            // FIX: If Data > 8, it's a partial source placed by a bucket
+            if (rawData == 0 || rawData == 8) { isSource = true; actualLevel = 8; }
+            else if (rawData > 8) { isSource = true; actualLevel = (byte)(rawData - 8); }
 
             if (!isSource)
             {
                 bool hasSupport = false;
 
-                // 1. Проверяем сверху
                 Vector3i up = pos + Vector3i.UnitY;
                 if (GetBlock(up) == type)
                 {
                     byte upData = GetBlockData(up);
-                    if (upData == 0 || upData > 0) hasSupport = true; // Если сверху любая вода, мы живы
+                    byte upLevel = (upData == 0 || upData == 8) ? (byte)8 : (upData > 8 ? (byte)(upData - 8) : upData);
+                    if (upLevel > 0) hasSupport = true;
                 }
 
-                // 2. Проверяем соседей сбоку
                 if (!hasSupport)
                 {
-                    Vector3i[] sides = new Vector3i[]
-                    {
-                pos + Vector3i.UnitX,
-                pos - Vector3i.UnitX,
-                pos + Vector3i.UnitZ,
-                pos - Vector3i.UnitZ
-                    };
-
+                    var sides = new Vector3i[4] { pos + Vector3i.UnitX, pos - Vector3i.UnitX, pos + Vector3i.UnitZ, pos - Vector3i.UnitZ };
                     foreach (var side in sides)
                     {
                         if (GetBlock(side) == type)
                         {
                             byte sideData = GetBlockData(side);
-                            if (sideData == 0) sideData = 8;
+                            byte sideLevel = (sideData == 0 || sideData == 8) ? (byte)8 : (sideData > 8 ? (byte)(sideData - 8) : sideData);
 
-                            if (sideData > currentData)
+                            if (sideLevel > actualLevel)
                             {
                                 hasSupport = true;
                                 break;
@@ -588,68 +583,40 @@ namespace EarthBound.World
                     }
                 }
 
-                // 3. Dry up if there is no support
                 if (!hasSupport)
                 {
-                    if (currentData <= 1)
-                    {
-                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
-                        return; // Block is completely gone
-                    }
-                    else
-                    {
-                        // Decrease volume but continue flowing logic below
-                        currentData = (byte)(currentData - 1);
-                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, currentData);
-                    }
+                    if (actualLevel <= 1) { SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR); return; }
+                    else { SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(actualLevel - 1)); }
                 }
             }
 
-                // ===============================
-                // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
-                // ===============================
+            Vector3i down = pos - Vector3i.UnitY;
+            BlockType downBlock = GetBlock(down);
 
-                // 1. Проверяем вниз
-                Vector3i down = pos - Vector3i.UnitY;
-                BlockType downBlock = GetBlock(down);
+            if (downBlock == BlockType.AIR || downBlock == BlockType.DEAD_BUSH || downBlock == BlockType.FLOWER_RED || downBlock == BlockType.FLOWER_YELLOW || downBlock == BlockType.SNOW_LAYER || downBlock == BlockType.FIRE)
+            {
+                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
 
-                if (downBlock == BlockType.AIR ||
-                    downBlock == BlockType.DEAD_BUSH ||
-                    downBlock == BlockType.FLOWER_RED ||
-                    downBlock == BlockType.FLOWER_YELLOW ||
-                    downBlock == BlockType.SNOW_LAYER ||
-                    downBlock == BlockType.FIRE)
+                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6)
                 {
-                    SetBlockSimple(down.X, down.Y, down.Z, type, 7);
-
-                    // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
-                    if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
-                    {
-                        // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
-                        int splashCount = new Random().Next(3, 7);
-                        for (int i = 0; i < splashCount; i++)
-                        {
-                            emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
-                        }
-                    }
-
-                    return;
+                    int splashCount = new Random().Next(3, 7);
+                    for (int i = 0; i < splashCount; i++) emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
                 }
-
-                // 2. Течем в стороны
-                int decay = (type == BlockType.LAVA) ? 2 : 1;
-
-                if (currentData > decay)
-                {
-                    byte nextData = (byte)(currentData - decay);
-
-                    // Добавили передачу emitter
-                    FlowTo(pos + Vector3i.UnitX, nextData, type, emitter);
-                    FlowTo(pos - Vector3i.UnitX, nextData, type, emitter);
-                    FlowTo(pos + Vector3i.UnitZ, nextData, type, emitter);
-                    FlowTo(pos - Vector3i.UnitZ, nextData, type, emitter);
-                }
+                return;
             }
+
+            int decay = (type == BlockType.LAVA) ? 2 : 1;
+
+            if (actualLevel > decay)
+            {
+                byte nextData = (byte)(actualLevel - decay);
+
+                FlowTo(pos + Vector3i.UnitX, nextData, type, emitter);
+                FlowTo(pos - Vector3i.UnitX, nextData, type, emitter);
+                FlowTo(pos + Vector3i.UnitZ, nextData, type, emitter);
+                FlowTo(pos - Vector3i.UnitZ, nextData, type, emitter);
+            }
+        }
 
         private void FlowTo(Vector3i pos, byte level, BlockType fluidType, ParticleEmitter emitter)
         {
