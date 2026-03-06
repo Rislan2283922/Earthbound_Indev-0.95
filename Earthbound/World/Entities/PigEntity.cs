@@ -94,6 +94,24 @@ namespace EarthBound.World
                     AddFace(p4, p5, p1, p0, 0.5f); // Bottom
                 }
             }
+
+            // === ВЫЗЫВАЕМ ПОСТРОЕНИЕ ТЕЛА СВИНЬИ ===
+            AddPart(new Vector3(0, 0.5f, 0), new Vector3(0.8f, 0.8f, 1.6f), 28, 16, 20, 16); // Тело
+            AddPart(new Vector3(0, 0.9f, 0.8f), new Vector3(0.6f, 0.6f, 0.6f), 0, 0, 16, 16); // Голова
+            AddPart(new Vector3(-0.2f, 0.15f, -0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 1
+            AddPart(new Vector3(0.2f, 0.15f, -0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 2
+            AddPart(new Vector3(-0.2f, 0.15f, 0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 3
+            AddPart(new Vector3(0.2f, 0.15f, 0.6f), new Vector3(0.3f, 0.3f, 0.3f), 0, 32, 8, 8); // Нога 4
+
+            // И ТОЛЬКО ТЕПЕРЬ ЗАГРУЖАЕМ В ВИДЕОКАРТУ:
+            indexCount = indices.Count;
+            vao = new VAO(); vao.Bind();
+            vboPos = new VBO(verts); vao.LinkToVAO(0, 3, vboPos);
+            vboUV = new VBO(uvs); vao.LinkToVAO(1, 3, vboUV);
+            vboColor = new VBO(colors); vao.LinkToVAO(2, 3, vboColor);
+            vboLight = new VBO(lights); vao.LinkToVAO(3, 2, vboLight);
+            ibo = new IBO(indices);
+            vao.Unbind();
         }
 
         public override void Update(float dt, WorldClass world)

@@ -98,7 +98,6 @@ namespace EarthBound.World
 
             // --- FLUIDS & FIRE ---
             AssignAll(BlockType.WATER, "blocks/liquids/light_water.png");
-            AssignAll(BlockType.LAVA, "blocks/liquids/lava.png");
             AssignAll(BlockType.FIRE, "blocks/fire/fire_0.png");
 
             // --- ITEMS ---
@@ -127,6 +126,16 @@ namespace EarthBound.World
             AssignAll(BlockType.IRON_AXE, "items/tools/metal_axe.png");
             AssignAll(BlockType.IRON_SHOVEL, "items/tools/metal_shovel.png");
             AssignAll(BlockType.IRON_HOE, "items/tools/metal_hoe.png");
+            // --- ВЕДРА ---
+            AssignAll(BlockType.WOODEN_BUCKET, "items/tools/wooden_bucket.png");
+            AssignAll(BlockType.WATER_WOODEN_BUCKET, "items/tools/water_wooden_bucket.png");
+            AssignAll(BlockType.BURNING_WOODEN_BUCKET, "items/tools/burning_wooden_bucket.png");
+            AssignAll(BlockType.METAL_BUCKET, "items/tools/metal_bucket.png");
+            AssignAll(BlockType.WATER_METAL_BUCKET, "items/tools/water_metal_bucket.png");
+            AssignAll(BlockType.LAVA_METAL_BUCKET, "items/tools/lava_metal_bucket.png");
+
+            // Подгружаем атлас для лавы (он заменит обычную текстуру)
+            AssignAll(BlockType.LAVA, "blocks/liquids/lava_atlas.png");
         }
 
         private static void AssignAll(BlockType type, string path)

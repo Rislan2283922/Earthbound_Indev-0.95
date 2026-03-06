@@ -8,12 +8,19 @@ namespace EarthBound.World
     {
         public BlockType Type;
         public int Count;
-        public const int MAX_STACK = 64; // Стандартный стак
+        public int MaxDurability;
+        public int CurrentDurability;
+        public const int MAX_STACK = 64;
 
         public ItemStack(BlockType type, int count)
         {
             Type = type;
             Count = count;
+
+            // Устанавливаем прочность для ведер
+            if (type == BlockType.WOODEN_BUCKET || type == BlockType.WATER_WOODEN_BUCKET) { MaxDurability = 500; CurrentDurability = 500; }
+            else if (type == BlockType.METAL_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET) { MaxDurability = 50000; CurrentDurability = 50000; }
+            else { MaxDurability = 0; CurrentDurability = 0; }
         }
 
         public ItemStack() { }

@@ -20,6 +20,8 @@ namespace EarthBound.World
         // --- ВОТ ЭТО ПОЛЕ, КОТОРОГО НЕ ХВАТАЛО ---
         public bool Transformed = false;
         // ------------------------------------------
+        public float LavaDeathTimer = 0.0f;
+        public bool IsInLava = false;
 
         private float rotationY = 0;
         private const float GRAVITY = 18.0f;
@@ -126,7 +128,17 @@ namespace EarthBound.World
             MergeTimer += dt;
             Velocity.Y -= GRAVITY * dt;
             Vector3 nextPos = Position + Velocity * dt;
-
+            if (world.GetBlock(Position) == BlockType.LAVA)
+            {
+                if (!IsInLava)
+                {
+                    IsInLava = true;
+                    // В ItemEntity нет доступа к AudioSystem напрямую, поэтому мы будем 
+                    // воспроизводить звук и партиклы из WorldClass, когда таймер истечет!
+                }
+                LavaDeathTimer += dt;
+                Velocity.Y *= 0.8f; // Тонет в лаве
+            }
             if (world.IsBlockSolid(nextPos.X, nextPos.Y - 0.125f, nextPos.Z))
             {
                 Velocity.Y = 0;

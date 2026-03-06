@@ -25,7 +25,7 @@ namespace EarthBound.World
     {
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
-
+        private float lavaTimer = 0.0f;
         // 2. Потокобезопасные очереди для полной фоновой работы (СТАРЫЕ QUEUE УДАЛЕНЫ)
         private ConcurrentQueue<Vector2i> chunksToGenerate = new ConcurrentQueue<Vector2i>();
         private ConcurrentDictionary<Vector2i, byte> chunksBeingProcessed = new ConcurrentDictionary<Vector2i, byte>();
@@ -507,8 +507,14 @@ namespace EarthBound.World
         public void TickLiquids(float dt, ParticleEmitter emitter = null)
         {
             liquidTimer += dt;
-            if (liquidTimer < LIQUID_TICK_RATE) return;
-            liquidTimer = 0;
+            lavaTimer += dt;
+
+            bool updateWater = liquidTimer >= LIQUID_TICK_RATE;
+            bool updateLava = lavaTimer >= LIQUID_TICK_RATE * 5.0f; // Лава течет в 5 раз медленнее!
+
+            if (!updateWater && !updateLava) return;
+            if (updateWater) liquidTimer = 0;
+            if (updateLava) lavaTimer = 0;
 
             int updatesToProcess = activeLiquidQueue.Count;
             if (updatesToProcess == 0) return;
@@ -632,17 +638,28 @@ namespace EarthBound.World
             {
                 byte nextData = (byte)(currentData - decay);
 
-                FlowTo(pos + Vector3i.UnitX, nextData, type);
-                FlowTo(pos - Vector3i.UnitX, nextData, type);
-                FlowTo(pos + Vector3i.UnitZ, nextData, type);
-                FlowTo(pos - Vector3i.UnitZ, nextData, type);
+                // Добавили передачу emitter
+                FlowTo(pos + Vector3i.UnitX, nextData, type, emitter);
+                FlowTo(pos - Vector3i.UnitX, nextData, type, emitter);
+                FlowTo(pos + Vector3i.UnitZ, nextData, type, emitter);
+                FlowTo(pos - Vector3i.UnitZ, nextData, type, emitter);
             }
         }
 
-        private void FlowTo(Vector3i pos, byte level, BlockType fluidType)
+        private void FlowTo(Vector3i pos, byte level, BlockType fluidType, ParticleEmitter emitter)
         {
             BlockType target = GetBlock(pos);
-            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER || target == BlockType.FIRE)
+
+            // Если вода течет в огонь - ТУШИМ
+            if (fluidType == BlockType.WATER && target == BlockType.FIRE)
+            {
+                SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
+                if (emitter != null) emitter.EmitSteam(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f));
+                // Звук пшш будет издан случайно в WorldClass TickRandomBlocks или мы можем передать сюда.
+                return;
+            }
+
+            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
             {
                 SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
@@ -926,7 +943,19 @@ namespace EarthBound.World
                         }
                     }
                 }
-
+                // Логика сгорания в лаве
+                if (ent.IsInLava)
+                {
+                    if (ent.LavaDeathTimer > 1.5f && !ent.IsDead)
+                    {
+                        ent.IsDead = true;
+                        audio.PlayLavaSplash(ent.Position); // Звук пшшш
+                        // Эмиттер пара (если он доступен, иначе придется передавать. 
+                        // Но мы можем просто заспавнить блок огня на долю секунды или обойтись звуком)
+                        // В WorldClass нет ParticleEmitter напрямую, но мы тушим огонь звуком!
+                        audio.PlaySteamSound(ent.Position);
+                    }
+                }
                 // Подбор предметов
                 if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
                 {

@@ -47,12 +47,11 @@ void main()
     myUV.z = round(myUV.z);
     vec4 texColor;
 
-    // OPTIMIZATION: Compute derivatives OUTSIDE the 'if' statement!
-    // Doing this inside 'if (isAnimated == 1)' causes massive FPS drops on many GPUs.
+    // OPTIMIZATION: Compute derivatives OUTSIDE the if statement!
     vec3 dx = dFdx(fragWorldPos);
     vec3 dy = dFdy(fragWorldPos);
 
-    if (isAnimated == 1 && isCrack == 0)
+    if ((isAnimated == 1 || isAnimated == 2) && isCrack == 0)
     {
         vec3 normal = normalize(cross(dx, dy));
         vec3 absN = abs(normal);
@@ -60,58 +59,44 @@ void main()
         vec2 waterUV;
         vec2 scrollOffset = vec2(0.0);
         float flowSpeed = length(waterFlow);
-        
-        // Speed of the texture scrolling
         float scrollSpeed = flowSpeed > 0.1 ? 1.5 : 0.05; 
 
         if (absN.y > absN.x && absN.y > absN.z) {
-            // Top and Bottom faces
             waterUV = fragWorldPos.xz;
             vec2 flowDir = flowSpeed > 0.1 ? normalize(waterFlow) : vec2(0.5, 0.5);
             scrollOffset = flowDir * time * scrollSpeed;
-        } else if (absN.x > absN.z) {
-            // Side faces (Waterfall)
-            waterUV = fragWorldPos.zy;
-            scrollOffset = vec2(0.0, time * 2.0);
         } else {
-            // Side faces (Waterfall)
-            waterUV = fragWorldPos.xy;
+            waterUV = absN.x > absN.z ? fragWorldPos.zy : fragWorldPos.xy;
             scrollOffset = vec2(0.0, time * 2.0);
         }
 
-        // Apply physical wave
-        float wave = sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + 
-                     cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
-        waterUV.x += wave;
-        waterUV -= scrollOffset; 
+        if (isAnimated == 1) {
+            // Water logic
+            waterUV.x += sin(fragWorldPos.x * 2.0 + time * 1.5) * 0.015 + cos(fragWorldPos.z * 2.0 + time * 1.2) * 0.015;
+            waterUV -= scrollOffset; 
+            float frameTime = time * (flowSpeed > 0.1 ? 6.0 : 2.0);
+            int currentFrame = int(floor(frameTime)) % 6; 
+            int nextFrame = (currentFrame + 1) % 6;
+            float blendFactor = fract(frameTime);
 
-        // Crossfade animation speed
-        float animSpeed = flowSpeed > 0.1 ? 6.0 : 2.0; 
-        float frameTime = time * animSpeed;
-        int currentFrame = int(floor(frameTime)) % 6; 
-        int nextFrame = (currentFrame + 1) % 6;
-        float blendFactor = fract(frameTime);
-
-        // Sample layers
-        vec3 uv1 = vec3(fract(waterUV), myUV.z + float(currentFrame));
-        vec3 uv2 = vec3(fract(waterUV), myUV.z + float(nextFrame));
-
-        vec4 texColor1 = texture(textureArray, uv1);
-        vec4 texColor2 = texture(textureArray, uv2);
-
-        texColor = mix(texColor1, texColor2, blendFactor);
-
-        // Color tint
-        vec3 scWaterColor = vec3(0.1, 0.45, 0.85);
-        texColor.rgb *= scWaterColor;
-        texColor.a *= 0.85; 
+            vec4 t1 = texture(textureArray, vec3(fract(waterUV), myUV.z + float(currentFrame)));
+            vec4 t2 = texture(textureArray, vec3(fract(waterUV), myUV.z + float(nextFrame)));
+            texColor = mix(t1, t2, blendFactor);
+            texColor.rgb *= vec3(0.1, 0.45, 0.85);
+            texColor.a *= 0.85; 
+        } else {
+            // Lava logic
+            waterUV -= scrollOffset * 0.5; 
+            float frameTime = time * 8.0; 
+            int currentFrame = int(floor(frameTime)) % 46; 
+            texColor = texture(textureArray, vec3(fract(waterUV), myUV.z + float(currentFrame)));
+        }
     }
     else
     {
         texColor = texture(textureArray, myUV);
     }
 
-    // FIX: Lowered alpha threshold so transparent ice doesn't disappear
     if (texColor.a < 0.01 && isCrack == 0) discard;
 
     // Crack overlay

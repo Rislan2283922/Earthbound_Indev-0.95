@@ -32,6 +32,8 @@ namespace EarthBound.Audio
         private float currentMusicGain = 0.0f;
         private const float MUSIC_FADE_SPEED = 0.3f; // Скорость затухания/нарастания
 
+        private int lavaSource = -1;
+        private int lavaBuffer = 0;
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
         private string blockPlaceSound = "assets/audio/blocks/block_place.ogg"; 
@@ -100,6 +102,52 @@ namespace EarthBound.Audio
             }
         }
 
+        public void PlayBucketSound(bool isFilling, Vector3 pos)
+        {
+            // Меняем питч: набор воды -> низкий к высокому (имитируем питчем), вылив -> высокий к низкому
+            float pitch = isFilling ? 0.7f : 1.3f;
+            PlaySound("assets/audio/sfx/water/01.ogg", pos, pitch, 1.0f, 5.0f);
+        }
+
+        public void PlayLavaSplash(Vector3 pos)
+        {
+            PlaySound("assets/audio/sfx/lava/lava_splash.ogg", pos, 1.0f, 1.0f, 8.0f);
+        }
+
+        public void PlaySteamSound(Vector3 pos)
+        {
+            int rnd = new Random().Next(1, 6);
+            PlaySound($"assets/audio/sfx/steam/0{rnd}.ogg", pos, 1.0f + (float)(new Random().NextDouble() * 0.2f - 0.1f), 0.8f, 10.0f);
+        }
+
+        // Вставь этот метод для обновления звука лавы:
+        public void UpdateLavaAmbience(float volumeTarget, Vector3 pos)
+        {
+            if (lavaBuffer == 0) return;
+            if (lavaSource == -1)
+            {
+                lavaSource = AL.GenSource();
+                AL.Source(lavaSource, ALSourceb.Looping, true);
+                AL.Source(lavaSource, ALSourceb.SourceRelative, false);
+                AL.Source(lavaSource, ALSourcef.ReferenceDistance, 1.0f);
+                AL.Source(lavaSource, ALSourcef.MaxDistance, 4.0f);
+                AL.Source(lavaSource, ALSourcef.RolloffFactor, 3.0f);
+            }
+
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+            AL.Source(lavaSource, ALSource3f.Position, pos.X, pos.Y, pos.Z);
+
+            if (finalVolume > 0.01f)
+            {
+                if (AL.GetSource(lavaSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)
+                {
+                    AL.Source(lavaSource, ALSourcei.Buffer, lavaBuffer);
+                    AL.SourcePlay(lavaSource);
+                }
+                AL.Source(lavaSource, ALSourcef.Gain, finalVolume);
+            }
+            else AL.SourceStop(lavaSource);
+        }
         public void UpdateWaterStream(float volumeTarget, Vector3 playerPos)
         {
             if (waterStreamBuffer == 0) return;
@@ -152,6 +200,7 @@ namespace EarthBound.Audio
                         footstepLibrary[category] = new List<string>(files);
                         foreach (var f in files) GetBuffer(f);
                         GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
+                        lavaBuffer = GetBuffer("assets/audio/sfx/lava/lava_ambient.ogg");
                     }
                 }
             }

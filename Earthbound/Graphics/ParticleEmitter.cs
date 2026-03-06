@@ -88,7 +88,31 @@ namespace EarthBound.Graphics
         }
 
         // --- ЭМИТТЕРЫ ---
+        public void EmitSteam(Vector3 position)
+        {
+            int count = 25; // Много частиц пара
+            int steamLayer = textureArray.GetOrLoadLayer("particles/steam_atlas.png");
 
+            for (int i = 0; i < count; i++)
+            {
+                int idx = GetFreeParticleIndex();
+                particles[idx] = new Particle
+                {
+                    Position = position + new Vector3(((float)rnd.NextDouble() - 0.5f), ((float)rnd.NextDouble() - 0.5f), ((float)rnd.NextDouble() - 0.5f)) * 1.5f,
+                    Velocity = new Vector3(((float)rnd.NextDouble() - 0.5f), (float)rnd.NextDouble() * 3.0f + 1.0f, ((float)rnd.NextDouble() - 0.5f)) * 0.8f,
+                    Lifetime = (float)rnd.NextDouble() * 1.5f + 1.0f,
+                    MaxLifetime = 2.5f,
+                    Size = (float)rnd.NextDouble() * 0.1f + 0.1f,
+                    Color = new Vector3(0.9f, 0.9f, 0.9f),
+                    Layer = steamLayer,
+                    UVOffset = new Vector2(0, 0),
+                    UVScale = new Vector2(0.33f, 0.33f), // Атлас 3x3
+                    Gravity = -2.0f, // Пар летит ВВЕРХ
+                    IsActive = true,
+                    Type = 2 // Новый тип пара
+                };
+            }
+        }
         public void EmitDebris(Vector3 position, int layer, Vector3 baseColor, int count = 15)
         {
             for (int i = 0; i < count; i++)
@@ -257,16 +281,21 @@ namespace EarthBound.Graphics
 
                 particles[i].Position = nextPos;
 
-                // 5. Анимация текстуры для ВОДЫ (SC Style: 3.99f * Time / Duration)
-                if (particles[i].Type == 1)
+                // 5. Анимация атласов
+                if (particles[i].Type == 1) // Вода (2x2)
                 {
                     float lifeProgress = 1.0f - (particles[i].Lifetime / particles[i].MaxLifetime);
-                    int frame = (int)(3.99f * lifeProgress); // Дает кадры 0, 1, 2, 3
-                    frame = Math.Clamp(frame, 0, 3);
-
-                    // Вычисляем UV для сетки 2x2
+                    int frame = Math.Clamp((int)(3.99f * lifeProgress), 0, 3);
                     particles[i].UVOffset.X = (frame % 2) * 0.5f;
                     particles[i].UVOffset.Y = (frame / 2) * 0.5f;
+                }
+                else if (particles[i].Type == 2) // Пар (3x3)
+                {
+                    float lifeProgress = 1.0f - (particles[i].Lifetime / particles[i].MaxLifetime);
+                    int frame = Math.Clamp((int)(8.99f * lifeProgress), 0, 8);
+                    particles[i].UVOffset.X = (frame % 3) * 0.33f;
+                    particles[i].UVOffset.Y = (frame / 3) * 0.33f;
+                    particles[i].Color *= 0.95f; // Постепенно темнеет/исчезает
                 }
 
                 // 6. Затухание

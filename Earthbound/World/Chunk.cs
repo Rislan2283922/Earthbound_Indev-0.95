@@ -404,7 +404,11 @@ namespace EarthBound.World
                 uint sl = (uint)Math.Clamp(l.X, 0, 15);
                 uint bl = (uint)Math.Clamp(l.Y, 0, 15);
 
-                finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30);
+                // Проверяем, лава это или вода
+                uint isLava = (chunkBlocks[GetIndex((int)(p.X - Position.X), (int)p.Y, (int)(p.Z - Position.Z))].Type == BlockType.LAVA) ? 1u : 0u;
+
+                finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30) | (isLava << 31);
+
                 finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20) | (flowData << 28);
             }
             uint[] finalWaterIndices = ts_waterIndices.ToArray();

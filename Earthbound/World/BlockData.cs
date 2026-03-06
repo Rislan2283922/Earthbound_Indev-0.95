@@ -24,6 +24,10 @@ namespace EarthBound.World
         STICK = 35,
         FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42, FARMLAND = 43,
 
+        // ВЕДРАААА
+        WOODEN_BUCKET = 44, WATER_WOODEN_BUCKET = 45, BURNING_WOODEN_BUCKET = 46,
+        METAL_BUCKET = 47, WATER_METAL_BUCKET = 48, LAVA_METAL_BUCKET = 49,
+
         // --- НОВЫЕ БЛОКИ ---
         STONE_STAIRS = 50,
         PLANKS_STAIRS = 51,

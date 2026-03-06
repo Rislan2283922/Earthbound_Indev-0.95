@@ -45,6 +45,7 @@ void main()
         u = float((d0 >> 28) & 1u);
         v = float((d0 >> 29) & 1u);
         uint isWater = (d0 >> 30) & 1u;
+        uint isLava = (d0 >> 31) & 1u;
 
         float r = float(d1 & 0xFu) / 15.0;
         float g = float((d1 >> 4) & 0xFu) / 15.0;
@@ -53,13 +54,21 @@ void main()
         float bl = float((d1 >> 16) & 0xFu);
         layer = float((d1 >> 20) & 0xFFu);
         
-        // Extract water flow direction from bits 28-31
         uint rawFlow = (d1 >> 28) & 0xFu;
         waterFlow = vec2(float(rawFlow & 3u) - 1.0, float((rawFlow >> 2) & 3u) - 1.0);
 
         pos = chunkPos + vec3(lx, ly, lz);
         col = vec3(r, g, b);
         light = vec2(sl, bl);
+
+        if (isWater == 1u) {
+            isAnimated = 1;
+            pos.y += sin(pos.x * 2.0 + time * 1.5) * 0.04 * cos(pos.z * 2.0 + time * 1.2);
+        } else if (isLava == 1u) {
+            isAnimated = 2;
+        } else {
+            isAnimated = 0;
+        }
 
         if (isWater == 1u) {
             isAnimated = 1;
