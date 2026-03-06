@@ -35,6 +35,9 @@ namespace EarthBound.World
             AssignAll(BlockType.GOLD_INGOT, "items/materials/gold_ingot.png");
             AssignAll(BlockType.FLINT, "items/materials/flint.png");
 
+            // --- GARDEN ---
+            AssignSideTopBot(BlockType.FARMLAND, "blocks/nature/dirt.png", "blocks/garden/farmland.png", "blocks/nature/dirt.png");
+
             // --- SNOW & ICE ---
             AssignAll(BlockType.SNOW, "blocks/nature/snow.png");
             AssignAll(BlockType.SNOW_LAYER, "blocks/nature/snow.png");

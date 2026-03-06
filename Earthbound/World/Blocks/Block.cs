@@ -13,6 +13,7 @@ namespace EarthBound.World.Blocks
         public virtual float Hardness => 1.0f;
         public virtual string DisplayName => "Unknown Block";
         public virtual bool IsFlammable => false;
+        public virtual bool IsPlant => !IsSolid && !IsItem;
         public virtual string SoundCategory => "stone";
         public virtual string Description => "";
         public virtual bool IsItem => false;
@@ -48,7 +49,7 @@ namespace EarthBound.World.Blocks
                     new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
                     new Vector3(size, size, 0), new Vector3(-size, size, 0), layer);
             }
-            else if (!IsSolid)
+            else if (IsPlant)
             {
                 // 2. РАСТЕНИЯ - КРЕСТ
                 float size = 0.5f;

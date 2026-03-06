@@ -22,7 +22,7 @@ namespace EarthBound.World
         TNT = 26, BOOKSHELF = 27, WORKBENCH = 28, FURNACE = 29,
         DEAD_BUSH = 30, FLOWER_RED = 31, FLOWER_YELLOW = 32, MUSHROOM_RED = 33, MUSHROOM_BROWN = 34,
         STICK = 35,
-        FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42,
+        FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42, FARMLAND = 43,
 
         // --- НОВЫЕ БЛОКИ ---
         STONE_STAIRS = 50,

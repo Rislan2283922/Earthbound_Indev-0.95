@@ -1136,40 +1136,38 @@ namespace EarthBound
                         BlockType feetBlock = world.GetBlock(pPos);
                         BlockType legBlock = world.GetBlock(new Vector3(pPos.X, pPos.Y - 1, pPos.Z));
 
-                        if (feetBlock == BlockType.LAVA || legBlock == BlockType.LAVA)
+                        bool inWater = feetBlock == BlockType.WATER || legBlock == BlockType.WATER;
+
+                        // Если мы в воде, мы в безопасности, огонь тушится мгновенно
+                        if (inWater)
                         {
-                            isBurning = true;
-                            burnTimer = 10.0f;
-                            if (hitSoundTimer <= 0)
+                            if (isBurning)
                             {
-                                ApplyDamage(4.0f);
-                                hitSoundTimer = 0.5f;
+                                isBurning = false;
+                                burnTimer = 0;
+                                audio.PlayFootstep("water", pPos); // Звук пшшш сыграет ОДИН раз
                             }
                         }
-                        else if (feetBlock == BlockType.FIRE || legBlock == BlockType.FIRE)
+                        else
                         {
-                            isBurning = true;
-                            burnTimer = 5.0f;
+                            if (feetBlock == BlockType.LAVA || legBlock == BlockType.LAVA)
+                            {
+                                isBurning = true;
+                                burnTimer = 10.0f;
+                                if (hitSoundTimer <= 0) { ApplyDamage(4.0f); hitSoundTimer = 0.5f; }
+                            }
+                            else if (feetBlock == BlockType.FIRE || legBlock == BlockType.FIRE)
+                            {
+                                isBurning = true;
+                                burnTimer = 5.0f;
+                            }
                         }
 
                         if (isBurning)
                         {
                             burnTimer -= dt;
                             if (burnTimer <= 0) isBurning = false;
-
-                            // Урон от горения раз в ~20 кадров (или привяжем к тикам позже)
-                            if (totalTicks % 20 == 0)
-                            {
-                                ApplyDamage(1.0f);
-                            }
-
-
-                            if (feetBlock == BlockType.WATER || legBlock == BlockType.WATER)
-                            {
-                                isBurning = false;
-                                burnTimer = 0;
-                                audio.PlayFootstep("water", pPos);
-                            }
+                            if (totalTicks % 20 == 0) ApplyDamage(1.0f);
                         }
 
                         // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
@@ -1507,6 +1505,49 @@ namespace EarthBound
                                             world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE);
                                             audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                         }
+                                    }
+                                }
+                                // --- ЛОГИКА ВСПАХИВАНИЯ (МОТЫГА) ---
+                                else if (current.Type == BlockType.IRON_HOE) // Если в руке мотыга
+                                {
+                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                    // Вспахивать можно только траву, землю и незаконченную грядку
+                                    // И обязательно бить только по ВЕРХНЕЙ грани блока (нормаль Y == 1)
+                                    if ((target == BlockType.GRASS || target == BlockType.DIRT || target == BlockType.FARMLAND) && hit.FaceNormal.Y == 1)
+                                    {
+                                        byte data = world.GetBlockData(hit.BlockPos);
+
+                                        // Если ударили по обычной земле/траве - превращаем в Farmland (Стадия 1)
+                                        if (target != BlockType.FARMLAND)
+                                        {
+                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, 1);
+                                            audio.PlayHoeSound(camera.position, false);
+                                        }
+                                        else
+                                        {
+                                            // Если уже грядка, но не финальная - повышаем уровень вспашки
+                                            if (data < 5)
+                                            {
+                                                // Рандомно повышаем на 1 или 2 стадии за удар
+                                                data += (byte)new Random().Next(1, 3);
+                                                if (data > 5) data = 5; // 5 - это готовая сухая грядка
+
+                                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, data);
+
+                                                bool isFinished = (data >= 5);
+                                                audio.PlayHoeSound(camera.position, isFinished);
+
+                                                // Когда закончили - кидаем партиклы земли для красоты
+                                                if (isFinished)
+                                                {
+                                                    Vector3 particlePos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
+                                                    particleEmitter.EmitDebris(particlePos, TextureData.BlockLayerIndices[BlockType.DIRT][Faces.TOP], Vector3.One, 15);
+                                                }
+                                            }
+                                        }
+                                        // Отнимаем прочность (опционально, пока просто выходим чтобы не ставить блок)
+                                        return;
                                     }
                                 }
                                 // --- SNOW LAYER STACKING LOGIC ---
@@ -1968,7 +2009,7 @@ namespace EarthBound
             // Мир обновляется в игре И в инвентаре/верстаке (не пауза)
             if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && world != null)
             {
-                world.TickFire((float)TIME_PER_TICK);
+                world.TickRandomBlocks((float)TIME_PER_TICK);
                 world.TickLiquids((float)TIME_PER_TICK, particleEmitter);
                 // Передаем камеру и аудио!
                 world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);
@@ -2217,7 +2258,7 @@ namespace EarthBound
                 // Получаем блок
                 Block b = BlocksManager.GetBlock(held.Type);
                 bool isItem = b.IsItem;
-                bool isPlant = !b.IsSolid && !isItem;
+                bool isPlant = b.IsPlant; // ТЕПЕРЬ ЮЗАЕМ ПРОВЕРКУ НА РАСТЕНИЕ
 
                 if (isItem)
                 {
@@ -3525,6 +3566,7 @@ namespace EarthBound.Audio
                     {
                         footstepLibrary[category] = new List<string>(files);
                         foreach (var f in files) GetBuffer(f);
+                        GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
                     }
                 }
             }
@@ -3619,6 +3661,13 @@ namespace EarthBound.Audio
 
         // Simulating block break by slowing down and distorting footstep sounds + reverbish feel
         // Звук удара ПОКА ломаешь (быстрый, тихий, высокий питч)
+        public void PlayHoeSound(Vector3 pos, bool isFinished)
+        {
+            // Если закончили вспахивать - звук высокий (радостный), если в процессе - случайный низкий
+            float pitch = isFinished ? 1.5f : 0.8f + (float)(new Random().NextDouble() * 0.3f);
+            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 1.0f);
+        }
+
         public void PlayHitSound(string material, Vector3 pos)
         {
             if (!footstepLibrary.ContainsKey(material)) return;
@@ -6557,7 +6606,7 @@ namespace EarthBound.UI
                 rotation = Matrix4.Identity;
                 scale = size * 0.7f;
             }
-            else if (!block.IsSolid) // Цветы
+            else if (block.IsPlant) // Цветы
             {
                 rotation = Matrix4.Identity;
                 scale = size * 0.6f;
@@ -6890,7 +6939,7 @@ namespace EarthBound.World
         TNT = 26, BOOKSHELF = 27, WORKBENCH = 28, FURNACE = 29,
         DEAD_BUSH = 30, FLOWER_RED = 31, FLOWER_YELLOW = 32, MUSHROOM_RED = 33, MUSHROOM_BROWN = 34,
         STICK = 35,
-        FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42,
+        FIRE = 40, LIGHTER = 41, LIGHTER_ON = 42, FARMLAND = 43,
 
         // --- НОВЫЕ БЛОКИ ---
         STONE_STAIRS = 50,
@@ -9587,6 +9636,9 @@ namespace EarthBound.World
             AssignAll(BlockType.GOLD_INGOT, "items/materials/gold_ingot.png");
             AssignAll(BlockType.FLINT, "items/materials/flint.png");
 
+            // --- GARDEN ---
+            AssignSideTopBot(BlockType.FARMLAND, "blocks/nature/dirt.png", "blocks/garden/farmland.png", "blocks/nature/dirt.png");
+
             // --- SNOW & ICE ---
             AssignAll(BlockType.SNOW, "blocks/nature/snow.png");
             AssignAll(BlockType.SNOW_LAYER, "blocks/nature/snow.png");
@@ -9780,7 +9832,7 @@ namespace EarthBound.World
         private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
         private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
         private float liquidTimer = 0.0f;
-        private const float LIQUID_TICK_RATE = 0.4f;
+        private const float LIQUID_TICK_RATE = 0.1f;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
@@ -10068,10 +10120,11 @@ namespace EarthBound.World
             }
         }
 
-        private float fireTimer = 0.0f;
+        private float randomTickTimer = 0.0f;
         private float fireAnimTimer = 0.0f;
 
-        public void TickFire(float dt)
+        // Бывший TickFire, теперь отвечает за все случайные события в мире (Рост, Высыхание, Огонь)
+        public void TickRandomBlocks(float dt)
         {
             fireAnimTimer += dt;
             if (fireAnimTimer > 0.2f)
@@ -10080,26 +10133,32 @@ namespace EarthBound.World
                 foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
 
-            fireTimer += dt;
-            if (fireTimer < 1.0f) return;
-            fireTimer = 0;
+            randomTickTimer += dt;
+            if (randomTickTimer < 0.2f) return; // Тикаем 5 раз в секунду
+            randomTickTimer = 0;
 
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
-            for (int i = 0; i < 3; i++)
+            // Берем 5 случайных чанков
+            for (int i = 0; i < 5; i++)
             {
                 if (keys.Count == 0) break;
                 Vector2i key = keys[rnd.Next(keys.Count)];
                 Chunk c = Chunks[key];
 
+                // В каждом чанке берем 15 случайных блоков
                 for (int j = 0; j < 15; j++)
                 {
                     int x = rnd.Next(Chunk.SIZE);
                     int y = rnd.Next(Chunk.HEIGHT);
                     int z = rnd.Next(Chunk.SIZE);
 
-                    if (c.GetBlockType(x, y, z) == BlockType.FIRE)
+                    BlockType type = c.GetBlockType(x, y, z);
+                    Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
+
+                    // --- ЛОГИКА ОГНЯ ---
+                    if (type == BlockType.FIRE)
                     {
                         if (rnd.NextDouble() < 0.2)
                         {
@@ -10107,12 +10166,51 @@ namespace EarthBound.World
                             QueueUpdate(key);
                             continue;
                         }
-                        Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
-                        TrySpreadFire(wp + Vector3i.UnitX, rnd);
-                        TrySpreadFire(wp - Vector3i.UnitX, rnd);
-                        TrySpreadFire(wp + Vector3i.UnitZ, rnd);
-                        TrySpreadFire(wp - Vector3i.UnitZ, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitX, rnd); TrySpreadFire(wp - Vector3i.UnitX, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitZ, rnd); TrySpreadFire(wp - Vector3i.UnitZ, rnd);
                         TrySpreadFire(wp + Vector3i.UnitY, rnd);
+                    }
+
+                    // --- ЛОГИКА ГРЯДОК (ВЫСЫХАНИЕ / УВЛАЖНЕНИЕ) ---
+                    else if (type == BlockType.FARMLAND)
+                    {
+                        byte data = c.GetBlockData(x, y, z);
+                        bool isWet = false;
+
+                        // Ищем воду в радиусе 4 блоков (квадрат)
+                        for (int dx = -4; dx <= 4; dx++)
+                        {
+                            for (int dz = -4; dz <= 4; dz++)
+                            {
+                                for (int dy = 0; dy <= 1; dy++) // Проверяем на уровне грядки и на 1 выше
+                                {
+                                    if (GetBlock(new Vector3(wp.X + dx, wp.Y + dy, wp.Z + dz)) == BlockType.WATER)
+                                    {
+                                        isWet = true;
+                                        goto WaterCheckDone; // Выходим из циклов, вода найдена!
+                                    }
+                                }
+                            }
+                        }
+                    WaterCheckDone:
+
+                        if (isWet)
+                        {
+                            // Если есть вода и грядка закончена (>=5), она темнеет (намокает до 7)
+                            if (data >= 5 && data < 7)
+                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, 7);
+                        }
+                        else
+                        {
+                            // Если воды нет - грядка сохнет с шансом
+                            if (rnd.NextDouble() < 0.3)
+                            {
+                                if (data > 1)
+                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
+                                else
+                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Если высохла в ноль - стала землей
+                            }
+                        }
                     }
                 }
             }
@@ -10295,7 +10393,8 @@ namespace EarthBound.World
                 downBlock == BlockType.DEAD_BUSH ||
                 downBlock == BlockType.FLOWER_RED ||
                 downBlock == BlockType.FLOWER_YELLOW ||
-                downBlock == BlockType.SNOW_LAYER)
+                downBlock == BlockType.SNOW_LAYER ||
+                downBlock == BlockType.FIRE) 
             {
                 SetBlockSimple(down.X, down.Y, down.Z, type, 7);
 
@@ -10330,7 +10429,7 @@ namespace EarthBound.World
         private void FlowTo(Vector3i pos, byte level, BlockType fluidType)
         {
             BlockType target = GetBlock(pos);
-            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
+            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER || target == BlockType.FIRE)
             {
                 SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }
@@ -10855,6 +10954,7 @@ namespace EarthBound.World.Blocks
         public virtual float Hardness => 1.0f;
         public virtual string DisplayName => "Unknown Block";
         public virtual bool IsFlammable => false;
+        public virtual bool IsPlant => !IsSolid && !IsItem;
         public virtual string SoundCategory => "stone";
         public virtual string Description => "";
         public virtual bool IsItem => false;
@@ -10890,7 +10990,7 @@ namespace EarthBound.World.Blocks
                     new Vector3(-size, -size, 0), new Vector3(size, -size, 0),
                     new Vector3(size, size, 0), new Vector3(-size, size, 0), layer);
             }
-            else if (!IsSolid)
+            else if (IsPlant)
             {
                 // 2. РАСТЕНИЯ - КРЕСТ
                 float size = 0.5f;
@@ -11547,6 +11647,115 @@ namespace EarthBound.World.Blocks
     }
 }
 
+"
+
+START OF FILE "FarmlandBlock.cs"
+World\Blocks\Blocks\FarmlandBlock.cs
+"
+﻿using OpenTK.Mathematics;
+using System.Collections.Generic;
+
+namespace EarthBound.World.Blocks
+{
+    public class FarmlandBlock : Block
+    {
+        public const int Index = 43;
+
+        public override bool IsSolid => false;
+        public override bool IsTransparent => false;
+        public override int Opacity => 0; // ФИКС ЧЕРНЫХ ПОЛОС! Свет теперь проходит.
+        public override bool IsPlant => false; // ФИКС ИНВЕНТАРЯ (теперь это куб, а не крест)
+
+        public override string DisplayName => "Farmland";
+        public override string SoundCategory => "grass";
+        public override float Hardness => 0.5f;
+
+        public override int GetTextureLayer(Faces face, byte data)
+        {
+            if (data < 5) return BlocksManager.GetBlock(BlockType.DIRT).GetTextureLayer(face, 0);
+            return base.GetTextureLayer(face, data);
+        }
+
+        public override List<AABB> GetBoundingBoxes(byte data)
+        {
+            // Жестко фиксируем опускание: на стадиях 1-4 опускаем на 1 пиксель, на 5 стади - на 2 пикселя
+            float drop = data >= 5 ? 0.125f : 0.0625f;
+            return new List<AABB> { new AABB(new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, 0.5f - drop, 0.5f)) };
+        }
+
+        // Рендер в мире
+        public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
+        {
+            byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
+            float drop = data >= 5 ? 0.125f : 0.0625f; // Синхронизируем визуал с хитбоксом
+
+            CheckCustomFace(Faces.FRONT, localPos, worldPos, new Vector3i(0, 0, 1), verts, uvs, colors, lights, chunk, world, drop);
+            CheckCustomFace(Faces.BACK, localPos, worldPos, new Vector3i(0, 0, -1), verts, uvs, colors, lights, chunk, world, drop);
+            CheckCustomFace(Faces.LEFT, localPos, worldPos, new Vector3i(-1, 0, 0), verts, uvs, colors, lights, chunk, world, drop);
+            CheckCustomFace(Faces.RIGHT, localPos, worldPos, new Vector3i(1, 0, 0), verts, uvs, colors, lights, chunk, world, drop);
+            CheckCustomFace(Faces.TOP, localPos, worldPos, new Vector3i(0, 1, 0), verts, uvs, colors, lights, chunk, world, drop);
+            CheckCustomFace(Faces.BOTTOM, localPos, worldPos, new Vector3i(0, -1, 0), verts, uvs, colors, lights, chunk, world, 0);
+        }
+
+        // Рендер в инвентаре (вынуждаем рисовать как куб)
+        public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
+        {
+            AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
+            AddItemFace(Faces.BOTTOM, verts, uvs, colors, new Vector3(0, -1, 0));
+            AddItemFace(Faces.FRONT, verts, uvs, colors, new Vector3(0, 0, 1));
+            AddItemFace(Faces.BACK, verts, uvs, colors, new Vector3(0, 0, -1));
+            AddItemFace(Faces.LEFT, verts, uvs, colors, new Vector3(-1, 0, 0));
+            AddItemFace(Faces.RIGHT, verts, uvs, colors, new Vector3(1, 0, 0));
+        }
+
+        private void CheckCustomFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i nOff, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float drop)
+        {
+            int nx = localPos.X + nOff.X; int ny = localPos.Y + nOff.Y; int nz = localPos.Z + nOff.Z;
+            Block neighborBlock;
+
+            if (nx >= 0 && nx < Chunk.SIZE && ny >= 0 && ny < Chunk.HEIGHT && nz >= 0 && nz < Chunk.SIZE)
+                neighborBlock = BlocksManager.GetBlock(chunk.GetBlockType(nx, ny, nz));
+            else
+            {
+                int cx = (int)MathHelper.Floor(worldPos.X) + nOff.X; int cz = (int)MathHelper.Floor(worldPos.Z) + nOff.Z;
+                if (!world.IsChunkLoaded(cx, cz)) return;
+                neighborBlock = BlocksManager.GetBlock(world.GetBlock(worldPos + new Vector3(nOff.X, nOff.Y, nOff.Z)));
+            }
+
+            if (!neighborBlock.IsSolid || neighborBlock.IsTransparent)
+            {
+                byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
+                var rawVertices = FaceDataRaw.rawVertexData[face];
+                int layer = GetTextureLayer(face, data);
+
+                Vector3 tint = Vector3.One;
+                if (face == Faces.BOTTOM) tint *= 0.5f;
+                else if (face != Faces.TOP) tint *= 0.8f;
+
+                if (data >= 5)
+                {
+                    float wetness = (data - 5) / 2.0f;
+                    tint *= MathHelper.Lerp(1.0f, 0.6f, wetness);
+                }
+
+                int sun = world.GetSunLight(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
+                int blk = world.GetBlockLight(localPos.X + nOff.X, localPos.Y + nOff.Y, localPos.Z + nOff.Z);
+
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 v = rawVertices[i];
+                    if (v.Y > 0) v.Y -= drop;
+
+                    verts.Add(v + worldPos);
+                    colors.Add(tint);
+                    lights.Add(new Vector2(sun, blk));
+                }
+                uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+                uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+            }
+        }
+    }
+}
 "
 
 START OF FILE "FireBlock.cs"

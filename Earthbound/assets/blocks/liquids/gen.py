@@ -1,65 +1,135 @@
-import numpy as np
 from PIL import Image
-import os
 
-def generate_water_atlas(input_path="light_water.jpg", output_path="light_water.png", frames_count=6, target_size=32):
-    if not os.path.exists(input_path):
-        print(f"Бро, файл {input_path} не найден! Закинь его в папку со скриптом.")
-        return
+def generate_pro_buckets():
+    # Теперь мы рисуем сразу в честных 32x32!
+    SIZE = 32
 
-    print("1. Грузим картинку и обесцвечиваем (Grayscale)...")
-    # Открываем и конвертируем в 'L' (черно-белый режим), чтобы потом красить шейдером
-    img = Image.open(input_path).convert("L")
+    # ==========================================
+    # 1. МЕТАЛЛИЧЕСКОЕ ВЕДРО (Реалистичное)
+    # ==========================================
+    metal_palette = {
+        ' ': (0, 0, 0, 0),         # Прозрачный
+        '@': (30, 30, 35, 255),    # Темный контур
+        'H': (190, 200, 210, 255), # Светлый металл (Блик слева)
+        'M': (130, 135, 145, 255), # Основной металл (Центр)
+        'S': (80, 85, 95, 255),    # Тень металла (Справа)
+        '#': (55, 60, 65, 255),    # Задняя внутренняя кромка
+        '.': (35, 35, 45, 255),    # Внутренность (средняя тень)
+        '_': (15, 15, 20, 255),    # Внутренность (самая глубина)
+        '=': (255, 255, 255, 255), # Яркий белый блик на передней кромке
+    }
 
-    print(f"2. Сжимаем этого 1000x1000 монстра до {target_size}x{target_size}...")
-    # Используем LANCZOS для самого качественного ресайза без потери деталей
-    img_small = img.resize((target_size, target_size), Image.Resampling.LANCZOS)
-    img_array = np.array(img_small)
+    # Матрица 32x32. Обрати внимание на идеальный эллипс горловины!
+    metal_map =[
+        "                                ",
+        "          @@@@@@@@@@@@          ",
+        "        @@HHHHHHHHSSSS@@        ", # Ручка светлая слева, темная справа
+        "      @@HH@@@@@@@@@@@@SS@@      ",
+        "     @HH@@            @@SS@     ",
+        "    @HH@                @SS@    ",
+        "   @HH@                  @SS@   ",
+        "   @H@                    @S@   ",
+        "  @HH@                    @SS@  ",
+        "  @H@                      @S@  ",
+        "  @H@      @@@@@@@@      @S@  ",
+        "  @H@@@@@@@##########@@@@@@@S@  ", # Задний край отверстия
+        "   @@@#####..........#####@@@   ", # Спуск вглубь
+        "    @####..............####@    ",
+        "   @###__________________###@   ", # Самое темное дно отверстия
+        "   @##====================##@   ", # Передняя белая кромка (дает 3D эффект)
+        "   @HHHHHHMMMMMMMMMMMMSSSSSM@   ", # Тело ведра (М в конце - это рефлекс света!)
+        "   @HHHHHHMMMMMMMMMMMMSSSSSM@   ",
+        "   @HHHHHHMMMMMMMMMMMMSSSSSM@   ",
+        "    @HHHHHMMMMMMMMMMMMSSSSM@    ", # Сужение книзу
+        "    @HHHHHMMMMMMMMMMMMSSSSM@    ",
+        "    @HHHHHMMMMMMMMMMMMSSSSM@    ",
+        "    @HHHHHMMMMMMMMMMMMSSSSM@    ",
+        "     @HHHHMMMMMMMMMMMMSSSM@     ",
+        "     @HHHHMMMMMMMMMMMMSSSM@     ",
+        "     @HHHHMMMMMMMMMMMMSSSM@     ",
+        "      @HHHMMMMMMMMMMMMSSM@      ",
+        "      @HHHMMMMMMMMMMMMSSM@      ",
+        "      @HHHMMMMMMMMMMMMSSM@      ",
+        "       @@@@@@@@@@@@@@@@@@       ", # Дно
+        "                                ",
+        "                                "
+    ]
 
-    frames =[]
+    # ==========================================
+    # 2. ДЕРЕВЯННОЕ ВЕДРО (Реалистичное)
+    # ==========================================
+    wood_palette = {
+        ' ': (0, 0, 0, 0),         # Прозрачный
+        '@': (35, 20, 15, 255),    # Контур (темное дерево)
+        'R': (220, 190, 130, 255), # Веревка светлая
+        'r': (160, 130, 80, 255),  # Веревка темная (чередование дает вид скрутки)
+        '#': (45, 25, 12, 255),    # Внутренняя кромка
+        '.': (30, 15, 8, 255),     # Внутрянка (спуск)
+        '_': (20, 10, 5, 255),     # Внутрянка (дно)
+        '1': (210, 160, 90, 255),  # Срез доски (светлый)
+        '2': (170, 110, 50, 255),  # Срез доски (средний)
+        '3': (120, 70, 30, 255),   # Срез доски (темный)
+        '4': (80, 40, 15, 255),    # Стыки между досками
+        'H': (180, 120, 60, 255),  # Доски слева (светлые)
+        'W': (150, 90, 40, 255),   # Доски по центру
+        'D': (110, 60, 20, 255),   # Доски справа (в тени)
+        'd': (70, 35, 10, 255),    # Щели между досками
+        'L': (190, 195, 200, 255), # Железное кольцо (блик)
+        'M': (130, 135, 140, 255), # Железное кольцо (центр)
+        'B': (60, 65, 70, 255),    # Железное кольцо (тень)
+        'S': (45, 25, 10, 255),    # Тень от железного кольца на дереве
+    }
 
-    print(f"3. Подрубаем алгоритм генерации анимации ({frames_count} кадров)...")
-    # --- СПЕЦИАЛЬНЫЙ АЛГОРИТМ РЯБИ ВОДЫ ---
-    # Создаем сетку координат для каждого пикселя
-    x = np.arange(target_size)
-    y = np.arange(target_size)
-    xx, yy = np.meshgrid(x, y)
+    # Матрица 32x32. Форма бочонка, видна текстура досок.
+    wood_map =[
+        "                                ",
+        "          @@@@@@@@@@@@          ",
+        "        @@RrRrRrRrRrRr@@        ", # Веревочная крученая ручка!
+        "      @@rR@@@@@@@@@@@@rR@@      ",
+        "     @Rr@@            @@Rr@     ",
+        "    @rR@                @rR@    ",
+        "   @Rr@                  @Rr@   ",
+        "   @rR@                  @rR@   ",
+        "  @Rr@                    @Rr@  ",
+        "  @rR@                    @rR@  ",
+        "  @Rr@      @@@@@@@@      @Rr@  ",
+        "  @rR@@@@@@@########@@@@@@@rR@  ",
+        "   @@@######........######@@@   ",
+        "    @#####............#####@    ",
+        "   @####________________####@   ",
+        "   @141114111422224333433343@   ", # Толстый край ведра (видно торцы досок)
+        "  @HHdHHHdHHHdWWWWdDDDdDDDdDD@  ", # Фактура досок: светлые слева, темные справа
+        "  @HHdHHHdHHHdWWWWdDDDdDDDdDD@  ",
+        " @HHHdHHHdHHHdWWWWdDDDdDDDdDDD@ ", # Бочка расширяется
+        " @LLLLMMMMMMMMMMMMMMMMMMBBBBBB@ ", # ВЕРХНЕЕ ЖЕЛЕЗНОЕ КОЛЬЦО
+        " @LLLMMMMMMMMMMMMMMMMMMMBBBBBB@ ",
+        " @SSSSSSSSSSSSSSSSSSSSSSSSSSSS@ ", # Тень под кольцом
+        " @HHHdHHHdHHHdWWWWdDDDdDDDdDDD@ ",
+        " @HHHdHHHdHHHdWWWWdDDDdDDDdDDD@ ",
+        " @HHHdHHHdHHHdWWWWdDDDdDDDdDDD@ ",
+        "  @HHdHHHdHHHdWWWWdDDDdDDDdDD@  ", # Бочка сужается
+        "  @LLLMMMMMMMMMMMMMMMMMMBBBBB@  ", # НИЖНЕЕ ЖЕЛЕЗНОЕ КОЛЬЦО
+        "  @LLMMMMMMMMMMMMMMMMMMMBBBBB@  ",
+        "  @SSSSSSSSSSSSSSSSSSSSSSSSSS@  ", # Тень под кольцом
+        "   @HdHHHdHHHdWWWWdDDDdDDDdD@   ",
+        "    @@@@@@@@@@@@@@@@@@@@@@@@    ",
+        "                                "
+    ]
 
-    # Настройки воды (можешь поиграться с ними потом):
-    amplitude = 1.2  # Сила волн (насколько пиксели будут "гулять")
-    period = target_size / 2.0  # Длина волны
+    def create_image(pixel_map, palette, filename):
+        img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+        pixels = img.load()
 
-    for i in range(frames_count):
-        # Вычисляем фазу анимации (чтобы первый и последний кадр идеально зациклились)
-        phase = (i / frames_count) * 2 * np.pi
+        for y, row in enumerate(pixel_map):
+            for x, char in enumerate(row):
+                pixels[x, y] = palette.get(char, (0, 0, 0, 0))
 
-        # Искажаем координаты с помощью синуса и косинуса
-        dx = amplitude * np.sin(2 * np.pi * (yy / period) + phase)
-        dy = amplitude * np.cos(2 * np.pi * (xx / period) + phase)
+        img.save(filename)
+        print(f"Сохранено: {filename} (Идеальные {SIZE}x{SIZE})")
 
-        # Применяем новые координаты и зацикливаем края (через остаток от деления %), 
-        # чтобы текстура осталась бесшовной
-        new_xx = np.round(xx + dx).astype(int) % target_size
-        new_yy = np.round(yy + dy).astype(int) % target_size
-
-        # Собираем кадр
-        frame_array = img_array[new_yy, new_xx]
-        frames.append(Image.fromarray(frame_array, mode="L"))
-
-    print("4. Собираем вертикальный атлас...")
-    # Создаем пустой холст шириной 32 и высотой 32 * количество кадров
-    atlas_width = target_size
-    atlas_height = target_size * frames_count
-    atlas = Image.new("L", (atlas_width, atlas_height))
-
-    # Вклеиваем кадры один под другим
-    for i, frame in enumerate(frames):
-        atlas.paste(frame, (0, i * target_size))
-
-    print("5. Сохраняем...")
-    atlas.save(output_path)
-    print(f"ГОТОВО! Забирай свой {output_path} 😎")
+    create_image(metal_map, metal_palette, "pro_bucket_metal_32x32.png")
+    create_image(wood_map, wood_palette, "pro_bucket_wood_32x32.png")
+    print("Готово! Эти ведра выглядят как AAA-пиксель-арт.")
 
 if __name__ == "__main__":
-    # Вызываем функцию (будет 6 кадров по умолчанию, можешь поменять frames_count)
-    generate_water_atlas(frames_count=6)
+    generate_pro_buckets()

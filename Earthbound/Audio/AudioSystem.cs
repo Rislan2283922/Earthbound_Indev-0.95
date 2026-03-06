@@ -151,6 +151,7 @@ namespace EarthBound.Audio
                     {
                         footstepLibrary[category] = new List<string>(files);
                         foreach (var f in files) GetBuffer(f);
+                        GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
                     }
                 }
             }
@@ -245,6 +246,13 @@ namespace EarthBound.Audio
 
         // Simulating block break by slowing down and distorting footstep sounds + reverbish feel
         // Звук удара ПОКА ломаешь (быстрый, тихий, высокий питч)
+        public void PlayHoeSound(Vector3 pos, bool isFinished)
+        {
+            // Если закончили вспахивать - звук высокий (радостный), если в процессе - случайный низкий
+            float pitch = isFinished ? 1.5f : 0.8f + (float)(new Random().NextDouble() * 0.3f);
+            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 1.0f);
+        }
+
         public void PlayHitSound(string material, Vector3 pos)
         {
             if (!footstepLibrary.ContainsKey(material)) return;

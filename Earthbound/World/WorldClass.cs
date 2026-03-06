@@ -45,7 +45,7 @@ namespace EarthBound.World
         private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
         private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
         private float liquidTimer = 0.0f;
-        private const float LIQUID_TICK_RATE = 0.4f;
+        private const float LIQUID_TICK_RATE = 0.1f;
 
         private int startGenTotal = 0;
         private int startGenCurrent = 0;
@@ -333,10 +333,11 @@ namespace EarthBound.World
             }
         }
 
-        private float fireTimer = 0.0f;
+        private float randomTickTimer = 0.0f;
         private float fireAnimTimer = 0.0f;
 
-        public void TickFire(float dt)
+        // Бывший TickFire, теперь отвечает за все случайные события в мире (Рост, Высыхание, Огонь)
+        public void TickRandomBlocks(float dt)
         {
             fireAnimTimer += dt;
             if (fireAnimTimer > 0.2f)
@@ -345,26 +346,32 @@ namespace EarthBound.World
                 foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
 
-            fireTimer += dt;
-            if (fireTimer < 1.0f) return;
-            fireTimer = 0;
+            randomTickTimer += dt;
+            if (randomTickTimer < 0.2f) return; // Тикаем 5 раз в секунду
+            randomTickTimer = 0;
 
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
-            for (int i = 0; i < 3; i++)
+            // Берем 5 случайных чанков
+            for (int i = 0; i < 5; i++)
             {
                 if (keys.Count == 0) break;
                 Vector2i key = keys[rnd.Next(keys.Count)];
                 Chunk c = Chunks[key];
 
+                // В каждом чанке берем 15 случайных блоков
                 for (int j = 0; j < 15; j++)
                 {
                     int x = rnd.Next(Chunk.SIZE);
                     int y = rnd.Next(Chunk.HEIGHT);
                     int z = rnd.Next(Chunk.SIZE);
 
-                    if (c.GetBlockType(x, y, z) == BlockType.FIRE)
+                    BlockType type = c.GetBlockType(x, y, z);
+                    Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
+
+                    // --- ЛОГИКА ОГНЯ ---
+                    if (type == BlockType.FIRE)
                     {
                         if (rnd.NextDouble() < 0.2)
                         {
@@ -372,12 +379,51 @@ namespace EarthBound.World
                             QueueUpdate(key);
                             continue;
                         }
-                        Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
-                        TrySpreadFire(wp + Vector3i.UnitX, rnd);
-                        TrySpreadFire(wp - Vector3i.UnitX, rnd);
-                        TrySpreadFire(wp + Vector3i.UnitZ, rnd);
-                        TrySpreadFire(wp - Vector3i.UnitZ, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitX, rnd); TrySpreadFire(wp - Vector3i.UnitX, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitZ, rnd); TrySpreadFire(wp - Vector3i.UnitZ, rnd);
                         TrySpreadFire(wp + Vector3i.UnitY, rnd);
+                    }
+
+                    // --- ЛОГИКА ГРЯДОК (ВЫСЫХАНИЕ / УВЛАЖНЕНИЕ) ---
+                    else if (type == BlockType.FARMLAND)
+                    {
+                        byte data = c.GetBlockData(x, y, z);
+                        bool isWet = false;
+
+                        // Ищем воду в радиусе 4 блоков (квадрат)
+                        for (int dx = -4; dx <= 4; dx++)
+                        {
+                            for (int dz = -4; dz <= 4; dz++)
+                            {
+                                for (int dy = 0; dy <= 1; dy++) // Проверяем на уровне грядки и на 1 выше
+                                {
+                                    if (GetBlock(new Vector3(wp.X + dx, wp.Y + dy, wp.Z + dz)) == BlockType.WATER)
+                                    {
+                                        isWet = true;
+                                        goto WaterCheckDone; // Выходим из циклов, вода найдена!
+                                    }
+                                }
+                            }
+                        }
+                    WaterCheckDone:
+
+                        if (isWet)
+                        {
+                            // Если есть вода и грядка закончена (>=5), она темнеет (намокает до 7)
+                            if (data >= 5 && data < 7)
+                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, 7);
+                        }
+                        else
+                        {
+                            // Если воды нет - грядка сохнет с шансом
+                            if (rnd.NextDouble() < 0.3)
+                            {
+                                if (data > 1)
+                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
+                                else
+                                    SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Если высохла в ноль - стала землей
+                            }
+                        }
                     }
                 }
             }
@@ -560,7 +606,8 @@ namespace EarthBound.World
                 downBlock == BlockType.DEAD_BUSH ||
                 downBlock == BlockType.FLOWER_RED ||
                 downBlock == BlockType.FLOWER_YELLOW ||
-                downBlock == BlockType.SNOW_LAYER)
+                downBlock == BlockType.SNOW_LAYER ||
+                downBlock == BlockType.FIRE) 
             {
                 SetBlockSimple(down.X, down.Y, down.Z, type, 7);
 
@@ -595,7 +642,7 @@ namespace EarthBound.World
         private void FlowTo(Vector3i pos, byte level, BlockType fluidType)
         {
             BlockType target = GetBlock(pos);
-            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
+            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER || target == BlockType.FIRE)
             {
                 SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
             }

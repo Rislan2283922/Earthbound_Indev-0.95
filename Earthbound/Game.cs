@@ -572,40 +572,38 @@ namespace EarthBound
                         BlockType feetBlock = world.GetBlock(pPos);
                         BlockType legBlock = world.GetBlock(new Vector3(pPos.X, pPos.Y - 1, pPos.Z));
 
-                        if (feetBlock == BlockType.LAVA || legBlock == BlockType.LAVA)
+                        bool inWater = feetBlock == BlockType.WATER || legBlock == BlockType.WATER;
+
+                        // Если мы в воде, мы в безопасности, огонь тушится мгновенно
+                        if (inWater)
                         {
-                            isBurning = true;
-                            burnTimer = 10.0f;
-                            if (hitSoundTimer <= 0)
+                            if (isBurning)
                             {
-                                ApplyDamage(4.0f);
-                                hitSoundTimer = 0.5f;
+                                isBurning = false;
+                                burnTimer = 0;
+                                audio.PlayFootstep("water", pPos); // Звук пшшш сыграет ОДИН раз
                             }
                         }
-                        else if (feetBlock == BlockType.FIRE || legBlock == BlockType.FIRE)
+                        else
                         {
-                            isBurning = true;
-                            burnTimer = 5.0f;
+                            if (feetBlock == BlockType.LAVA || legBlock == BlockType.LAVA)
+                            {
+                                isBurning = true;
+                                burnTimer = 10.0f;
+                                if (hitSoundTimer <= 0) { ApplyDamage(4.0f); hitSoundTimer = 0.5f; }
+                            }
+                            else if (feetBlock == BlockType.FIRE || legBlock == BlockType.FIRE)
+                            {
+                                isBurning = true;
+                                burnTimer = 5.0f;
+                            }
                         }
 
                         if (isBurning)
                         {
                             burnTimer -= dt;
                             if (burnTimer <= 0) isBurning = false;
-
-                            // Урон от горения раз в ~20 кадров (или привяжем к тикам позже)
-                            if (totalTicks % 20 == 0)
-                            {
-                                ApplyDamage(1.0f);
-                            }
-
-
-                            if (feetBlock == BlockType.WATER || legBlock == BlockType.WATER)
-                            {
-                                isBurning = false;
-                                burnTimer = 0;
-                                audio.PlayFootstep("water", pPos);
-                            }
+                            if (totalTicks % 20 == 0) ApplyDamage(1.0f);
                         }
 
                         // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
@@ -943,6 +941,49 @@ namespace EarthBound
                                             world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE);
                                             audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                         }
+                                    }
+                                }
+                                // --- ЛОГИКА ВСПАХИВАНИЯ (МОТЫГА) ---
+                                else if (current.Type == BlockType.IRON_HOE) // Если в руке мотыга
+                                {
+                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                    // Вспахивать можно только траву, землю и незаконченную грядку
+                                    // И обязательно бить только по ВЕРХНЕЙ грани блока (нормаль Y == 1)
+                                    if ((target == BlockType.GRASS || target == BlockType.DIRT || target == BlockType.FARMLAND) && hit.FaceNormal.Y == 1)
+                                    {
+                                        byte data = world.GetBlockData(hit.BlockPos);
+
+                                        // Если ударили по обычной земле/траве - превращаем в Farmland (Стадия 1)
+                                        if (target != BlockType.FARMLAND)
+                                        {
+                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, 1);
+                                            audio.PlayHoeSound(camera.position, false);
+                                        }
+                                        else
+                                        {
+                                            // Если уже грядка, но не финальная - повышаем уровень вспашки
+                                            if (data < 5)
+                                            {
+                                                // Рандомно повышаем на 1 или 2 стадии за удар
+                                                data += (byte)new Random().Next(1, 3);
+                                                if (data > 5) data = 5; // 5 - это готовая сухая грядка
+
+                                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, data);
+
+                                                bool isFinished = (data >= 5);
+                                                audio.PlayHoeSound(camera.position, isFinished);
+
+                                                // Когда закончили - кидаем партиклы земли для красоты
+                                                if (isFinished)
+                                                {
+                                                    Vector3 particlePos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
+                                                    particleEmitter.EmitDebris(particlePos, TextureData.BlockLayerIndices[BlockType.DIRT][Faces.TOP], Vector3.One, 15);
+                                                }
+                                            }
+                                        }
+                                        // Отнимаем прочность (опционально, пока просто выходим чтобы не ставить блок)
+                                        return;
                                     }
                                 }
                                 // --- SNOW LAYER STACKING LOGIC ---
@@ -1404,7 +1445,7 @@ namespace EarthBound
             // Мир обновляется в игре И в инвентаре/верстаке (не пауза)
             if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && world != null)
             {
-                world.TickFire((float)TIME_PER_TICK);
+                world.TickRandomBlocks((float)TIME_PER_TICK);
                 world.TickLiquids((float)TIME_PER_TICK, particleEmitter);
                 // Передаем камеру и аудио!
                 world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);
@@ -1653,7 +1694,7 @@ namespace EarthBound
                 // Получаем блок
                 Block b = BlocksManager.GetBlock(held.Type);
                 bool isItem = b.IsItem;
-                bool isPlant = !b.IsSolid && !isItem;
+                bool isPlant = b.IsPlant; // ТЕПЕРЬ ЮЗАЕМ ПРОВЕРКУ НА РАСТЕНИЕ
 
                 if (isItem)
                 {

@@ -301,7 +301,7 @@ namespace EarthBound.UI
                 rotation = Matrix4.Identity;
                 scale = size * 0.7f;
             }
-            else if (!block.IsSolid) // Цветы
+            else if (block.IsPlant) // Цветы
             {
                 rotation = Matrix4.Identity;
                 scale = size * 0.6f;
