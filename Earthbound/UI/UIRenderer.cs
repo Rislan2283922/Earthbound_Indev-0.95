@@ -34,6 +34,12 @@ namespace EarthBound.UI
         public Texture TexHeartHalf;
         public Texture TexHeartEmpty;
 
+        public Texture TexNotifCustom;
+        public Texture TexNotifError;
+        public Texture TexNotifWarning;
+        public Texture TexNotifSuccess;
+        public Texture TexNotifInfo;
+
         private int whiteTextureID;
 
         public UIRenderer(int width, int height)
@@ -56,6 +62,12 @@ namespace EarthBound.UI
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
             TexHeartEmpty = new Texture("UI/HUD/hp/heart_empty.png");
+
+            TexNotifCustom = new Texture("ui/messanges/custom_icon_dev_mode.png");
+            TexNotifError = new Texture("ui/messanges/icon_error.png");
+            TexNotifWarning = new Texture("ui/messanges/icon_warning.png");
+            TexNotifSuccess = new Texture("ui/messanges/icon_true.png");
+            TexNotifInfo = new Texture("ui/messanges/icon_messange.png");
 
             whiteTextureID = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);

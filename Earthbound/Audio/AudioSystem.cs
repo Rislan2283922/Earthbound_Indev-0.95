@@ -209,6 +209,13 @@ namespace EarthBound.Audio
             GetBuffer(blockPlaceSound);
             GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.wav"); // Water Ambience
             GetBuffer("audio/music/minecraft_track (1).ogg"); // Music
+            // -- ПРЕДЗАГРУЗКА UI ЗВУКОВ-- -
+            GetBuffer("assets/audio/ui/click.ogg");
+            GetBuffer("assets/audio/ui/notofication_fail.ogg");
+            GetBuffer("assets/audio/ui/notofication_messange.ogg");
+            GetBuffer("assets/audio/ui/notofication_true.ogg");
+            GetBuffer("assets/audio/ui/notofication_warning.ogg");
+
         }
 
         // Get or Load Buffer from OGG
@@ -380,6 +387,35 @@ namespace EarthBound.Audio
         }
 
         // ИСПРАВЛЕНИЕ: internal вместо public
+        // --- UI AUDIO METHODS ---
+
+        public void PlayUISound(string file, float pitch = 1.0f, float volume = 1.0f)
+        {
+            int buffer = GetBuffer(file);
+            if (buffer == 0) return;
+
+            int source = GetFreeSource();
+            float finalGain = volume * Settings.SoundVolume;
+
+            AL.Source(source, ALSourcei.Buffer, buffer);
+            AL.Source(source, ALSourceb.Looping, false);
+
+            // ВАЖНО: Делаем звук 2D, чтобы он играл прямо в уши, независимо от камеры
+            AL.Source(source, ALSourceb.SourceRelative, true);
+            AL.Source(source, ALSource3f.Position, 0, 0, 0);
+            AL.Source(source, ALSourcef.Pitch, pitch);
+            AL.Source(source, ALSourcef.Gain, finalGain);
+            AL.Source(source, ALSourcef.RolloffFactor, 0.0f); // Нет затухания
+
+            AL.SourcePlay(source);
+        }
+
+        public void PlayClick()
+        {
+            // Рандомизация звука клика (высота тона от 0.85 до 1.15)
+            float pitch = 0.85f + (float)(new Random().NextDouble() * 0.3f);
+            PlayUISound("assets/audio/ui/click.ogg", pitch, 0.8f);
+        }
         internal void CheckOcclusion(int sourceId, WorldClass world, Vector3 listenerPos)
         {
             // Get Source Pos... Raycast to Listener... If hit solid -> Reduce Gain/Pitch

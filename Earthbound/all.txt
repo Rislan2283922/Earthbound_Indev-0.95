@@ -260,6 +260,9 @@ namespace EarthBound
             rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
+            float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
+            Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
+            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(frontFlat, Vector3.UnitY));
 
             // ТЕПЕРЬ БЕГ НА CTRL
             bool isSprinting = input.IsKeyDown(Keys.LeftControl);
@@ -320,11 +323,24 @@ namespace EarthBound
             }
 
             wasGrounded = onGround || isInLiquid; // В воде мы как бы "на земле" для логики состояний
-            // -------------------------
+                                                  // -------------------------
 
-            float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
-            Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
-            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(frontFlat, Vector3.UnitY));
+            // ====== NOCLIP LOGIC ======
+            if (Settings.NoClip)
+            {
+                velocity = Vector3.Zero; // Нет инерции в NoClip
+                float noclipSpeed = input.IsKeyDown(Keys.LeftControl) ? 30.0f : 10.0f;
+
+                if (input.IsKeyDown(Keys.W)) position += Front * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.S)) position -= Front * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.A)) position -= rightFlat * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.D)) position += rightFlat * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.Space)) position.Y += noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.LeftShift)) position.Y -= noclipSpeed * dt;
+
+                return; // Полностью пропускаем коллизии и гравитацию!
+            }
+            // ==========================
 
             Vector3 wishDir = Vector3.Zero;
             if (input.IsKeyDown(Keys.W)) wishDir += frontFlat;
@@ -593,6 +609,7 @@ namespace EarthBound
         InventoryOpen,
         Dead,
         LicenseMenu, // <-- NEW
+        DevMenu,
 
     }
 
@@ -612,17 +629,22 @@ namespace EarthBound
 
         // --- AUDIO ---
         AudioSystem audio;
+        public AudioSystem Audio => audio;
         float nextStepDistance = 0.0f;
         float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
         // облака наконец тааааа
         EarthBound.Particles.CloudRenderer cloudRenderer;
         // --- TICK SYSTEM & DEBUG ---
-        private const double TIME_PER_TICK = 1.0 / 20.0; // 20 тиков в секунду (как в Minecraft)
         private double accumulatedTime = 0.0;
         private long totalTicks = 0;
         private int tps = 20;
         private int tickCounter = 0;
         private double oneSecondTimer = 0.0;
+
+        private double TIME_PER_TICK => 1.0 / Settings.TickRate; // ДИНАМИЧЕСКИЙ TPS
+        public NotificationSystem notifSystem = new NotificationSystem();
+        private DevMenu devMenu;
+
         //нев хуета
         float currentStreamVol = 0f;
         private bool showDebugInfo = false; // Переключатель F3
@@ -940,7 +962,7 @@ namespace EarthBound
             textRenderer = new TextRenderer(Size.X, Size.Y);
             // Init Audio
             audio = new AudioSystem();
-
+            notifSystem.InitAudio(audio);
             // Load License Button Icon (Document)
             texBtnDocument = new Texture("UI/Buttons/document.png");
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
@@ -1011,6 +1033,7 @@ namespace EarthBound
             skyRenderer = new SkyRenderer();
             worldTime = new WorldTime();
             particleEmitter = new ParticleEmitter(shader, globalTextureArray);
+            devMenu = new DevMenu(this);
 
             if (Settings.IsFullscreen)
             {
@@ -1066,31 +1089,30 @@ namespace EarthBound
 
             // Переключение графиков
             if (KeyboardState.IsKeyPressed(Keys.F3)) showDebugInfo = !showDebugInfo;
-            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph; // ПЕРЕНЕСЛИ НА F8   
+            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph;
 
-            // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
-            // Нажми F5 для ясного неба, F6 для сильной облачности
-            if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
-            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.6f;
-            if (KeyboardState.IsKeyPressed(Keys.F7)) cloudRenderer.TargetCloudiness = 1.0f;
-            if (KeyboardState.IsKeyPressed(Keys.F8)) cloudRenderer.TargetCloudiness = 0.5f;
-            if (KeyboardState.IsKeyPressed(Keys.F2)) cloudRenderer.TargetCloudiness = 0.2f;
-
-
-
-
-            // --- КНОПКА СПАСЕНИЯ (F4) ---
-            if (KeyboardState.IsKeyPressed(Keys.F4))
+            // --- DEV MENU TOGGLE (F2) ---
+            if (KeyboardState.IsKeyPressed(Keys.F2) && Settings.DevModeEnabled)
             {
-                // 1. Тепаем высоко
+                if (CurrentState == GameState.Playing)
+                {
+                    CurrentState = GameState.DevMenu;
+                    CursorState = CursorState.Normal;
+                }
+                else if (CurrentState == GameState.DevMenu)
+                {
+                    CurrentState = GameState.Playing;
+                    CursorState = CursorState.Grabbed;
+                    camera.ResetMouse();
+                }
+            }
+
+            // --- КНОПКА СПАСЕНИЯ (F4) - ТОЛЬКО DEV MODE ---
+            if (KeyboardState.IsKeyPressed(Keys.F4) && Settings.DevModeEnabled)
+            {
                 camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
-                // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
                 camera.velocity = Vector3.Zero;
-                // 3. Сбрасываем логику падения
                 camera.ResetFallState();
-                // 4. ВАЖНО: Говорим камере, что "пиковая высота" сейчас здесь, в небе.
-                // Иначе при падении с 120 до земли она насчитает урон.
-                // А ResetFallState дает 1 сек неуязвимости (safetyTimer), так что успеем упасть.
                 isBurning = false;
                 burnTimer = 0;
             }
@@ -1989,10 +2011,12 @@ namespace EarthBound
             {
                 if (hoveredType == 0) // Inventory
                 {
+                    audio.PlayClick(); // ЗВУК ТУТ
                     ProcessSlotClick(inventory.Slots, hoveredIndex, leftClick, rightClick);
                 }
                 else if (hoveredType == 1) // Craft Grid
                 {
+                    audio.PlayClick(); // ЗВУК ТУТ
                     ProcessSlotClick(inventory.CraftingGrid, hoveredIndex, leftClick, rightClick);
                     inventory.CraftResult = CraftingSystem.CheckRecipe(inventory.CraftingGrid, craftW);
                 }
@@ -2000,6 +2024,8 @@ namespace EarthBound
                 {
                     if (leftClick || rightClick)
                     {
+                        audio.PlayClick(); // ЗВУК ТУТ
+
                         if (inventory.DragStack == null ||
                            (inventory.DragStack.Type == inventory.CraftResult.Type &&
                             inventory.DragStack.Count + inventory.CraftResult.Count <= ItemStack.MAX_STACK))
@@ -2028,6 +2054,7 @@ namespace EarthBound
             this.lastHoverType = hoveredType;
             this.lastHoverIdx = hoveredIndex;
         }
+
 
         private int lastHoverType = -1;
         private int lastHoverIdx = -1;
@@ -2232,9 +2259,11 @@ namespace EarthBound
                 case GameState.WorkbenchOpen:
                 case GameState.Paused:
                 case GameState.Dead:
+                case GameState.DevMenu:
                     RenderGame();
                     if (CurrentState == GameState.Paused) RenderPauseMenu();
                     if (CurrentState == GameState.Dead) RenderDeathScreen();
+                    if (CurrentState == GameState.DevMenu) devMenu.Render(uiRenderer, textRenderer, globalTextureArray, Size.X, Size.Y);
 
                     // --- F3 DEBUG INFO ---
                     if (showDebugInfo)
@@ -2277,6 +2306,8 @@ namespace EarthBound
             historyIndex++;
             if (historyIndex >= GRAPH_SIZE) historyIndex = 0;
 
+            // Отрисовка уведомлений поверх ВСЕГО
+            notifSystem.UpdateAndRender((float)args.Time, uiRenderer, textRenderer, Size.X);
             Context.SwapBuffers();
         }
         private void RenderGame()
@@ -2587,7 +2618,11 @@ namespace EarthBound
             float tw = text.Length * 14f;
             textRenderer.Render(x + (w / 2) - (tw / 2), y + (h / 2) - 12, 0.5f, uiRenderer.GetProjection());
 
-            if (hover && MouseState.IsButtonPressed(MouseButton.Left)) return true;
+            if (hover && MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                audio.PlayClick();
+                return true;
+            }
             return false;
         }
 
@@ -2734,7 +2769,9 @@ namespace EarthBound
             textRenderer.UpdateText(text);
             textRenderer.Render(x + 20, y + 15, 0.5f, uiRenderer.GetProjection());
 
-            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+            bool clicked = hover && MouseState.IsButtonPressed(MouseButton.Left);
+            if (clicked) audio.PlayClick();
+            return clicked;
         }
 
         // Хелпер для красивого блока с описанием
@@ -2772,7 +2809,9 @@ namespace EarthBound
             textRenderer.UpdateText(label);
             textRenderer.Render(x + size + 10, y + 5, 0.45f, uiRenderer.GetProjection());
 
-            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+            bool clicked = hover && MouseState.IsButtonPressed(MouseButton.Left);
+            if (clicked) audio.PlayClick();
+            return clicked;
         }
 
         // Обновленный слайдер, который рисуется без текста (текст теперь в боксе)
@@ -3036,10 +3075,22 @@ namespace EarthBound
 
             if (DrawButton("Create", cx, 400, 400, 50))
             {
-                int s = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : (int.TryParse(inputSeed, out int ps) ? ps : inputSeed.GetHashCode());
-                SaveManager.CreateWorld(inputWorldName, s);
-                savedWorlds = SaveManager.GetWorlds();
-                LoadWorld(savedWorlds.Count - 1);
+                // СЕКРЕТНАЯ АКТИВАЦИЯ DEV MODE
+                if (inputWorldName == "walter" && inputSeed == "water" && !Settings.DevModeEnabled)
+                {
+                    Settings.DevModeEnabled = true;
+                    Settings.Save();
+                    inputWorldName = "DevWorld142512r";
+                    inputSeed = new Random().Next().ToString();
+                    notifSystem.Add("Developer Mode", "Dev Mode Enabled! Press F2 in game.", NotifIcon.Custom);
+                }
+                else
+                {
+                    int s = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : (int.TryParse(inputSeed, out int ps) ? ps : inputSeed.GetHashCode());
+                    SaveManager.CreateWorld(inputWorldName, s);
+                    savedWorlds = SaveManager.GetWorlds();
+                    LoadWorld(savedWorlds.Count - 1);
+                }
             }
             if (DrawButton("Cancel", cx, 470, 400, 50)) CurrentState = GameState.WorldSelect;
         }
@@ -3052,6 +3103,10 @@ namespace EarthBound
                 if (isTypingName) inputWorldName += (char)e.Unicode;
                 else if (isTypingSeed) inputSeed += (char)e.Unicode;
             }
+            else if (CurrentState == GameState.DevMenu)
+            {
+                devMenu.ProcessTextInput((char)e.Unicode);
+            }
         }
 
         protected override void OnKeyDown(KeyboardKeyEventArgs e)
@@ -3059,11 +3114,12 @@ namespace EarthBound
             base.OnKeyDown(e);
             if (CurrentState == GameState.CreateWorld && e.Key == Keys.Backspace)
             {
-                if (isTypingName && inputWorldName.Length > 0)
-                    inputWorldName = inputWorldName.Substring(0, inputWorldName.Length - 1);
-
-                if (isTypingSeed && inputSeed.Length > 0)
-                    inputSeed = inputSeed.Substring(0, inputSeed.Length - 1);
+                if (isTypingName && inputWorldName.Length > 0) inputWorldName = inputWorldName.Substring(0, inputWorldName.Length - 1);
+                if (isTypingSeed && inputSeed.Length > 0) inputSeed = inputSeed.Substring(0, inputSeed.Length - 1);
+            }
+            else if (CurrentState == GameState.DevMenu && e.Key == Keys.Backspace)
+            {
+                devMenu.ProcessBackspace();
             }
         }
 
@@ -3425,14 +3481,17 @@ namespace EarthBound
         public const int MinRenderDistance = 2;
         public const int MaxRenderDistance = 32;
 
-        // --- Новые настройки ---
         public static float Sensitivity = 1.0f;
         public static float MusicVolume = 0.5f;
         public static float SoundVolume = 1.0f;
         public static bool IsFullscreen = false;
-
-        // 0 = Off, 1 = 2D, 2 = 3D
         public static int CloudMode = 2;
+
+        // --- DEV MODE Настройки ---
+        public static bool DevModeEnabled = false; // Сохраняется в файл!
+        public static bool NoClip = false;
+        public static int TickRate = 20; // TPS
+        public static bool DisableLiquids = false;
 
         public static void Load()
         {
@@ -3454,6 +3513,7 @@ namespace EarthBound
                         if (key == "SoundVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out SoundVolume);
                         if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
                         if (key == "CloudMode") int.TryParse(val, out CloudMode);
+                        if (key == "DevModeEnabled") bool.TryParse(val, out DevModeEnabled);
                     }
                 }
                 catch { Console.WriteLine("Failed to load settings."); }
@@ -3472,6 +3532,7 @@ namespace EarthBound
                     sw.WriteLine($"SoundVolume={SoundVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"Fullscreen={IsFullscreen}");
                     sw.WriteLine($"CloudMode={CloudMode}");
+                    sw.WriteLine($"DevModeEnabled={DevModeEnabled}");
                 }
             }
             catch { Console.WriteLine("Failed to save settings."); }
@@ -3790,6 +3851,13 @@ namespace EarthBound.Audio
             GetBuffer(blockPlaceSound);
             GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.wav"); // Water Ambience
             GetBuffer("audio/music/minecraft_track (1).ogg"); // Music
+            // -- ПРЕДЗАГРУЗКА UI ЗВУКОВ-- -
+            GetBuffer("assets/audio/ui/click.ogg");
+            GetBuffer("assets/audio/ui/notofication_fail.ogg");
+            GetBuffer("assets/audio/ui/notofication_messange.ogg");
+            GetBuffer("assets/audio/ui/notofication_true.ogg");
+            GetBuffer("assets/audio/ui/notofication_warning.ogg");
+
         }
 
         // Get or Load Buffer from OGG
@@ -3961,6 +4029,35 @@ namespace EarthBound.Audio
         }
 
         // ИСПРАВЛЕНИЕ: internal вместо public
+        // --- UI AUDIO METHODS ---
+
+        public void PlayUISound(string file, float pitch = 1.0f, float volume = 1.0f)
+        {
+            int buffer = GetBuffer(file);
+            if (buffer == 0) return;
+
+            int source = GetFreeSource();
+            float finalGain = volume * Settings.SoundVolume;
+
+            AL.Source(source, ALSourcei.Buffer, buffer);
+            AL.Source(source, ALSourceb.Looping, false);
+
+            // ВАЖНО: Делаем звук 2D, чтобы он играл прямо в уши, независимо от камеры
+            AL.Source(source, ALSourceb.SourceRelative, true);
+            AL.Source(source, ALSource3f.Position, 0, 0, 0);
+            AL.Source(source, ALSourcef.Pitch, pitch);
+            AL.Source(source, ALSourcef.Gain, finalGain);
+            AL.Source(source, ALSourcef.RolloffFactor, 0.0f); // Нет затухания
+
+            AL.SourcePlay(source);
+        }
+
+        public void PlayClick()
+        {
+            // Рандомизация звука клика (высота тона от 0.85 до 1.15)
+            float pitch = 0.85f + (float)(new Random().NextDouble() * 0.3f);
+            PlayUISound("assets/audio/ui/click.ogg", pitch, 0.8f);
+        }
         internal void CheckOcclusion(int sourceId, WorldClass world, Vector3 listenerPos)
         {
             // Get Source Pos... Raycast to Listener... If hit solid -> Reduce Gain/Pitch
@@ -6403,6 +6500,383 @@ void main()
 }
 "
 
+START OF FILE "DevMenu.cs"
+UI\DevMenu.cs
+"
+﻿using EarthBound.World;
+using EarthBound.World.Blocks;
+using EarthBound.Graphics;
+using OpenTK.Mathematics;
+using OpenTK.Windowing.GraphicsLibraryFramework;
+using System;
+using System.Linq;
+
+namespace EarthBound.UI
+{
+    internal class DevMenu
+    {
+        private Game gameInstance;
+        private int activeTab = 0; // 0=Player, 1=World, 2=Items, 3=Teleport
+        private string[] tabs = { "Player", "World", "Items", "Teleport" };
+
+        // Состояния текстовых полей
+        private int focusedField = 0; // 0=none, 1=search, 2=amount, 3=tpX, 4=tpY, 5=tpZ
+        private string strSearch = "";
+        private string strAmount = "1";
+        private string strTpX = "0", strTpY = "100", strTpZ = "0";
+
+        private float listScroll = 0;
+        private BlockType selectedItem = BlockType.AIR;
+
+        public DevMenu(Game game)
+        {
+            gameInstance = game;
+        }
+
+        public void ProcessTextInput(char c)
+        {
+            if (focusedField == 0) return;
+            if (focusedField == 1) strSearch += c;
+            else if (focusedField == 2 && char.IsDigit(c)) strAmount += c;
+            else if (focusedField == 3 && (char.IsDigit(c) || c == '-')) strTpX += c;
+            else if (focusedField == 4 && (char.IsDigit(c) || c == '-')) strTpY += c;
+            else if (focusedField == 5 && (char.IsDigit(c) || c == '-')) strTpZ += c;
+        }
+
+        public void ProcessBackspace()
+        {
+            if (focusedField == 0) return;
+            if (focusedField == 1 && strSearch.Length > 0) strSearch = strSearch.Substring(0, strSearch.Length - 1);
+            else if (focusedField == 2 && strAmount.Length > 0) strAmount = strAmount.Substring(0, strAmount.Length - 1);
+            else if (focusedField == 3 && strTpX.Length > 0) strTpX = strTpX.Substring(0, strTpX.Length - 1);
+            else if (focusedField == 4 && strTpY.Length > 0) strTpY = strTpY.Substring(0, strTpY.Length - 1);
+            else if (focusedField == 5 && strTpZ.Length > 0) strTpZ = strTpZ.Substring(0, strTpZ.Length - 1);
+        }
+
+        public void Render(UIRenderer ui, TextRenderer tr, TextureArray texArray, float sw, float sh)
+        {
+            ui.Prepare();
+            // Полупрозрачный черный фон на весь экран (без текстуры, просто затемнение)
+            ui.DrawRect(0, 0, sw, sh, new Vector3(0), 0.4f);
+
+            tr.UpdateText("DEVELOPER MENU");
+            tr.Render(20, 20, 0.7f, ui.GetProjection());
+
+            // --- ОТРИСОВКА ТАБОВ ---
+            float tabX = 20;
+            float tabY = 80;
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                if (DrawTransparentBtn(ui, tr, tabs[i], tabX, tabY, 150, 40, activeTab == i))
+                {
+                    activeTab = i;
+                    focusedField = 0; // Сброс фокуса при смене вкладки
+                }
+                tabX += 160;
+            }
+
+            ui.DrawRect(20, 125, sw - 40, 2, new Vector3(0.5f, 0.2f, 0.9f), 0.8f); // Линия
+
+            // --- КОНТЕНТ ВКЛАДОК ---
+            float contentY = 150;
+            Camera cam = (Camera)gameInstance.GetType().GetField("camera", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
+            WorldClass world = (WorldClass)gameInstance.GetType().GetField("world", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
+            InventorySystem inv = (InventorySystem)gameInstance.GetType().GetField("inventory", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
+
+            if (activeTab == 0) // PLAYER
+            {
+                if (DrawTransparentBtn(ui, tr, Settings.NoClip ? "NoClip: ON" : "NoClip: OFF", 20, contentY, 250, 40, false))
+                {
+                    Settings.NoClip = !Settings.NoClip;
+                    gameInstance.notifSystem.Add("Dev", $"NoClip is now {Settings.NoClip}", NotifIcon.Custom);
+                }
+                if (DrawTransparentBtn(ui, tr, "Heal Max", 20, contentY + 50, 250, 40, false))
+                {
+                    gameInstance.GetType().GetField("playerHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(gameInstance, 20.0f);
+                    gameInstance.notifSystem.Add("Dev", "Healed to Max", NotifIcon.Success);
+                }
+                if (DrawTransparentBtn(ui, tr, "Kill Self", 20, contentY + 100, 250, 40, false))
+                {
+                    gameInstance.GetType().GetField("playerHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(gameInstance, 0.0f);
+                }
+                if (DrawTransparentBtn(ui, tr, "Extinguish Fire", 20, contentY + 150, 250, 40, false))
+                {
+                    gameInstance.GetType().GetField("isBurning", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(gameInstance, false);
+                    gameInstance.notifSystem.Add("Dev", "Fire extinguished", NotifIcon.Success);
+                }
+            }
+            else if (activeTab == 1) // WORLD
+            {
+                if (DrawTransparentBtn(ui, tr, Settings.DisableLiquids ? "Liquids: FROZEN" : "Liquids: FLOWING", 20, contentY, 300, 40, false))
+                    Settings.DisableLiquids = !Settings.DisableLiquids;
+
+                if (DrawTransparentBtn(ui, tr, "TickRate: " + Settings.TickRate, 20, contentY + 50, 300, 40, false))
+                    Settings.TickRate = Settings.TickRate == 20 ? 100 : (Settings.TickRate == 100 ? 1 : 20);
+
+                if (DrawTransparentBtn(ui, tr, "Clear Dropped Items", 20, contentY + 100, 300, 40, false))
+                {
+                    world.ItemEntities.Clear();
+                    gameInstance.notifSystem.Add("Dev", "Cleared drops", NotifIcon.Warning);
+                }
+                if (DrawTransparentBtn(ui, tr, "Spawn TNT Here", 20, contentY + 150, 300, 40, false))
+                {
+                    world.SetBlock((int)cam.position.X, (int)cam.position.Y, (int)cam.position.Z, BlockType.TNT);
+                }
+            }
+            else if (activeTab == 2) // ITEMS
+            {
+                // Search
+                DrawTextField(ui, tr, "Search:", strSearch, 20, contentY, 300, 40, 1);
+
+                // List Box
+                float listY = contentY + 50;
+                float listH = sh - listY - 80;
+                ui.DrawRect(20, listY, 300, listH, new Vector3(0.1f), 0.5f);
+
+                // Mouse Scroll
+                var mouse = gameInstance.MouseState;
+                if (mouse.Position.X > 20 && mouse.Position.X < 320 && mouse.Position.Y > listY && mouse.Position.Y < listY + listH)
+                    listScroll -= mouse.ScrollDelta.Y * 20f;
+                if (listScroll < 0) listScroll = 0;
+
+                // Populate valid blocks
+                var allBlocks = Enum.GetValues(typeof(BlockType)).Cast<BlockType>()
+                    .Where(b => b != BlockType.AIR && BlocksManager.GetBlock(b).DisplayName.ToLower().Contains(strSearch.ToLower()))
+                    .ToList();
+
+                float itemY = listY + 10 - listScroll;
+                foreach (var b in allBlocks)
+                {
+                    if (itemY > listY && itemY < listY + listH - 30)
+                    {
+                        bool isSel = (selectedItem == b);
+                        if (DrawTransparentBtn(ui, tr, BlocksManager.GetBlock(b).DisplayName, 30, itemY, 280, 25, isSel))
+                            selectedItem = b;
+                    }
+                    itemY += 30;
+                }
+
+                // Amount & Spawn
+                DrawTextField(ui, tr, "Amount:", strAmount, 340, contentY + 50, 150, 40, 2);
+                if (DrawTransparentBtn(ui, tr, "-> Drop Item <-", 340, contentY + 100, 200, 40, false))
+                {
+                    int amt = int.TryParse(strAmount, out int a) ? a : 1;
+                    if (selectedItem != BlockType.AIR)
+                    {
+                        world.SpawnItem(cam.position + cam.Front * 2f, selectedItem, amt);
+                        gameInstance.notifSystem.Add("Dev", $"Spawned {amt}x {selectedItem}", NotifIcon.Success);
+                    }
+                }
+
+                // Modify Held
+                if (DrawTransparentBtn(ui, tr, "Make Held Unbreakable", 340, contentY + 200, 250, 40, false))
+                {
+                    int selSlot = (int)gameInstance.GetType().GetField("selectedHotbarSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
+                    ItemStack held = inv.GetStack(selSlot);
+                    if (held != null)
+                    {
+                        held.MaxDurability = 999999;
+                        held.CurrentDurability = 999999;
+                        gameInstance.notifSystem.Add("Dev", "Item upgraded!", NotifIcon.Custom);
+                    }
+                }
+            }
+            else if (activeTab == 3) // TELEPORT
+            {
+                DrawTextField(ui, tr, "X:", strTpX, 20, contentY, 150, 40, 3);
+                DrawTextField(ui, tr, "Y:", strTpY, 20, contentY + 50, 150, 40, 4);
+                DrawTextField(ui, tr, "Z:", strTpZ, 20, contentY + 100, 150, 40, 5);
+
+                if (DrawTransparentBtn(ui, tr, "Teleport", 20, contentY + 160, 150, 50, false))
+                {
+                    float px = float.TryParse(strTpX, out float x) ? x : cam.position.X;
+                    float py = float.TryParse(strTpY, out float y) ? y : cam.position.Y;
+                    float pz = float.TryParse(strTpZ, out float z) ? z : cam.position.Z;
+
+                    cam.position = new Vector3(px, py, pz);
+                    cam.velocity = Vector3.Zero;
+                    cam.ResetFallState();
+                    gameInstance.notifSystem.Add("Teleport", $"Warped to {px}, {py}, {pz}", NotifIcon.Success);
+                }
+
+                if (DrawTransparentBtn(ui, tr, "Teleport to Sky (F4)", 200, contentY + 160, 200, 50, false))
+                {
+                    cam.position = new Vector3(cam.position.X, 240, cam.position.Z);
+                    cam.velocity = Vector3.Zero;
+                    cam.ResetFallState();
+                    gameInstance.notifSystem.Add("Teleport", "Sent to sky!", NotifIcon.Custom);
+                }
+            }
+
+            // Кликанье мимо полей снимает фокус
+            if (gameInstance.MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                // Простая проверка (костыль, но рабочий), если клик не по текстовым полям - сбрасываем фокус
+                // Сами поля внутри DrawTextField устанавливают фокус.
+            }
+        }
+
+        private bool DrawTransparentBtn(UIRenderer ui, TextRenderer tr, string text, float x, float y, float w, float h, bool isActive)
+        {
+            var mouse = gameInstance.MouseState;
+            bool hover = mouse.Position.X >= x && mouse.Position.X <= x + w && mouse.Position.Y >= y && mouse.Position.Y <= y + h;
+
+            Vector3 color = isActive ? new Vector3(0.5f, 0.2f, 0.9f) : (hover ? new Vector3(0.4f) : new Vector3(0.2f));
+            float alpha = hover || isActive ? 0.8f : 0.4f; // Прозрачный фон
+
+            ui.DrawRect(x, y, w, h, color, alpha);
+            ui.DrawRect(x, y, 2, h, new Vector3(1), 0.5f); // Рамка слева
+
+            tr.UpdateText(text);
+            tr.Render(x + 10, y + (h / 2) - 10, 0.45f, ui.GetProjection()); // Текст немного прозрачный по умолчанию из-за рендера
+
+            bool clicked = hover && mouse.IsButtonPressed(MouseButton.Left);
+            if (clicked) gameInstance.Audio.PlayClick();
+            return clicked;
+        }
+
+        private void DrawTextField(UIRenderer ui, TextRenderer tr, string label, string text, float x, float y, float w, float h, int fieldId)
+        {
+            tr.UpdateText(label);
+            tr.Render(x, y + 10, 0.45f, ui.GetProjection());
+
+            float boxX = x + 100; // Отступ под лейбл
+            float boxW = w - 100;
+
+            var mouse = gameInstance.MouseState;
+            bool hover = mouse.Position.X >= boxX && mouse.Position.X <= boxX + boxW && mouse.Position.Y >= y && mouse.Position.Y <= y + h;
+
+            if (hover && mouse.IsButtonPressed(MouseButton.Left)) focusedField = fieldId;
+
+            Vector3 color = focusedField == fieldId ? new Vector3(0.4f, 0.4f, 0.6f) : new Vector3(0.1f);
+            ui.DrawRect(boxX, y, boxW, h, color, 0.6f);
+
+            string display = text + (focusedField == fieldId && (DateTime.Now.Millisecond % 1000 < 500) ? "_" : "");
+            tr.UpdateText(display);
+            tr.Render(boxX + 10, y + 10, 0.45f, ui.GetProjection());
+        }
+    }
+}
+"
+
+START OF FILE "NotificationSystem.cs"
+UI\NotificationSystem.cs
+"
+﻿using System;
+using System.Collections.Generic;
+using OpenTK.Mathematics;
+using EarthBound.Graphics;
+
+namespace EarthBound.UI
+{
+    public enum NotifIcon { Custom, Error, Warning, Success, Info }
+
+    public class Notification
+    {
+        public string Title;
+        public string Message;
+        public NotifIcon IconType;
+        public float Timer = 5.0f;
+        public float AnimX;
+    }
+
+    internal class NotificationSystem
+    {
+        private List<Notification> activeNotifs = new List<Notification>();
+        private EarthBound.Audio.AudioSystem audioRef;
+
+        public void InitAudio(EarthBound.Audio.AudioSystem audio)
+        {
+            audioRef = audio;
+        }
+
+        public void Add(string title, string msg, NotifIcon icon = NotifIcon.Info)
+        {
+            activeNotifs.Add(new Notification { Title = title, Message = msg, IconType = icon, AnimX = 500f });
+
+            if (audioRef != null)
+            {
+                string soundFile = "assets/audio/ui/notofication_messange.ogg";
+                switch (icon)
+                {
+                    case NotifIcon.Error: soundFile = "assets/audio/ui/notofication_fail.ogg"; break;
+                    case NotifIcon.Success: soundFile = "assets/audio/ui/notofication_true.ogg"; break;
+                    case NotifIcon.Warning: soundFile = "assets/audio/ui/notofication_warning.ogg"; break;
+                    case NotifIcon.Custom: soundFile = "assets/audio/ui/notofication_messange.ogg"; break; // Можно поменять на true, если хочешь
+                }
+                audioRef.PlayUISound(soundFile, 1.0f, 1.0f);
+            }
+        }
+
+        public void UpdateAndRender(float dt, UIRenderer ui, TextRenderer tr, float screenW)
+        {
+            float width = 340;
+            float height = 70;
+            float targetX = screenW - width - 60; // Increased padding from right edge
+            float startY = 20;
+
+            for (int i = activeNotifs.Count - 1; i >= 0; i--)
+            {
+                var notif = activeNotifs[i];
+                notif.Timer -= dt;
+
+                // Выезд сбоку (справа налево)
+                float tX = notif.Timer < 0.5f ? screenW + 50f : targetX;
+                notif.AnimX = MathHelper.Lerp(notif.AnimX, tX, dt * 15f);
+
+                float y = startY + (activeNotifs.IndexOf(notif) * (height + 10));
+
+                ui.DrawRect(notif.AnimX, y, width, height, new Vector3(0.05f, 0.05f, 0.08f), 0.85f);
+                ui.DrawRect(notif.AnimX, y, 5, height, GetColorForIcon(notif.IconType), 1.0f);
+
+                Texture iconTex = GetTextureForIcon(ui, notif.IconType);
+                if (iconTex != null)
+                {
+                    ui.RenderQuadCustomVerts(new float[] {
+                        notif.AnimX + 15, y + 15, 0, 1, 0,
+                        notif.AnimX + 55, y + 15, 1, 1, 0,
+                        notif.AnimX + 55, y + 55, 1, 0, 0,
+                        notif.AnimX + 15, y + 55, 0, 0, 0
+                    }, iconTex, Vector3.One, 1.0f);
+                }
+
+                tr.UpdateText(notif.Title);
+                tr.Render(notif.AnimX + 65, y + 10, 0.45f, ui.GetProjection());
+
+                tr.UpdateText(notif.Message);
+                tr.Render(notif.AnimX + 65, y + 35, 0.35f, ui.GetProjection());
+
+                if (notif.Timer <= -0.5f) activeNotifs.RemoveAt(i);
+            }
+        }
+
+        private Vector3 GetColorForIcon(NotifIcon icon)
+        {
+            switch (icon)
+            {
+                case NotifIcon.Error: return new Vector3(0.9f, 0.2f, 0.2f);
+                case NotifIcon.Success: return new Vector3(0.2f, 0.9f, 0.2f);
+                case NotifIcon.Warning: return new Vector3(0.9f, 0.8f, 0.2f);
+                case NotifIcon.Custom: return new Vector3(0.6f, 0.2f, 0.9f);
+                default: return new Vector3(0.2f, 0.6f, 0.9f);
+            }
+        }
+
+        private Texture GetTextureForIcon(UIRenderer ui, NotifIcon icon)
+        {
+            switch (icon)
+            {
+                case NotifIcon.Custom: return ui.TexNotifCustom;
+                case NotifIcon.Error: return ui.TexNotifError;
+                case NotifIcon.Success: return ui.TexNotifSuccess;
+                case NotifIcon.Warning: return ui.TexNotifWarning;
+                default: return ui.TexNotifInfo;
+            }
+        }
+    }
+}
+"
+
 START OF FILE "TextRenderer.cs"
 UI\TextRenderer.cs
 "
@@ -6577,6 +7051,12 @@ namespace EarthBound.UI
         public Texture TexHeartHalf;
         public Texture TexHeartEmpty;
 
+        public Texture TexNotifCustom;
+        public Texture TexNotifError;
+        public Texture TexNotifWarning;
+        public Texture TexNotifSuccess;
+        public Texture TexNotifInfo;
+
         private int whiteTextureID;
 
         public UIRenderer(int width, int height)
@@ -6599,6 +7079,12 @@ namespace EarthBound.UI
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
             TexHeartEmpty = new Texture("UI/HUD/hp/heart_empty.png");
+
+            TexNotifCustom = new Texture("ui/messanges/custom_icon_dev_mode.png");
+            TexNotifError = new Texture("ui/messanges/icon_error.png");
+            TexNotifWarning = new Texture("ui/messanges/icon_warning.png");
+            TexNotifSuccess = new Texture("ui/messanges/icon_true.png");
+            TexNotifInfo = new Texture("ui/messanges/icon_messange.png");
 
             whiteTextureID = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
@@ -10654,6 +11140,8 @@ namespace EarthBound.World
 
         public void TickLiquids(float dt, ParticleEmitter emitter = null)
         {
+            if (Settings.DisableLiquids) return;
+
             liquidTimer += dt;
             lavaTimer += dt;
 

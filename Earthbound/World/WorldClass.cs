@@ -552,6 +552,8 @@ namespace EarthBound.World
 
         public void TickLiquids(float dt, ParticleEmitter emitter = null)
         {
+            if (Settings.DisableLiquids) return;
+
             liquidTimer += dt;
             lavaTimer += dt;
 

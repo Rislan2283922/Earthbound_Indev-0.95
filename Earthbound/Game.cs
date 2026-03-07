@@ -29,6 +29,7 @@ namespace EarthBound
         InventoryOpen,
         Dead,
         LicenseMenu, // <-- NEW
+        DevMenu,
 
     }
 
@@ -48,17 +49,22 @@ namespace EarthBound
 
         // --- AUDIO ---
         AudioSystem audio;
+        public AudioSystem Audio => audio;
         float nextStepDistance = 0.0f;
         float hitSoundTimer = 0.0f; // Таймер для ритмичных звуков "тук-тук" при ломании
         // облака наконец тааааа
         EarthBound.Particles.CloudRenderer cloudRenderer;
         // --- TICK SYSTEM & DEBUG ---
-        private const double TIME_PER_TICK = 1.0 / 20.0; // 20 тиков в секунду (как в Minecraft)
         private double accumulatedTime = 0.0;
         private long totalTicks = 0;
         private int tps = 20;
         private int tickCounter = 0;
         private double oneSecondTimer = 0.0;
+
+        private double TIME_PER_TICK => 1.0 / Settings.TickRate; // ДИНАМИЧЕСКИЙ TPS
+        public NotificationSystem notifSystem = new NotificationSystem();
+        private DevMenu devMenu;
+
         //нев хуета
         float currentStreamVol = 0f;
         private bool showDebugInfo = false; // Переключатель F3
@@ -376,7 +382,7 @@ namespace EarthBound
             textRenderer = new TextRenderer(Size.X, Size.Y);
             // Init Audio
             audio = new AudioSystem();
-
+            notifSystem.InitAudio(audio);
             // Load License Button Icon (Document)
             texBtnDocument = new Texture("UI/Buttons/document.png");
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
@@ -447,6 +453,7 @@ namespace EarthBound
             skyRenderer = new SkyRenderer();
             worldTime = new WorldTime();
             particleEmitter = new ParticleEmitter(shader, globalTextureArray);
+            devMenu = new DevMenu(this);
 
             if (Settings.IsFullscreen)
             {
@@ -502,31 +509,30 @@ namespace EarthBound
 
             // Переключение графиков
             if (KeyboardState.IsKeyPressed(Keys.F3)) showDebugInfo = !showDebugInfo;
-            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph; // ПЕРЕНЕСЛИ НА F8   
+            if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph;
 
-            // === УПРАВЛЕНИЕ ПОГОДОЙ (ТЕСТ НА КНОПКИ) ===
-            // Нажми F5 для ясного неба, F6 для сильной облачности
-            if (KeyboardState.IsKeyPressed(Keys.F5)) cloudRenderer.TargetCloudiness = 0.0f;
-            if (KeyboardState.IsKeyPressed(Keys.F6)) cloudRenderer.TargetCloudiness = 0.6f;
-            if (KeyboardState.IsKeyPressed(Keys.F7)) cloudRenderer.TargetCloudiness = 1.0f;
-            if (KeyboardState.IsKeyPressed(Keys.F8)) cloudRenderer.TargetCloudiness = 0.5f;
-            if (KeyboardState.IsKeyPressed(Keys.F2)) cloudRenderer.TargetCloudiness = 0.2f;
-
-
-
-
-            // --- КНОПКА СПАСЕНИЯ (F4) ---
-            if (KeyboardState.IsKeyPressed(Keys.F4))
+            // --- DEV MENU TOGGLE (F2) ---
+            if (KeyboardState.IsKeyPressed(Keys.F2) && Settings.DevModeEnabled)
             {
-                // 1. Тепаем высоко
+                if (CurrentState == GameState.Playing)
+                {
+                    CurrentState = GameState.DevMenu;
+                    CursorState = CursorState.Normal;
+                }
+                else if (CurrentState == GameState.DevMenu)
+                {
+                    CurrentState = GameState.Playing;
+                    CursorState = CursorState.Grabbed;
+                    camera.ResetMouse();
+                }
+            }
+
+            // --- КНОПКА СПАСЕНИЯ (F4) - ТОЛЬКО DEV MODE ---
+            if (KeyboardState.IsKeyPressed(Keys.F4) && Settings.DevModeEnabled)
+            {
                 camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
-                // 2. Сбрасываем скорость, чтобы не лететь вверх/вниз по инерции
                 camera.velocity = Vector3.Zero;
-                // 3. Сбрасываем логику падения
                 camera.ResetFallState();
-                // 4. ВАЖНО: Говорим камере, что "пиковая высота" сейчас здесь, в небе.
-                // Иначе при падении с 120 до земли она насчитает урон.
-                // А ResetFallState дает 1 сек неуязвимости (safetyTimer), так что успеем упасть.
                 isBurning = false;
                 burnTimer = 0;
             }
@@ -1425,10 +1431,12 @@ namespace EarthBound
             {
                 if (hoveredType == 0) // Inventory
                 {
+                    audio.PlayClick(); // ЗВУК ТУТ
                     ProcessSlotClick(inventory.Slots, hoveredIndex, leftClick, rightClick);
                 }
                 else if (hoveredType == 1) // Craft Grid
                 {
+                    audio.PlayClick(); // ЗВУК ТУТ
                     ProcessSlotClick(inventory.CraftingGrid, hoveredIndex, leftClick, rightClick);
                     inventory.CraftResult = CraftingSystem.CheckRecipe(inventory.CraftingGrid, craftW);
                 }
@@ -1436,6 +1444,8 @@ namespace EarthBound
                 {
                     if (leftClick || rightClick)
                     {
+                        audio.PlayClick(); // ЗВУК ТУТ
+
                         if (inventory.DragStack == null ||
                            (inventory.DragStack.Type == inventory.CraftResult.Type &&
                             inventory.DragStack.Count + inventory.CraftResult.Count <= ItemStack.MAX_STACK))
@@ -1464,6 +1474,7 @@ namespace EarthBound
             this.lastHoverType = hoveredType;
             this.lastHoverIdx = hoveredIndex;
         }
+
 
         private int lastHoverType = -1;
         private int lastHoverIdx = -1;
@@ -1668,9 +1679,11 @@ namespace EarthBound
                 case GameState.WorkbenchOpen:
                 case GameState.Paused:
                 case GameState.Dead:
+                case GameState.DevMenu:
                     RenderGame();
                     if (CurrentState == GameState.Paused) RenderPauseMenu();
                     if (CurrentState == GameState.Dead) RenderDeathScreen();
+                    if (CurrentState == GameState.DevMenu) devMenu.Render(uiRenderer, textRenderer, globalTextureArray, Size.X, Size.Y);
 
                     // --- F3 DEBUG INFO ---
                     if (showDebugInfo)
@@ -1713,6 +1726,8 @@ namespace EarthBound
             historyIndex++;
             if (historyIndex >= GRAPH_SIZE) historyIndex = 0;
 
+            // Отрисовка уведомлений поверх ВСЕГО
+            notifSystem.UpdateAndRender((float)args.Time, uiRenderer, textRenderer, Size.X);
             Context.SwapBuffers();
         }
         private void RenderGame()
@@ -2023,7 +2038,11 @@ namespace EarthBound
             float tw = text.Length * 14f;
             textRenderer.Render(x + (w / 2) - (tw / 2), y + (h / 2) - 12, 0.5f, uiRenderer.GetProjection());
 
-            if (hover && MouseState.IsButtonPressed(MouseButton.Left)) return true;
+            if (hover && MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                audio.PlayClick();
+                return true;
+            }
             return false;
         }
 
@@ -2170,7 +2189,9 @@ namespace EarthBound
             textRenderer.UpdateText(text);
             textRenderer.Render(x + 20, y + 15, 0.5f, uiRenderer.GetProjection());
 
-            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+            bool clicked = hover && MouseState.IsButtonPressed(MouseButton.Left);
+            if (clicked) audio.PlayClick();
+            return clicked;
         }
 
         // Хелпер для красивого блока с описанием
@@ -2208,7 +2229,9 @@ namespace EarthBound
             textRenderer.UpdateText(label);
             textRenderer.Render(x + size + 10, y + 5, 0.45f, uiRenderer.GetProjection());
 
-            return hover && MouseState.IsButtonPressed(MouseButton.Left);
+            bool clicked = hover && MouseState.IsButtonPressed(MouseButton.Left);
+            if (clicked) audio.PlayClick();
+            return clicked;
         }
 
         // Обновленный слайдер, который рисуется без текста (текст теперь в боксе)
@@ -2472,10 +2495,22 @@ namespace EarthBound
 
             if (DrawButton("Create", cx, 400, 400, 50))
             {
-                int s = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : (int.TryParse(inputSeed, out int ps) ? ps : inputSeed.GetHashCode());
-                SaveManager.CreateWorld(inputWorldName, s);
-                savedWorlds = SaveManager.GetWorlds();
-                LoadWorld(savedWorlds.Count - 1);
+                // СЕКРЕТНАЯ АКТИВАЦИЯ DEV MODE
+                if (inputWorldName == "walter" && inputSeed == "water" && !Settings.DevModeEnabled)
+                {
+                    Settings.DevModeEnabled = true;
+                    Settings.Save();
+                    inputWorldName = "DevWorld142512r";
+                    inputSeed = new Random().Next().ToString();
+                    notifSystem.Add("Developer Mode", "Dev Mode Enabled! Press F2 in game.", NotifIcon.Custom);
+                }
+                else
+                {
+                    int s = string.IsNullOrEmpty(inputSeed) ? new Random().Next() : (int.TryParse(inputSeed, out int ps) ? ps : inputSeed.GetHashCode());
+                    SaveManager.CreateWorld(inputWorldName, s);
+                    savedWorlds = SaveManager.GetWorlds();
+                    LoadWorld(savedWorlds.Count - 1);
+                }
             }
             if (DrawButton("Cancel", cx, 470, 400, 50)) CurrentState = GameState.WorldSelect;
         }
@@ -2488,6 +2523,10 @@ namespace EarthBound
                 if (isTypingName) inputWorldName += (char)e.Unicode;
                 else if (isTypingSeed) inputSeed += (char)e.Unicode;
             }
+            else if (CurrentState == GameState.DevMenu)
+            {
+                devMenu.ProcessTextInput((char)e.Unicode);
+            }
         }
 
         protected override void OnKeyDown(KeyboardKeyEventArgs e)
@@ -2495,11 +2534,12 @@ namespace EarthBound
             base.OnKeyDown(e);
             if (CurrentState == GameState.CreateWorld && e.Key == Keys.Backspace)
             {
-                if (isTypingName && inputWorldName.Length > 0)
-                    inputWorldName = inputWorldName.Substring(0, inputWorldName.Length - 1);
-
-                if (isTypingSeed && inputSeed.Length > 0)
-                    inputSeed = inputSeed.Substring(0, inputSeed.Length - 1);
+                if (isTypingName && inputWorldName.Length > 0) inputWorldName = inputWorldName.Substring(0, inputWorldName.Length - 1);
+                if (isTypingSeed && inputSeed.Length > 0) inputSeed = inputSeed.Substring(0, inputSeed.Length - 1);
+            }
+            else if (CurrentState == GameState.DevMenu && e.Key == Keys.Backspace)
+            {
+                devMenu.ProcessBackspace();
             }
         }
 

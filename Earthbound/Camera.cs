@@ -257,6 +257,9 @@ namespace EarthBound
             rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
+            float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
+            Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
+            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(frontFlat, Vector3.UnitY));
 
             // ТЕПЕРЬ БЕГ НА CTRL
             bool isSprinting = input.IsKeyDown(Keys.LeftControl);
@@ -317,11 +320,24 @@ namespace EarthBound
             }
 
             wasGrounded = onGround || isInLiquid; // В воде мы как бы "на земле" для логики состояний
-            // -------------------------
+                                                  // -------------------------
 
-            float yawRad = MathHelper.DegreesToRadians(rawRotation.Y);
-            Vector3 frontFlat = new Vector3(MathF.Cos(yawRad), 0, MathF.Sin(yawRad)).Normalized();
-            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(frontFlat, Vector3.UnitY));
+            // ====== NOCLIP LOGIC ======
+            if (Settings.NoClip)
+            {
+                velocity = Vector3.Zero; // Нет инерции в NoClip
+                float noclipSpeed = input.IsKeyDown(Keys.LeftControl) ? 30.0f : 10.0f;
+
+                if (input.IsKeyDown(Keys.W)) position += Front * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.S)) position -= Front * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.A)) position -= rightFlat * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.D)) position += rightFlat * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.Space)) position.Y += noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.LeftShift)) position.Y -= noclipSpeed * dt;
+
+                return; // Полностью пропускаем коллизии и гравитацию!
+            }
+            // ==========================
 
             Vector3 wishDir = Vector3.Zero;
             if (input.IsKeyDown(Keys.W)) wishDir += frontFlat;
