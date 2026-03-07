@@ -311,17 +311,18 @@ namespace EarthBound.UI
             if (block.IsItem) // Инструменты
             {
                 rotation = Matrix4.Identity;
-                scale = size * 0.7f;
+                scale = size * 0.7f * block.UIScale; // Применяем масштаб инвентаря
             }
             else if (block.IsPlant) // Цветы
             {
                 rotation = Matrix4.Identity;
-                scale = size * 0.6f;
+                scale = size * 0.6f * block.UIScale; // Применяем масштаб инвентаря
             }
             else // Блоки (рисуем под углом)
             {
                 rotation = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(30)) *
                            Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
+                scale = size * 0.45f * block.UIScale; // Применяем масштаб инвентаря
             }
 
             // Выделяем массив ОДИН раз до цикла

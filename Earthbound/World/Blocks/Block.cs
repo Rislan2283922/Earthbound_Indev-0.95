@@ -18,6 +18,12 @@ namespace EarthBound.World.Blocks
         public virtual string Description => "";
         public virtual bool IsItem => false;
         public virtual int Opacity => IsTransparent ? 0 : 15;
+        // --- НАСТРОЙКИ ДЛЯ РЕНДЕРА ПРЕДМЕТОВ ---
+        public virtual float DropScale => IsItem || IsPlant ? 0.5f : 0.25f; // Размер на земле
+        public virtual float HandScale => 0.85f; // Размер в руке
+        public virtual float HandRotationZ => 10.0f; // Наклон в руке (градусы)
+        public virtual float UIScale => 1.0f; // Размер в инвентаре
+
 
         protected List<AABB> CachedBoundingBoxes = null;
         public virtual void Initialize() { }

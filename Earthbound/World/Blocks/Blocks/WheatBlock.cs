@@ -18,27 +18,47 @@ namespace EarthBound.World.Blocks
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new List<AABB> { new AABB(new Vector3(-0.3f, -0.5f, -0.3f), new Vector3(0.3f, 0.2f, 0.3f)) };
+            // Ограничиваем визуальную стадию роста до 4
+            int growth = data & 0x07;
+            int visualGrowth = Math.Min(growth, 4);
+
+            // Хитбокс плавно растет вместе с 5 стадиями пшеницы
+            float height = -0.5f + 0.1f + (visualGrowth / 4.0f) * 0.7f;
+            return new List<AABB> { new AABB(new Vector3(-0.3f, -0.5f, -0.3f), new Vector3(0.3f, height, 0.3f)) };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
             byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
 
-            int growth = data & 0x07;
-            int health = (data >> 3) & 0x03;
+            int growth = data & 0x07;           // От 0 до 7 (по логике игры)
+            int health = (data >> 3) & 0x03;    // От 0 до 3 (0 - зеленая, 3 - сухая)
+
+            // У нас 5 стадий роста в текстуре (0, 1, 2, 3, 4)
+            int visualGrowth = Math.Min(growth, 4);
 
             int baseLayer = GetTextureLayer(Faces.FRONT, 0);
 
-            // ФИКС ПЕРЕВЕРНУТОГО АТЛАСА:
-            // Т.к. изображение переворачивается при загрузке, кадры идут снизу вверх.
-            // Верхний кадр в PNG (health 0, growth 0) имеет самый ВЫСОКИЙ индекс слоя.
-            int animLayer = baseLayer + 31 - (health * 8 + growth);
+            // ФИКС АТЛАСА НА 20 КАДРОВ:
+            // 4 стадии засыхания * 5 стадий роста. Считаем индекс кадра от 0 до 19.
+            int frameIndex = (health * 5) + visualGrowth;
+
+            // OpenTK грузит картинку снизу вверх, поэтому 0-й кадр (самый верхний) будет лежать на слое 19.
+            int animLayer = baseLayer + (19 - frameIndex);
 
             int sunL = chunk.GetSunLight(localPos.X, localPos.Y, localPos.Z);
             int blockL = chunk.GetBlockLight(localPos.X, localPos.Y, localPos.Z);
             Vector2 lightVec = new Vector2(sunL, blockL);
-            Vector3 center = worldPos;
+
+            float drop = 0f;
+            BlockType below = world.GetBlock(new Vector3(worldPos.X, worldPos.Y - 1, worldPos.Z));
+            if (below == BlockType.FARMLAND)
+            {
+                byte belowData = world.GetBlockData(new Vector3(worldPos.X, worldPos.Y - 1, worldPos.Z));
+                drop = (belowData < 5) ? (belowData * 0.0625f) : 0.25f;
+            }
+
+            Vector3 center = worldPos - new Vector3(0, drop, 0);
 
             float yBot = -0.5f - 0.125f;
             float yTop = 0.5f - 0.125f;

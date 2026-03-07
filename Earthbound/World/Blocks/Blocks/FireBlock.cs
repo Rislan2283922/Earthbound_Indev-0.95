@@ -14,6 +14,7 @@ namespace EarthBound.World.Blocks
         public override float Hardness => 0.0f;
         public override int LightEmission => 15;
         public override bool IsFlammable => false;
+        public override bool IsPlant => false;
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {

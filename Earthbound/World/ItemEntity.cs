@@ -93,7 +93,7 @@ namespace EarthBound.World
                 indices.Add(idx + 0);
             }
 
-            float scale = isFlatItem ? 0.5f : 0.25f;
+            float scale = block.DropScale;
 
             for (int i = 0; i < verts.Count; i++)
             {

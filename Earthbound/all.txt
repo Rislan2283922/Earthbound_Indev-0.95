@@ -496,7 +496,7 @@ namespace EarthBound
                     for (int z = minZ; z <= maxZ; z++)
                     {
                         BlockType type = world.GetBlock(new Vector3(x, y, z));
-                        if (type == BlockType.AIR) continue;
+                        if (type == BlockType.AIR || !EarthBound.World.Blocks.BlocksManager.GetBlock(type).IsSolid) continue;
 
                         byte data = world.GetBlockData(new Vector3(x, y, z));
                         var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);
@@ -1478,7 +1478,7 @@ namespace EarthBound
                                     else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
                                     else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
                                     else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
-                                    else if (targetType == BlockType.GRASS)
+                                    else if (targetType == BlockType.GRASS || targetType == BlockType.FARMLAND)
                                     {
                                         dropType = BlockType.DIRT;
                                         // 10% chance to drop a wheat seed from grass
@@ -2460,18 +2460,16 @@ namespace EarthBound
                 if (isItem)
                 {
                     // ПРЕДМЕТ (ПЛОСКИЙ)
-                    // Scale(0.85) -> Размер
-                    // RotationY(180) -> Разворачиваем "лицом" к игроку, чтобы не было видно ребро
-                    // Translate -> Позиция в углу экрана
-                    handModel = Matrix4.CreateScale(0.85f) *
+                    // Используем уникальные настройки блока для наклона и размера
+                    handModel = Matrix4.CreateScale(b.HandScale) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(10) + swingAngle) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(b.HandRotationZ) + swingAngle) *
                                 Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
                 }
                 else if (isPlant)
                 {
                     // РАСТЕНИЕ
-                    handModel = Matrix4.CreateScale(0.85f) *
+                    handModel = Matrix4.CreateScale(0.85f * b.HandScale) *
                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
                                Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
                 }
@@ -6611,7 +6609,19 @@ namespace EarthBound.UI
                     Settings.DisableLiquids = !Settings.DisableLiquids;
 
                 if (DrawTransparentBtn(ui, tr, "TickRate: " + Settings.TickRate, 20, contentY + 50, 300, 40, false))
-                    Settings.TickRate = Settings.TickRate == 20 ? 100 : (Settings.TickRate == 100 ? 1 : 20);
+                    Settings.TickRate = Settings.TickRate == 1 ? 10 :
+                    Settings.TickRate == 10 ? 20 :
+                    Settings.TickRate == 20 ? 50 :
+                    Settings.TickRate == 50 ? 100 :
+                    Settings.TickRate == 100 ? 200 :
+                    Settings.TickRate == 200 ? 300 :
+                    Settings.TickRate == 300 ? 400 :
+                    Settings.TickRate == 400 ? 500 :
+                    Settings.TickRate == 500 ? 600 :
+                    Settings.TickRate == 600 ? 700 :
+                    Settings.TickRate == 700 ? 800 :
+                    Settings.TickRate == 800 ? 900 :
+                    Settings.TickRate == 900 ? 1000 : 1;
 
                 if (DrawTransparentBtn(ui, tr, "Clear Dropped Items", 20, contentY + 100, 300, 40, false))
                 {
@@ -7328,17 +7338,18 @@ namespace EarthBound.UI
             if (block.IsItem) // Инструменты
             {
                 rotation = Matrix4.Identity;
-                scale = size * 0.7f;
+                scale = size * 0.7f * block.UIScale; // Применяем масштаб инвентаря
             }
             else if (block.IsPlant) // Цветы
             {
                 rotation = Matrix4.Identity;
-                scale = size * 0.6f;
+                scale = size * 0.6f * block.UIScale; // Применяем масштаб инвентаря
             }
             else // Блоки (рисуем под углом)
             {
                 rotation = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(30)) *
                            Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
+                scale = size * 0.45f * block.UIScale; // Применяем масштаб инвентаря
             }
 
             // Выделяем массив ОДИН раз до цикла
@@ -8707,7 +8718,7 @@ namespace EarthBound.World
                 indices.Add(idx + 0);
             }
 
-            float scale = isFlatItem ? 0.5f : 0.25f;
+            float scale = block.DropScale;
 
             for (int i = 0; i < verts.Count; i++)
             {
@@ -10933,35 +10944,36 @@ namespace EarthBound.World
                 fireAnimTimer = 0;
                 foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
-
-            randomTickTimer += dt;
-            if (randomTickTimer < 0.2f) return; // Тикаем 5 раз в секунду
-            randomTickTimer = 0;
-
+    
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
-            // Берем 5 случайных чанков
-            for (int i = 0; i < 5; i++)
+            // Так как теперь метод срабатывает каждый тик (20 раз в сек при 20 TPS),
+            // чтобы баланс на 20 TPS остался нормальным, уменьшаем кол-во блоков за раз.
+            // Берем 3 случайных чанка (вместо 5) и 30 блоков в них.
+            for (int i = 0; i < 3; i++)
             {
                 if (keys.Count == 0) break;
                 Vector2i key = keys[rnd.Next(keys.Count)];
                 Chunk c = Chunks[key];
 
-                // В каждом чанке берем 15 случайных блоков
-                for (int j = 0; j < 15; j++)
-                {
-                    int x = rnd.Next(Chunk.SIZE);
+                for (int j = 0; j < 30; j++)
+                    {
+                        int x = rnd.Next(Chunk.SIZE);
                     int y = rnd.Next(Chunk.HEIGHT);
                     int z = rnd.Next(Chunk.SIZE);
 
                     BlockType type = c.GetBlockType(x, y, z);
+
+                    // БЫСТРАЯ ОТБРАКОВКА (не тратим процессор на воздух, камень и воду)
+                    if (type == BlockType.AIR || type == BlockType.STONE || type == BlockType.WATER || type == BlockType.DIRT) continue;
+
                     Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
 
                     // --- ЛОГИКА ОГНЯ ---
                     if (type == BlockType.FIRE)
                     {
-                        if (rnd.NextDouble() < 0.2)
+                        if (rnd.NextDouble() < 0.005) // Потухание
                         {
                             c.SetBlock(x, y, z, BlockType.AIR);
                             QueueUpdate(key);
@@ -10990,16 +11002,15 @@ namespace EarthBound.World
 
                         if (isWet)
                         {
-                            // Если есть вода, грядка ПЛАВНО увлажняется (не мгновенно 7, а +1)
                             if (data < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data + 1));
                         }
                         else
                         {
-                            // Если воды нет, грядка сохнет
-                            if (rnd.NextDouble() < 0.02) // Шанс 10% на тик
+                            // Если воды нет, грядка сохнет (вероятность низкая, т.к. тикаем очень часто)
+                            if (rnd.NextDouble() < 0.005)
                             {
                                 if (data > 1) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
-                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в землю
+                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в обычную землю
                             }
                         }
                     }
@@ -11024,35 +11035,30 @@ namespace EarthBound.World
 
                         byte farmData = GetBlockData(below);
 
-                        // Пшеница пытается "попить"
                         if (farmData >= 2) // В грядке есть вода
                         {
                             // Пьет воду: отбираем влагу у грядки
-                            if (rnd.NextDouble() < 0.3) // 30% шанс выпить воду за тик
-                            {
-                                SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
-                            }
+                            if (rnd.NextDouble() < 0.01) SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
 
                             // Выздоравливает, если была сухой
-                            if (health > 0 && rnd.NextDouble() < 0.5) health--;
+                            if (health > 0 && rnd.NextDouble() < 0.05) health--;
 
-                            // Растет
-                            if (growth < 7 && health == 0 && rnd.NextDouble() < 0.15) growth++;
+                            // РАСТЕТ ГАРАНТИРОВАННО при попадании (Сделает 7 стадий примерно за 2 игровых дня)
+                            if (growth < 7 && health == 0) growth++;
                         }
                         else // Воды нет! Засуха!
                         {
-                            if (rnd.NextDouble() < 0.2) // 20% шанс, что станет хуже
+                            if (rnd.NextDouble() < 0.01)
                             {
                                 health++;
                                 if (health > 3) // Умерла от жажды
                                 {
                                     SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
-                                    continue; // Ничего не дропает
+                                    continue;
                                 }
                             }
                         }
 
-                        // Упаковываем обратно и сохраняем
                         byte newData = (byte)((health << 3) | growth);
                         if (newData != wheatData)
                         {
@@ -11068,7 +11074,43 @@ namespace EarthBound.World
             BlockType target = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
             if (BlocksManager.GetBlock(target).IsFlammable)
             {
-                if (rnd.NextDouble() < 0.4) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+                if (rnd.NextDouble() < 0.01) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+            }
+        }
+
+        public void CheckPlantDestruction(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            if (type == BlockType.AIR) return;
+
+            Block b = BlocksManager.GetBlock(type);
+            if (b.IsPlant)
+            {
+                BlockType below = GetBlock(pos - Vector3i.UnitY);
+                if (below == BlockType.AIR || below == BlockType.WATER || below == BlockType.LAVA || below == BlockType.FIRE)
+                {
+                    // Ломаем растение
+                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+
+                    // Выкидываем правильный лут
+                    if (type == BlockType.WHEAT_BLOCK)
+                    {
+                        byte data = GetBlockData(pos);
+                        if ((data & 0x07) >= 7)
+                        {
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(1, 4));
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                        }
+                        else
+                        {
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                        }
+                    }
+                    else
+                    {
+                        SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), type, 1);
+                    }
+                }
             }
         }
 
@@ -11127,6 +11169,7 @@ namespace EarthBound.World
             {
                 CheckGravity(new Vector3i(x, y, z));
             }
+            CheckPlantDestruction(new Vector3i(x, y + 1, z));
         }
 
         public void ScheduleFluidUpdate(Vector3i pos)
@@ -11809,6 +11852,12 @@ namespace EarthBound.World.Blocks
         public virtual string Description => "";
         public virtual bool IsItem => false;
         public virtual int Opacity => IsTransparent ? 0 : 15;
+        // --- НАСТРОЙКИ ДЛЯ РЕНДЕРА ПРЕДМЕТОВ ---
+        public virtual float DropScale => IsItem || IsPlant ? 0.5f : 0.25f; // Размер на земле
+        public virtual float HandScale => 0.85f; // Размер в руке
+        public virtual float HandRotationZ => 10.0f; // Наклон в руке (градусы)
+        public virtual float UIScale => 1.0f; // Размер в инвентаре
+
 
         protected List<AABB> CachedBoundingBoxes = null;
         public virtual void Initialize() { }
@@ -12512,8 +12561,8 @@ namespace EarthBound.World.Blocks
     {
         public const int Index = 43;
 
-        public override bool IsSolid => false;
-        public override bool IsTransparent => false;
+        public override bool IsSolid => true;
+        public override bool IsTransparent => true;
         public override int Opacity => 0; // Свет проходит сквозь грядку
         public override bool IsPlant => false;
 
@@ -12642,6 +12691,7 @@ namespace EarthBound.World.Blocks
         public override float Hardness => 0.0f;
         public override int LightEmission => 15;
         public override bool IsFlammable => false;
+        public override bool IsPlant => false;
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
@@ -13015,6 +13065,7 @@ namespace EarthBound.World.Blocks
         public override string DisplayName => "Lava";
         public override string SoundCategory => "water";
         public override float Hardness => 100f;
+        public override bool IsPlant => false;
         public override int LightEmission => 15;
 
         protected override bool ShouldDrawFace(Block neighbor)
@@ -13732,7 +13783,7 @@ namespace EarthBound.World.Blocks
         public override string SoundCategory => "wood";
         public override float Hardness => 0.0f;
         public override int LightEmission => 14;
-
+        public override bool IsPlant => false;
         public override List<AABB> GetBoundingBoxes(byte data)
         {
             return new List<AABB> { new AABB(new Vector3(-0.1f, -0.5f, -0.1f), new Vector3(0.1f, 0.2f, 0.1f)) };
@@ -13784,6 +13835,7 @@ namespace EarthBound.World.Blocks
 
         public override bool IsSolid => false;
         public override bool IsTransparent => true;
+        public override bool IsPlant => false;
         public override string DisplayName => "Water";
         public override string SoundCategory => "water";
         public override float Hardness => 100f;
@@ -13991,27 +14043,47 @@ namespace EarthBound.World.Blocks
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            return new List<AABB> { new AABB(new Vector3(-0.3f, -0.5f, -0.3f), new Vector3(0.3f, 0.2f, 0.3f)) };
+            // Ограничиваем визуальную стадию роста до 4
+            int growth = data & 0x07;
+            int visualGrowth = Math.Min(growth, 4);
+
+            // Хитбокс плавно растет вместе с 5 стадиями пшеницы
+            float height = -0.5f + 0.1f + (visualGrowth / 4.0f) * 0.7f;
+            return new List<AABB> { new AABB(new Vector3(-0.3f, -0.5f, -0.3f), new Vector3(0.3f, height, 0.3f)) };
         }
 
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world)
         {
             byte data = chunk.GetBlockData(localPos.X, localPos.Y, localPos.Z);
 
-            int growth = data & 0x07;
-            int health = (data >> 3) & 0x03;
+            int growth = data & 0x07;           // От 0 до 7 (по логике игры)
+            int health = (data >> 3) & 0x03;    // От 0 до 3 (0 - зеленая, 3 - сухая)
+
+            // У нас 5 стадий роста в текстуре (0, 1, 2, 3, 4)
+            int visualGrowth = Math.Min(growth, 4);
 
             int baseLayer = GetTextureLayer(Faces.FRONT, 0);
 
-            // ФИКС ПЕРЕВЕРНУТОГО АТЛАСА:
-            // Т.к. изображение переворачивается при загрузке, кадры идут снизу вверх.
-            // Верхний кадр в PNG (health 0, growth 0) имеет самый ВЫСОКИЙ индекс слоя.
-            int animLayer = baseLayer + 31 - (health * 8 + growth);
+            // ФИКС АТЛАСА НА 20 КАДРОВ:
+            // 4 стадии засыхания * 5 стадий роста. Считаем индекс кадра от 0 до 19.
+            int frameIndex = (health * 5) + visualGrowth;
+
+            // OpenTK грузит картинку снизу вверх, поэтому 0-й кадр (самый верхний) будет лежать на слое 19.
+            int animLayer = baseLayer + (19 - frameIndex);
 
             int sunL = chunk.GetSunLight(localPos.X, localPos.Y, localPos.Z);
             int blockL = chunk.GetBlockLight(localPos.X, localPos.Y, localPos.Z);
             Vector2 lightVec = new Vector2(sunL, blockL);
-            Vector3 center = worldPos;
+
+            float drop = 0f;
+            BlockType below = world.GetBlock(new Vector3(worldPos.X, worldPos.Y - 1, worldPos.Z));
+            if (below == BlockType.FARMLAND)
+            {
+                byte belowData = world.GetBlockData(new Vector3(worldPos.X, worldPos.Y - 1, worldPos.Z));
+                drop = (belowData < 5) ? (belowData * 0.0625f) : 0.25f;
+            }
+
+            Vector3 center = worldPos - new Vector3(0, drop, 0);
 
             float yBot = -0.5f - 0.125f;
             float yTop = 0.5f - 0.125f;
@@ -14499,6 +14571,12 @@ namespace EarthBound.World.Blocks
         public override bool IsTransparent => true;
         public override bool IsItem => true;
         public override string DisplayName => "Wheat Seeds";
+
+        // КРАСИВЫЕ РАЗМЕРЫ ДЛЯ СЕМЕЧКИ
+        public override float DropScale => 0.25f; // Маленькое на земле
+        public override float HandScale => 0.6f;  // Аккуратное в руке
+        public override float UIScale => 0.8f;    // Чуть меньше в слоте
+
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 
@@ -14509,6 +14587,13 @@ namespace EarthBound.World.Blocks
         public override bool IsTransparent => true;
         public override bool IsItem => true;
         public override string DisplayName => "Wheat Ear";
+
+        // КРАСИВЫЕ РАЗМЕРЫ И НАКЛОН ДЛЯ КОЛОСКА
+        public override float DropScale => 0.4f;  // На земле как палка
+        public override float HandScale => 0.8f;  // В руке нормальный размер
+        public override float HandRotationZ => 35.0f; // СИЛЬНО наклоняем влево, как меч/палку!
+        public override float UIScale => 0.7f;    // Чтобы не вылезал за края слота
+
         public override void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, WorldClass world) { }
     }
 }

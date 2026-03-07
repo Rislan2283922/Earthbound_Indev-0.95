@@ -13,6 +13,7 @@ namespace EarthBound.World.Blocks
         public override string DisplayName => "Lava";
         public override string SoundCategory => "water";
         public override float Hardness => 100f;
+        public override bool IsPlant => false;
         public override int LightEmission => 15;
 
         protected override bool ShouldDrawFace(Block neighbor)

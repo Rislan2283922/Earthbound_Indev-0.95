@@ -493,7 +493,7 @@ namespace EarthBound
                     for (int z = minZ; z <= maxZ; z++)
                     {
                         BlockType type = world.GetBlock(new Vector3(x, y, z));
-                        if (type == BlockType.AIR) continue;
+                        if (type == BlockType.AIR || !EarthBound.World.Blocks.BlocksManager.GetBlock(type).IsSolid) continue;
 
                         byte data = world.GetBlockData(new Vector3(x, y, z));
                         var boxes = EarthBound.World.Blocks.BlocksManager.GetBlock(type).GetBoundingBoxes(data);

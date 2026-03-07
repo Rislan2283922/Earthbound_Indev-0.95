@@ -10,6 +10,7 @@ namespace EarthBound.World.Blocks
 
         public override bool IsSolid => false;
         public override bool IsTransparent => true;
+        public override bool IsPlant => false;
         public override string DisplayName => "Water";
         public override string SoundCategory => "water";
         public override float Hardness => 100f;

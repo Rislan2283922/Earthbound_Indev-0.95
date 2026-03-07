@@ -898,7 +898,7 @@ namespace EarthBound
                                     else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
                                     else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
                                     else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
-                                    else if (targetType == BlockType.GRASS)
+                                    else if (targetType == BlockType.GRASS || targetType == BlockType.FARMLAND)
                                     {
                                         dropType = BlockType.DIRT;
                                         // 10% chance to drop a wheat seed from grass
@@ -1880,18 +1880,16 @@ namespace EarthBound
                 if (isItem)
                 {
                     // ПРЕДМЕТ (ПЛОСКИЙ)
-                    // Scale(0.85) -> Размер
-                    // RotationY(180) -> Разворачиваем "лицом" к игроку, чтобы не было видно ребро
-                    // Translate -> Позиция в углу экрана
-                    handModel = Matrix4.CreateScale(0.85f) *
+                    // Используем уникальные настройки блока для наклона и размера
+                    handModel = Matrix4.CreateScale(b.HandScale) *
                                 Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(10) + swingAngle) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(b.HandRotationZ) + swingAngle) *
                                 Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
                 }
                 else if (isPlant)
                 {
                     // РАСТЕНИЕ
-                    handModel = Matrix4.CreateScale(0.85f) *
+                    handModel = Matrix4.CreateScale(0.85f * b.HandScale) *
                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
                                Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
                 }

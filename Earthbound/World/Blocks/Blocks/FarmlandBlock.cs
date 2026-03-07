@@ -8,8 +8,8 @@ namespace EarthBound.World.Blocks
     {
         public const int Index = 43;
 
-        public override bool IsSolid => false;
-        public override bool IsTransparent => false;
+        public override bool IsSolid => true;
+        public override bool IsTransparent => true;
         public override int Opacity => 0; // Свет проходит сквозь грядку
         public override bool IsPlant => false;
 

@@ -12,7 +12,7 @@ namespace EarthBound.World.Blocks
         public override string SoundCategory => "wood";
         public override float Hardness => 0.0f;
         public override int LightEmission => 14;
-
+        public override bool IsPlant => false;
         public override List<AABB> GetBoundingBoxes(byte data)
         {
             return new List<AABB> { new AABB(new Vector3(-0.1f, -0.5f, -0.1f), new Vector3(0.1f, 0.2f, 0.1f)) };

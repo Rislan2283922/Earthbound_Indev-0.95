@@ -106,7 +106,19 @@ namespace EarthBound.UI
                     Settings.DisableLiquids = !Settings.DisableLiquids;
 
                 if (DrawTransparentBtn(ui, tr, "TickRate: " + Settings.TickRate, 20, contentY + 50, 300, 40, false))
-                    Settings.TickRate = Settings.TickRate == 20 ? 100 : (Settings.TickRate == 100 ? 1 : 20);
+                    Settings.TickRate = Settings.TickRate == 1 ? 10 :
+                    Settings.TickRate == 10 ? 20 :
+                    Settings.TickRate == 20 ? 50 :
+                    Settings.TickRate == 50 ? 100 :
+                    Settings.TickRate == 100 ? 200 :
+                    Settings.TickRate == 200 ? 300 :
+                    Settings.TickRate == 300 ? 400 :
+                    Settings.TickRate == 400 ? 500 :
+                    Settings.TickRate == 500 ? 600 :
+                    Settings.TickRate == 600 ? 700 :
+                    Settings.TickRate == 700 ? 800 :
+                    Settings.TickRate == 800 ? 900 :
+                    Settings.TickRate == 900 ? 1000 : 1;
 
                 if (DrawTransparentBtn(ui, tr, "Clear Dropped Items", 20, contentY + 100, 300, 40, false))
                 {

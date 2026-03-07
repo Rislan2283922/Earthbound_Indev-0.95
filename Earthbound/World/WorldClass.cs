@@ -345,35 +345,36 @@ namespace EarthBound.World
                 fireAnimTimer = 0;
                 foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
-
-            randomTickTimer += dt;
-            if (randomTickTimer < 0.2f) return; // Тикаем 5 раз в секунду
-            randomTickTimer = 0;
-
+    
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
-            // Берем 5 случайных чанков
-            for (int i = 0; i < 5; i++)
+            // Так как теперь метод срабатывает каждый тик (20 раз в сек при 20 TPS),
+            // чтобы баланс на 20 TPS остался нормальным, уменьшаем кол-во блоков за раз.
+            // Берем 3 случайных чанка (вместо 5) и 30 блоков в них.
+            for (int i = 0; i < 3; i++)
             {
                 if (keys.Count == 0) break;
                 Vector2i key = keys[rnd.Next(keys.Count)];
                 Chunk c = Chunks[key];
 
-                // В каждом чанке берем 15 случайных блоков
-                for (int j = 0; j < 15; j++)
-                {
-                    int x = rnd.Next(Chunk.SIZE);
+                for (int j = 0; j < 30; j++)
+                    {
+                        int x = rnd.Next(Chunk.SIZE);
                     int y = rnd.Next(Chunk.HEIGHT);
                     int z = rnd.Next(Chunk.SIZE);
 
                     BlockType type = c.GetBlockType(x, y, z);
+
+                    // БЫСТРАЯ ОТБРАКОВКА (не тратим процессор на воздух, камень и воду)
+                    if (type == BlockType.AIR || type == BlockType.STONE || type == BlockType.WATER || type == BlockType.DIRT) continue;
+
                     Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
 
                     // --- ЛОГИКА ОГНЯ ---
                     if (type == BlockType.FIRE)
                     {
-                        if (rnd.NextDouble() < 0.2)
+                        if (rnd.NextDouble() < 0.005) // Потухание
                         {
                             c.SetBlock(x, y, z, BlockType.AIR);
                             QueueUpdate(key);
@@ -402,16 +403,15 @@ namespace EarthBound.World
 
                         if (isWet)
                         {
-                            // Если есть вода, грядка ПЛАВНО увлажняется (не мгновенно 7, а +1)
                             if (data < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data + 1));
                         }
                         else
                         {
-                            // Если воды нет, грядка сохнет
-                            if (rnd.NextDouble() < 0.02) // Шанс 10% на тик
+                            // Если воды нет, грядка сохнет (вероятность низкая, т.к. тикаем очень часто)
+                            if (rnd.NextDouble() < 0.005)
                             {
                                 if (data > 1) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
-                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в землю
+                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в обычную землю
                             }
                         }
                     }
@@ -436,35 +436,30 @@ namespace EarthBound.World
 
                         byte farmData = GetBlockData(below);
 
-                        // Пшеница пытается "попить"
                         if (farmData >= 2) // В грядке есть вода
                         {
                             // Пьет воду: отбираем влагу у грядки
-                            if (rnd.NextDouble() < 0.3) // 30% шанс выпить воду за тик
-                            {
-                                SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
-                            }
+                            if (rnd.NextDouble() < 0.01) SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
 
                             // Выздоравливает, если была сухой
-                            if (health > 0 && rnd.NextDouble() < 0.5) health--;
+                            if (health > 0 && rnd.NextDouble() < 0.05) health--;
 
-                            // Растет
-                            if (growth < 7 && health == 0 && rnd.NextDouble() < 0.15) growth++;
+                            // РАСТЕТ ГАРАНТИРОВАННО при попадании (Сделает 7 стадий примерно за 2 игровых дня)
+                            if (growth < 7 && health == 0) growth++;
                         }
                         else // Воды нет! Засуха!
                         {
-                            if (rnd.NextDouble() < 0.2) // 20% шанс, что станет хуже
+                            if (rnd.NextDouble() < 0.01)
                             {
                                 health++;
                                 if (health > 3) // Умерла от жажды
                                 {
                                     SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
-                                    continue; // Ничего не дропает
+                                    continue;
                                 }
                             }
                         }
 
-                        // Упаковываем обратно и сохраняем
                         byte newData = (byte)((health << 3) | growth);
                         if (newData != wheatData)
                         {
@@ -480,7 +475,43 @@ namespace EarthBound.World
             BlockType target = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
             if (BlocksManager.GetBlock(target).IsFlammable)
             {
-                if (rnd.NextDouble() < 0.4) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+                if (rnd.NextDouble() < 0.01) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+            }
+        }
+
+        public void CheckPlantDestruction(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            if (type == BlockType.AIR) return;
+
+            Block b = BlocksManager.GetBlock(type);
+            if (b.IsPlant)
+            {
+                BlockType below = GetBlock(pos - Vector3i.UnitY);
+                if (below == BlockType.AIR || below == BlockType.WATER || below == BlockType.LAVA || below == BlockType.FIRE)
+                {
+                    // Ломаем растение
+                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+
+                    // Выкидываем правильный лут
+                    if (type == BlockType.WHEAT_BLOCK)
+                    {
+                        byte data = GetBlockData(pos);
+                        if ((data & 0x07) >= 7)
+                        {
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(1, 4));
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                        }
+                        else
+                        {
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                        }
+                    }
+                    else
+                    {
+                        SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), type, 1);
+                    }
+                }
             }
         }
 
@@ -539,6 +570,7 @@ namespace EarthBound.World
             {
                 CheckGravity(new Vector3i(x, y, z));
             }
+            CheckPlantDestruction(new Vector3i(x, y + 1, z));
         }
 
         public void ScheduleFluidUpdate(Vector3i pos)
