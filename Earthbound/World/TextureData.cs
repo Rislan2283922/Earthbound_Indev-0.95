@@ -13,6 +13,7 @@ namespace EarthBound.World
             = new Dictionary<BlockType, Dictionary<Faces, int>>();
 
         public static List<int> BreakLayerIndices = new List<int>();
+        public static int TechLayer;
 
         static TextureData()
         {
@@ -169,6 +170,7 @@ namespace EarthBound.World
 
         public static void InitLayers(TextureArray array)
         {
+            TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
             foreach (var kvp in _blockPaths)
             {
                 BlockType type = kvp.Key;

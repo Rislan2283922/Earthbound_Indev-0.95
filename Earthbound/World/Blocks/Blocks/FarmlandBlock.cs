@@ -45,12 +45,26 @@ namespace EarthBound.World.Blocks
 
         public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
-            AddItemFace(Faces.TOP, verts, uvs, colors, new Vector3(0, 1, 0));
-            AddItemFace(Faces.BOTTOM, verts, uvs, colors, new Vector3(0, -1, 0));
-            AddItemFace(Faces.FRONT, verts, uvs, colors, new Vector3(0, 0, 1));
-            AddItemFace(Faces.BACK, verts, uvs, colors, new Vector3(0, 0, -1));
-            AddItemFace(Faces.LEFT, verts, uvs, colors, new Vector3(-1, 0, 0));
-            AddItemFace(Faces.RIGHT, verts, uvs, colors, new Vector3(1, 0, 0));
+            AddItemFaceTech(Faces.TOP, verts, uvs, colors);
+            AddItemFaceTech(Faces.BOTTOM, verts, uvs, colors);
+            AddItemFaceTech(Faces.FRONT, verts, uvs, colors);
+            AddItemFaceTech(Faces.BACK, verts, uvs, colors);
+            AddItemFaceTech(Faces.LEFT, verts, uvs, colors);
+            AddItemFaceTech(Faces.RIGHT, verts, uvs, colors);
+        }
+
+        private void AddItemFaceTech(Faces face, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
+        {
+            var rawVertices = FaceDataRaw.rawVertexData[face];
+            int layer = TextureData.TechLayer; // Используем нашу tech-текстуру
+            Vector3 color = Vector3.One;
+            if (face == Faces.BOTTOM) color *= 0.5f;
+            else if (face != Faces.TOP) color *= 0.8f;
+
+            foreach (var v in rawVertices) verts.Add(v);
+            uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+            uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+            for (int i = 0; i < 4; i++) colors.Add(color);
         }
 
         private void CheckCustomFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i nOff, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float drop)

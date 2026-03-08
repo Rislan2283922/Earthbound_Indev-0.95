@@ -880,13 +880,20 @@ namespace EarthBound
                                         if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
                                         else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
                                     }
+                                    // Читаем стадию роста ДО удаления блока!
+                                    byte wData = 0;
+                                    if (targetType == BlockType.WHEAT_BLOCK)
+                                    {
+                                        wData = world.GetBlockData(hit.BlockPos);
+                                    }
+
                                     // --- ПАРТИКЛЫ ЛОМАНИЯ ---
                                     int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                     Vector3 blockColor = Vector3.One;
                                     if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
-                                    // Выбрасываем сразу 40 частиц (вместо дефолтных 15), чтобы был сочный взрыв блока
                                     particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor, 40);
 
+                                    // ТЕПЕРЬ УДАЛЯЕМ БЛОК
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
 
                                     // --- NEW DROP LOGIC ---
@@ -920,19 +927,26 @@ namespace EarthBound
                                     // --- HARVESTING WHEAT ---
                                     else if (targetType == BlockType.WHEAT_BLOCK)
                                     {
-                                        byte wData = world.GetBlockData(hit.BlockPos);
                                         int growth = wData & 0x07;
+                                        int visualGrowth = Math.Min(growth, 4);
 
-                                        if (growth >= 7)
+                                        if (visualGrowth == 4)
                                         {
-                                            // Fully grown: drop 1-3 ears and 1-2 extra seeds
+                                            // 4-я стадия (Максимальная)
                                             dropType = BlockType.WHEAT_EAR;
-                                            dropCount = new Random().Next(1, 4);
+                                            dropCount = new Random().Next(6, 13); // 6-12 шт (13 не включается)
+                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                                        }
+                                        else if (visualGrowth == 3)
+                                        {
+                                            // 3-я стадия
+                                            dropType = BlockType.WHEAT_EAR;
+                                            dropCount = new Random().Next(4, 8); // 4-7 шт
                                             world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
                                         }
                                         else
                                         {
-                                            // Not fully grown: drop just 1 seed
+                                            // Не доросла
                                             dropType = BlockType.WHEAT_SEED;
                                             dropCount = 1;
                                         }

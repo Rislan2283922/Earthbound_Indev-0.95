@@ -336,6 +336,37 @@ namespace EarthBound.World
         private float randomTickTimer = 0.0f;
         private float fireAnimTimer = 0.0f;
 
+        private float CalculateCropGrowthChance(int cx, int cy, int cz)
+        {
+            float chance = 1.0f;
+            bool hasWater = false;
+
+            // Проверяем влажность грядки под пшеницей
+            BlockType soil = GetBlock(new Vector3(cx, cy - 1, cz));
+            if (soil == BlockType.FARMLAND)
+            {
+                byte soilData = GetBlockData(new Vector3(cx, cy - 1, cz));
+                if (soilData >= 2) hasWater = true; // Грядка влажная
+            }
+
+            if (hasWater) chance = 4.0f; // Влажная земля сильно ускоряет рост
+            else chance = 0.5f;          // Сухая земля дает жесткий пенальти
+
+            // Бонус за соседние грядки вокруг (ускоряет рост как в майне)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    if (GetBlock(new Vector3(cx + dx, cy - 1, cz + dz)) == BlockType.FARMLAND)
+                    {
+                        chance += 0.5f;
+                    }
+                }
+            }
+            return chance;
+        }
+
         // Бывший TickFire, теперь отвечает за все случайные события в мире (Рост, Высыхание, Огонь)
         public void TickRandomBlocks(float dt)
         {
@@ -345,7 +376,7 @@ namespace EarthBound.World
                 fireAnimTimer = 0;
                 foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
-    
+
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
@@ -358,9 +389,9 @@ namespace EarthBound.World
                 Vector2i key = keys[rnd.Next(keys.Count)];
                 Chunk c = Chunks[key];
 
-                for (int j = 0; j < 30; j++)
-                    {
-                        int x = rnd.Next(Chunk.SIZE);
+                for (int j = 0; j < 100; j++)
+                {
+                    int x = rnd.Next(Chunk.SIZE);
                     int y = rnd.Next(Chunk.HEIGHT);
                     int z = rnd.Next(Chunk.SIZE);
 
@@ -403,7 +434,7 @@ namespace EarthBound.World
 
                         if (isWet)
                         {
-                            if (data < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data + 1));
+                            if (data < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)7);
                         }
                         else
                         {
@@ -428,28 +459,48 @@ namespace EarthBound.World
 
                         if (soil != BlockType.FARMLAND)
                         {
-                            // Разрушение, если под ней не грядка
+                            // Разрушение, если под ней не грядка (выпадут семена через CheckPlantDestruction)
                             SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
-                            SpawnItem(new Vector3(wp.X + 0.5f, wp.Y + 0.5f, wp.Z + 0.5f), BlockType.WHEAT_SEED, 1);
                             continue;
                         }
 
                         byte farmData = GetBlockData(below);
+                        int light = Math.Max(GetSunLight(wp.X, wp.Y, wp.Z), GetBlockLight(wp.X, wp.Y, wp.Z));
 
+                        // 1. РОСТ: Пшеница растет только если светло (свет >= 9)
+                        if (light >= 9 && growth < 7)
+                        {
+                            float growthChance = CalculateCropGrowthChance(wp.X, wp.Y, wp.Z);
+
+                            // Формула баланса. Т.к. тики быстрые, мы сильно режем финальный шанс.
+                            // Растение будет расти плавно, а не за 2 секунды.
+                            float finalChance = (growthChance / 25.0f) * 1.0f;
+
+                            if (rnd.NextDouble() < finalChance)
+                            {
+                                growth++;
+                                byte newData = (byte)((health << 3) | growth);
+                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
+                            }
+                        }
+
+                        // 2. ЖАЖДА И ЗДОРОВЬЕ
                         if (farmData >= 2) // В грядке есть вода
                         {
                             // Пьет воду: отбираем влагу у грядки
                             if (rnd.NextDouble() < 0.01) SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
 
                             // Выздоравливает, если была сухой
-                            if (health > 0 && rnd.NextDouble() < 0.05) health--;
-
-                            // РАСТЕТ ГАРАНТИРОВАННО при попадании (Сделает 7 стадий примерно за 2 игровых дня)
-                            if (growth < 7 && health == 0) growth++;
+                            if (health > 0 && rnd.NextDouble() < 0.05)
+                            {
+                                health--;
+                                byte newData = (byte)((health << 3) | growth);
+                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
+                            }
                         }
                         else // Воды нет! Засуха!
                         {
-                            if (rnd.NextDouble() < 0.01)
+                            if (rnd.NextDouble() < 0.005) // Медленно сохнет
                             {
                                 health++;
                                 if (health > 3) // Умерла от жажды
@@ -457,13 +508,9 @@ namespace EarthBound.World
                                     SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
                                     continue;
                                 }
+                                byte newData = (byte)((health << 3) | growth);
+                                SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
                             }
-                        }
-
-                        byte newData = (byte)((health << 3) | growth);
-                        if (newData != wheatData)
-                        {
-                            SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
                         }
                     }
                 }
@@ -493,23 +540,32 @@ namespace EarthBound.World
                     // Ломаем растение
                     SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
 
+                    // Читаем дату ДО удаления
+                    byte data = GetBlockData(pos);
+
+                    // Ломаем растение
+                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+
                     // Выкидываем правильный лут
                     if (type == BlockType.WHEAT_BLOCK)
                     {
-                        byte data = GetBlockData(pos);
-                        if ((data & 0x07) >= 7)
+                        int growth = data & 0x07;
+                        int visualGrowth = Math.Min(growth, 4);
+
+                        if (visualGrowth == 4)
                         {
-                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(1, 4));
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(6, 13)); // 6-12 шт
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                        }
+                        else if (visualGrowth == 3)
+                        {
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(4, 8)); // 4-7 шт
                             SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
                         }
                         else
                         {
                             SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
                         }
-                    }
-                    else
-                    {
-                        SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), type, 1);
                     }
                 }
             }
