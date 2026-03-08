@@ -6,6 +6,7 @@ using System;
 using System.IO;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
+using OpenTK.Graphics.OpenGL4;
 
 namespace EarthBound.World
 {
@@ -926,6 +927,12 @@ namespace EarthBound.World
             foreach (var c in visibleChunks)
             {
                 c.RenderSolid(shader);
+            }
+            // Рендер 3D моделей БЕЗ сжатия SSBO
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+            foreach (var c in visibleChunks)
+            {
+                c.RenderModels(shader);
             }
         }
 

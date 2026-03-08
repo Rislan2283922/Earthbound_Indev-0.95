@@ -543,6 +543,7 @@ Earthbound.csproj
 <ItemGroup>
 	<PackageReference Include="OpenAL.NETCore" Version="1.0.3" />
 	<PackageReference Include="OpenTK" Version="4.9.4" />
+	<PackageReference Include="SharpGLTF.Core" Version="1.0.6" />
 	<PackageReference Include="StbImageSharp" Version="2.30.15" />
 	<PackageReference Include="System.Drawing.Common" Version="8.0.0" />
             <!-- Added NVorbis for OGG support -->
@@ -550,6 +551,15 @@ Earthbound.csproj
 </ItemGroup>
 
 <ItemGroup>
+  <None Update="assets\models\mortar_and_pestle.glb">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
+  <None Update="assets\models\shadow.png">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
+  <None Update="assets\models\tomolka.png">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
   <None Update="assets\UI\HUD\inventory\hotbar.png">
     <CopyToOutputDirectory>Always</CopyToOutputDirectory>
   </None>
@@ -610,6 +620,7 @@ namespace EarthBound
         Dead,
         LicenseMenu, // <-- NEW
         DevMenu,
+        TomolkaOpen,
 
     }
 
@@ -1138,6 +1149,22 @@ namespace EarthBound
                     UpdateLoading();
                     break;
 
+                case GameState.TomolkaOpen:
+                    RenderGame(); // Рендерим мир сзади
+                    uiRenderer.Prepare();
+                    uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.6f); // Затемнение
+
+                    textRenderer.UpdateText("Tomolka Inventory (WIP)");
+                    textRenderer.Render((Size.X / 2) - 200, 100, 1.0f, uiRenderer.GetProjection());
+
+                    if (DrawButton("Back to Game", (Size.X - 300) / 2, 300, 300, 50))
+                    {
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
+                    }
+                    break;
+
                 case GameState.Playing:
                     if (IsFocused && CursorState == CursorState.Grabbed)
                     {
@@ -1566,7 +1593,12 @@ namespace EarthBound
                                 inventory.ClearCrafting();
                                 return; // Выход, чтобы не поставить блок
                             }
-
+                            if (targetType == BlockType.TOMOLKA && !KeyboardState.IsKeyDown(Keys.LeftControl))
+                            {
+                                CurrentState = GameState.TomolkaOpen;
+                                CursorState = CursorState.Normal;
+                                return;
+                            }
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
                             if (current != null)
                             {
@@ -5903,6 +5935,45 @@ namespace EarthBound.Graphics
 }
 "
 
+START OF FILE "ModelCache.cs"
+Graphics\Models\ModelCache.cs
+"
+﻿using SharpGLTF.Schema2;
+using OpenTK.Mathematics;
+using System.Collections.Generic;
+
+namespace EarthBound.Graphics.Model
+{
+    public static class ModelCache
+    {
+        public static List<Vector3> Vertices = new List<Vector3>();
+        public static List<Vector3> UVs = new List<Vector3>();
+        public static List<uint> Indices = new List<uint>();
+        public static bool IsLoaded = false;
+
+        public static void LoadModel(string path, float scale, Vector3 offset)
+        {
+            if (IsLoaded) return;
+            var model = SharpGLTF.Schema2.ModelRoot.Load(path);
+            var primitive = model.LogicalMeshes[0].Primitives[0];
+
+            var posList = primitive.GetVertexAccessor("POSITION").AsVector3Array();
+            var uvList = primitive.GetVertexAccessor("TEXCOORD_0").AsVector2Array();
+            var indList = primitive.GetIndexAccessor().AsIndicesArray();
+
+            for (int i = 0; i < posList.Count; i++)
+            {
+                Vertices.Add(new Vector3(posList[i].X, posList[i].Y, posList[i].Z) * scale + offset);
+                // Оставляем слой текстуры пустым (0), мы назначим его при сборке чанка
+                UVs.Add(new Vector3(uvList[i].X, 1f - uvList[i].Y, 0));
+            }
+            for (int i = 0; i < indList.Count; i++) Indices.Add(indList[i]);
+            IsLoaded = true;
+        }
+    }
+}
+"
+
 START OF FILE "CloudRenderer.cs"
 Particles\CloudRenderer.cs
 "
@@ -7709,7 +7780,9 @@ namespace EarthBound.World
         // --- GARDEN ---
         WHEAT_BLOCK = 90,
         WHEAT_SEED = 91,
-        WHEAT_EAR = 92
+        WHEAT_EAR = 92,
+        // MODELS - GARDEN
+        TOMOLKA = 93,
     }
 
 
@@ -7775,6 +7848,21 @@ namespace EarthBound.World
         private int ssboSolid = -1;
         private int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
+
+        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
+        internal VAO modelVAO;
+        internal VBO modelVBO_Pos, modelVBO_UV, modelVBO_Color, modelVBO_Light;
+        internal IBO modelIBO;
+        public int modelIndexCount = 0;
+        public bool HasModelMesh = false;
+
+        private List<Vector3> threadModelVerts, threadModelUVs, threadModelColors;
+        private List<Vector2> threadModelLights;
+        private List<uint> threadModelIndices; [ThreadStatic] private static List<Vector3> ts_modelVerts;
+        [ThreadStatic] private static List<Vector3> ts_modelUVs;
+        [ThreadStatic] private static List<Vector3> ts_modelColors;
+        [ThreadStatic] private static List<Vector2> ts_modelLights;
+        [ThreadStatic] private static List<uint> ts_modelIndices;
 
         // --- THREAD MEMORY POOLS (No GC garbage!) ---
         [ThreadStatic] private static List<Vector3> ts_solidVerts;
@@ -7979,7 +8067,11 @@ namespace EarthBound.World
                 ts_waterColors = new List<Vector3>(4096);
                 ts_waterLights = new List<Vector2>(4096);
                 ts_waterIndices = new List<uint>(6144);
+                ts_modelVerts = new List<Vector3>(1024); ts_modelUVs = new List<Vector3>(1024);
+                ts_modelColors = new List<Vector3>(1024); ts_modelLights = new List<Vector2>(1024);
+                ts_modelIndices = new List<uint>(3072);
             }
+            ts_modelVerts.Clear(); ts_modelUVs.Clear(); ts_modelColors.Clear(); ts_modelLights.Clear(); ts_modelIndices.Clear();
 
             // 2. Clear lists (memory is not deleted, just the counter is reset)
             ts_solidVerts.Clear();
@@ -8014,7 +8106,13 @@ namespace EarthBound.World
                         Vector3 wPos = Position + new Vector3(x, y, z);
                         Vector3i lPos = new Vector3i(x, y, z);
 
-                        if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+                        if (blockLogic.IsModel)
+                        {
+                            uint startV = (uint)ts_modelVerts.Count;
+                            blockLogic.GenerateModelVertices(this, lPos, wPos, ts_modelVerts, ts_modelUVs, ts_modelColors, ts_modelLights, ts_modelIndices, startV, world);
+                        }
+                        else if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+
                         {
                             int startV = ts_waterVerts.Count;
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_waterVerts, ts_waterUVs, ts_waterColors, ts_waterLights, world);
@@ -8163,6 +8261,11 @@ namespace EarthBound.World
                 waterVertexData = finalWaterVerts;
                 waterIndexData = finalWaterIndices;
                 HasFire = tHasFire;
+                this.threadModelVerts = new List<Vector3>(ts_modelVerts);
+                this.threadModelUVs = new List<Vector3>(ts_modelUVs);
+                this.threadModelColors = new List<Vector3>(ts_modelColors);
+                this.threadModelLights = new List<Vector2>(ts_modelLights);
+                this.threadModelIndices = new List<uint>(ts_modelIndices);
             }
         }
 
@@ -8199,6 +8302,29 @@ namespace EarthBound.World
 
                     if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
                     else iboWater.UpdateData(new List<uint>(waterIndexData));
+
+                    HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
+                    if (HasModelMesh)
+                    {
+                        if (modelVAO == null)
+                        {
+                            modelVAO = new VAO(); modelVAO.Bind();
+                            modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
+                            modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
+                            modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
+                            modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
+                            modelIBO = new IBO(threadModelIndices);
+                            modelVAO.Unbind();
+                        }
+                        else
+                        {
+                            modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
+                            modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
+                            modelIBO.UpdateData(threadModelIndices);
+                        }
+                        modelIndexCount = threadModelIndices.Count;
+
+                    }
                 }
             }
         }
@@ -8226,8 +8352,19 @@ namespace EarthBound.World
             iboWater.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndexData.Length, DrawElementsType.UnsignedInt, 0);
         }
+            public void RenderModels(ShaderProgram program)
+        {
+            if (!HasModelMesh || modelVAO == null) return;
+            Matrix4 modelMat = Matrix4.Identity; // Координаты уже мировые
+            GL.UniformMatrix4(GL.GetUniformLocation(program.ID, "model"), true, ref modelMat);
+            modelVAO.Bind();
+            modelIBO.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, modelIndexCount, DrawElementsType.UnsignedInt, 0);
+            modelVAO.Unbind();
+        }
     }
 }
+
 
 "
 
@@ -10426,6 +10563,8 @@ namespace EarthBound.World
 
         public static List<int> BreakLayerIndices = new List<int>();
         public static int TechLayer;
+        public static int TomolkaLayer;
+        public static int ShadowLayer;
 
         static TextureData()
         {
@@ -10583,6 +10722,8 @@ namespace EarthBound.World
         public static void InitLayers(TextureArray array)
         {
             TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
+            TomolkaLayer = array.GetOrLoadLayer("models/tomolka.png");
+            ShadowLayer = array.GetOrLoadLayer("models/shadow.png");
             foreach (var kvp in _blockPaths)
             {
                 BlockType type = kvp.Key;
@@ -10621,6 +10762,7 @@ using System;
 using System.IO;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
+using OpenTK.Graphics.OpenGL4;
 
 namespace EarthBound.World
 {
@@ -11542,6 +11684,12 @@ namespace EarthBound.World
             {
                 c.RenderSolid(shader);
             }
+            // Рендер 3D моделей БЕЗ сжатия SSBO
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+            foreach (var c in visibleChunks)
+            {
+                c.RenderModels(shader);
+            }
         }
 
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
@@ -11924,6 +12072,10 @@ namespace EarthBound.World.Blocks
         public virtual string Description => "";
         public virtual bool IsItem => false;
         public virtual int Opacity => IsTransparent ? 0 : 15;
+
+        public virtual bool IsModel => false;
+        public virtual void GenerateModelVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, uint vertexOffset, WorldClass world) { }
+
         // --- НАСТРОЙКИ ДЛЯ РЕНДЕРА ПРЕДМЕТОВ ---
         public virtual float DropScale => IsItem || IsPlant ? 0.5f : 0.25f; // Размер на земле
         public virtual float HandScale => 0.85f; // Размер в руке
@@ -13875,6 +14027,95 @@ namespace EarthBound.World.Blocks
     }
 }
 
+"
+
+START OF FILE "TomolkaBlock.cs"
+World\Blocks\Blocks\TomolkaBlock.cs
+"
+﻿using OpenTK.Mathematics;
+using System.Collections.Generic;
+using EarthBound.Graphics.Model;
+
+namespace EarthBound.World.Blocks
+{
+    public class TomolkaBlock : Block
+    {
+        public const int Index = 93;
+        public override string DisplayName => "Tomolka";
+        public override string SoundCategory => "stone";
+        public override float Hardness => 1.5f;
+        public override bool IsSolid => false;
+        public override bool IsTransparent => true;
+        public override bool IsModel => true;
+
+        public override List<AABB> GetBoundingBoxes(byte data)
+        {
+            // Custom hitbox, width 0.4, placed exactly on the block
+            return new List<AABB> { new AABB(new Vector3(-0.2f, -0.5f, -0.2f), new Vector3(0.2f, 0.0f, 0.2f)) };
+        }
+
+        public override void GenerateModelVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, uint vertexOffset, WorldClass world)
+        {
+            // Get texture layers registered earlier
+            int texLayer = TextureData.TomolkaLayer;
+            int shadowLayer = TextureData.ShadowLayer;
+
+            // Load geometry
+            ModelCache.LoadModel("assets/models/mortar_and_pestle.glb", 0.4f, new Vector3(0, -0.5f, 0));
+
+            int sun = world.GetSunLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
+            int blk = world.GetBlockLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
+            Vector2 light = new Vector2(sun, blk);
+
+            // 1. BAKE THE MODEL ITSELF
+            for (int i = 0; i < ModelCache.Vertices.Count; i++)
+            {
+                verts.Add(ModelCache.Vertices[i] + worldPos);
+                // Set the correct layer (texLayer) into the Z coordinate
+                uvs.Add(new Vector3(ModelCache.UVs[i].X, ModelCache.UVs[i].Y, texLayer));
+                colors.Add(Vector3.One);
+                lights.Add(light);
+            }
+            for (int i = 0; i < ModelCache.Indices.Count; i++)
+            {
+                indices.Add(ModelCache.Indices[i] + vertexOffset);
+            }
+
+            // 2. BAKE THE SHADOW DIRECTLY INTO THE CHUNK UNDER THE MODEL
+            uint sOff = (uint)verts.Count;
+            float s = 0.35f;
+            float sy = -0.49f; // Slightly above ground to prevent Z-fighting
+
+            verts.Add(new Vector3(-s, sy, -s) + worldPos);
+            verts.Add(new Vector3(s, sy, -s) + worldPos);
+            verts.Add(new Vector3(s, sy, s) + worldPos);
+            verts.Add(new Vector3(-s, sy, s) + worldPos);
+
+            uvs.Add(new Vector3(0, 0, shadowLayer));
+            uvs.Add(new Vector3(1, 0, shadowLayer));
+            uvs.Add(new Vector3(1, 1, shadowLayer));
+            uvs.Add(new Vector3(0, 1, shadowLayer));
+
+            // Make the shadow dark
+            for (int i = 0; i < 4; i++) { colors.Add(new Vector3(0.2f)); lights.Add(light); }
+
+            indices.AddRange(new uint[] { sOff, sOff + 1, sOff + 2, sOff + 2, sOff + 3, sOff });
+        }
+
+        public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
+        {
+            // Flat icon for inventory
+            float s = 0.4f; int layer = TextureData.TechLayer;
+            verts.Add(new Vector3(-s, -s, 0)); verts.Add(new Vector3(s, -s, 0));
+            verts.Add(new Vector3(s, s, 0)); verts.Add(new Vector3(-s, s, 0));
+
+            uvs.Add(new Vector3(0, 0, layer)); uvs.Add(new Vector3(1, 0, layer));
+            uvs.Add(new Vector3(1, 1, layer)); uvs.Add(new Vector3(0, 1, layer));
+
+            for (int i = 0; i < 4; i++) colors.Add(Vector3.One);
+        }
+    }
+}
 "
 
 START OF FILE "TorchBlock.cs"

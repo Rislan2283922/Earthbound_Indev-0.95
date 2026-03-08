@@ -350,7 +350,46 @@ namespace EarthBound.Graphics
             vao.Unbind();
             GL.Enable(EnableCap.CullFace);
         }
+        public void EmitBlockBreak(Vector3 blockPos, int layer, Vector3 baseColor)
+        {
+            // 3 layers, 9 points each, center is skipped = exactly 26 points
+            float step = 0.33f;
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dz = -1; dz <= 1; dz++)
+                    {
+                        if (dx == 0 && dy == 0 && dz == 0) continue; // Skip center
 
+                        int idx = GetFreeParticleIndex();
+
+                        // Exact position in the grid
+                        Vector3 gridPos = blockPos + new Vector3(0.5f) + new Vector3(dx, dy, dz) * step;
+
+                        // Particles fly outwards from the center of the block
+                        Vector3 outwardDir = new Vector3(dx, dy, dz).Normalized();
+                        Vector3 vel = outwardDir * ((float)rnd.NextDouble() * 1.5f + 0.5f);
+
+                        particles[idx] = new Particle
+                        {
+                            Position = gridPos,
+                            Velocity = vel,
+                            Lifetime = (float)rnd.NextDouble() * 0.8f + 0.4f,
+                            MaxLifetime = 1.2f,
+                            Size = (float)rnd.NextDouble() * 0.04f + 0.03f,
+                            Color = baseColor * ((float)rnd.NextDouble() * 0.2f + 0.8f),
+                            Layer = layer,
+                            UVOffset = new Vector2(rnd.Next(0, 4) * 0.25f, rnd.Next(0, 4) * 0.25f),
+                            UVScale = new Vector2(0.25f, 0.25f),
+                            Gravity = 15.0f,
+                            IsActive = true,
+                            Type = 0
+                        };
+                    }
+                }
+            }
+        }
         private void AddVertex(ref int ptr, Vector3 p, float u, float v, int layer, Vector3 c, int sun, int blk)
         {
             vertexData[ptr++] = p.X; vertexData[ptr++] = p.Y; vertexData[ptr++] = p.Z;

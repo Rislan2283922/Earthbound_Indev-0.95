@@ -14,6 +14,8 @@ namespace EarthBound.World
 
         public static List<int> BreakLayerIndices = new List<int>();
         public static int TechLayer;
+        public static int TomolkaLayer;
+        public static int ShadowLayer;
 
         static TextureData()
         {
@@ -171,6 +173,8 @@ namespace EarthBound.World
         public static void InitLayers(TextureArray array)
         {
             TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
+            TomolkaLayer = array.GetOrLoadLayer("models/tomolka.png");
+            ShadowLayer = array.GetOrLoadLayer("models/shadow.png");
             foreach (var kvp in _blockPaths)
             {
                 BlockType type = kvp.Key;

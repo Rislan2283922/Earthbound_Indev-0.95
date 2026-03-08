@@ -43,7 +43,9 @@ namespace EarthBound.World
         // --- GARDEN ---
         WHEAT_BLOCK = 90,
         WHEAT_SEED = 91,
-        WHEAT_EAR = 92
+        WHEAT_EAR = 92,
+        // MODELS - GARDEN
+        TOMOLKA = 93,
     }
 
 

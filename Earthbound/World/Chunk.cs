@@ -34,6 +34,21 @@ namespace EarthBound.World
         private int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
 
+        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
+        internal VAO modelVAO;
+        internal VBO modelVBO_Pos, modelVBO_UV, modelVBO_Color, modelVBO_Light;
+        internal IBO modelIBO;
+        public int modelIndexCount = 0;
+        public bool HasModelMesh = false;
+
+        private List<Vector3> threadModelVerts, threadModelUVs, threadModelColors;
+        private List<Vector2> threadModelLights;
+        private List<uint> threadModelIndices; [ThreadStatic] private static List<Vector3> ts_modelVerts;
+        [ThreadStatic] private static List<Vector3> ts_modelUVs;
+        [ThreadStatic] private static List<Vector3> ts_modelColors;
+        [ThreadStatic] private static List<Vector2> ts_modelLights;
+        [ThreadStatic] private static List<uint> ts_modelIndices;
+
         // --- THREAD MEMORY POOLS (No GC garbage!) ---
         [ThreadStatic] private static List<Vector3> ts_solidVerts;
         [ThreadStatic] private static List<Vector3> ts_solidUVs; [ThreadStatic] private static List<Vector3> ts_solidColors;
@@ -237,7 +252,11 @@ namespace EarthBound.World
                 ts_waterColors = new List<Vector3>(4096);
                 ts_waterLights = new List<Vector2>(4096);
                 ts_waterIndices = new List<uint>(6144);
+                ts_modelVerts = new List<Vector3>(1024); ts_modelUVs = new List<Vector3>(1024);
+                ts_modelColors = new List<Vector3>(1024); ts_modelLights = new List<Vector2>(1024);
+                ts_modelIndices = new List<uint>(3072);
             }
+            ts_modelVerts.Clear(); ts_modelUVs.Clear(); ts_modelColors.Clear(); ts_modelLights.Clear(); ts_modelIndices.Clear();
 
             // 2. Clear lists (memory is not deleted, just the counter is reset)
             ts_solidVerts.Clear();
@@ -272,7 +291,13 @@ namespace EarthBound.World
                         Vector3 wPos = Position + new Vector3(x, y, z);
                         Vector3i lPos = new Vector3i(x, y, z);
 
-                        if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+                        if (blockLogic.IsModel)
+                        {
+                            uint startV = (uint)ts_modelVerts.Count;
+                            blockLogic.GenerateModelVertices(this, lPos, wPos, ts_modelVerts, ts_modelUVs, ts_modelColors, ts_modelLights, ts_modelIndices, startV, world);
+                        }
+                        else if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+
                         {
                             int startV = ts_waterVerts.Count;
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_waterVerts, ts_waterUVs, ts_waterColors, ts_waterLights, world);
@@ -421,6 +446,11 @@ namespace EarthBound.World
                 waterVertexData = finalWaterVerts;
                 waterIndexData = finalWaterIndices;
                 HasFire = tHasFire;
+                this.threadModelVerts = new List<Vector3>(ts_modelVerts);
+                this.threadModelUVs = new List<Vector3>(ts_modelUVs);
+                this.threadModelColors = new List<Vector3>(ts_modelColors);
+                this.threadModelLights = new List<Vector2>(ts_modelLights);
+                this.threadModelIndices = new List<uint>(ts_modelIndices);
             }
         }
 
@@ -457,6 +487,29 @@ namespace EarthBound.World
 
                     if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
                     else iboWater.UpdateData(new List<uint>(waterIndexData));
+
+                    HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
+                    if (HasModelMesh)
+                    {
+                        if (modelVAO == null)
+                        {
+                            modelVAO = new VAO(); modelVAO.Bind();
+                            modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
+                            modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
+                            modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
+                            modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
+                            modelIBO = new IBO(threadModelIndices);
+                            modelVAO.Unbind();
+                        }
+                        else
+                        {
+                            modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
+                            modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
+                            modelIBO.UpdateData(threadModelIndices);
+                        }
+                        modelIndexCount = threadModelIndices.Count;
+
+                    }
                 }
             }
         }
@@ -484,5 +537,16 @@ namespace EarthBound.World
             iboWater.Bind();
             GL.DrawElements(PrimitiveType.Triangles, waterIndexData.Length, DrawElementsType.UnsignedInt, 0);
         }
+            public void RenderModels(ShaderProgram program)
+        {
+            if (!HasModelMesh || modelVAO == null) return;
+            Matrix4 modelMat = Matrix4.Identity; // Координаты уже мировые
+            GL.UniformMatrix4(GL.GetUniformLocation(program.ID, "model"), true, ref modelMat);
+            modelVAO.Bind();
+            modelIBO.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, modelIndexCount, DrawElementsType.UnsignedInt, 0);
+            modelVAO.Unbind();
+        }
     }
 }
+

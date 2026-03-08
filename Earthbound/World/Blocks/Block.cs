@@ -18,6 +18,10 @@ namespace EarthBound.World.Blocks
         public virtual string Description => "";
         public virtual bool IsItem => false;
         public virtual int Opacity => IsTransparent ? 0 : 15;
+
+        public virtual bool IsModel => false;
+        public virtual void GenerateModelVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, uint vertexOffset, WorldClass world) { }
+
         // --- НАСТРОЙКИ ДЛЯ РЕНДЕРА ПРЕДМЕТОВ ---
         public virtual float DropScale => IsItem || IsPlant ? 0.5f : 0.25f; // Размер на земле
         public virtual float HandScale => 0.85f; // Размер в руке

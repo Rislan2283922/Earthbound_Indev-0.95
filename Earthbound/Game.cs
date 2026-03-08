@@ -30,6 +30,7 @@ namespace EarthBound
         Dead,
         LicenseMenu, // <-- NEW
         DevMenu,
+        TomolkaOpen,
 
     }
 
@@ -388,7 +389,7 @@ namespace EarthBound
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
 
-            
+
 
             // Initialize Texture Array and Layers
             globalTextureArray = new TextureArray();
@@ -556,6 +557,17 @@ namespace EarthBound
             {
                 case GameState.Loading:
                     UpdateLoading();
+                    break;
+
+                case GameState.TomolkaOpen:
+                    // UI interaction logic is processed during render, 
+                    // here we only handle closing via keyboard
+                    if (KeyboardState.IsKeyPressed(Keys.Escape) || KeyboardState.IsKeyPressed(Keys.E))
+                    {
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
+                    }
                     break;
 
                 case GameState.Playing:
@@ -887,11 +899,12 @@ namespace EarthBound
                                         wData = world.GetBlockData(hit.BlockPos);
                                     }
 
-                                    // --- ПАРТИКЛЫ ЛОМАНИЯ ---
+                                    // --- BLOCK BREAK PARTICLES ---
                                     int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                     Vector3 blockColor = Vector3.One;
                                     if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
-                                    particleEmitter.EmitDebris(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), layer, blockColor, 40);
+
+                                    particleEmitter.EmitBlockBreak(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z), layer, blockColor);
 
                                     // ТЕПЕРЬ УДАЛЯЕМ БЛОК
                                     world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
@@ -986,7 +999,12 @@ namespace EarthBound
                                 inventory.ClearCrafting();
                                 return; // Выход, чтобы не поставить блок
                             }
-
+                            if (targetType == BlockType.TOMOLKA && !KeyboardState.IsKeyDown(Keys.LeftControl))
+                            {
+                                CurrentState = GameState.TomolkaOpen;
+                                CursorState = CursorState.Normal;
+                                return;
+                            }
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
                             if (current != null)
                             {
@@ -1270,7 +1288,7 @@ namespace EarthBound
 
                     break;
 
-               case GameState.WorkbenchOpen:
+                case GameState.WorkbenchOpen:
                     HandleInventoryInput();
                     if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
                     {
@@ -1694,10 +1712,12 @@ namespace EarthBound
                 case GameState.Paused:
                 case GameState.Dead:
                 case GameState.DevMenu:
+                case GameState.TomolkaOpen: // Added Tomolka state here to keep the world rendering
                     RenderGame();
                     if (CurrentState == GameState.Paused) RenderPauseMenu();
                     if (CurrentState == GameState.Dead) RenderDeathScreen();
                     if (CurrentState == GameState.DevMenu) devMenu.Render(uiRenderer, textRenderer, globalTextureArray, Size.X, Size.Y);
+                    if (CurrentState == GameState.TomolkaOpen) RenderTomolkaMenu(); // Draw Tomolka UI over the game
 
                     // --- F3 DEBUG INFO ---
                     if (showDebugInfo)
@@ -2300,7 +2320,7 @@ namespace EarthBound
 
                 // Рисуем иконку
                 uiRenderer.RenderQuadCustomVerts(iconVerts, worldIcons[w.FolderName], Vector3.One, 1f);
-                
+
 
 
                 // --- ФИКС ДЛИННОГО ИМЕНИ ---
@@ -2801,7 +2821,7 @@ namespace EarthBound
         private float GetMiningSpeed(BlockType tool, BlockType target)
         {
             // Temporary simple implementation to fix compilation
-            return 1.0f; 
+            return 1.0f;
         }
         private string FitTextToWidth(string text, float maxWidth, float scale)
         {
@@ -2818,6 +2838,21 @@ namespace EarthBound
             // Если текст длиннее, обрезаем и добавляем "..."
             return text.Substring(0, Math.Max(0, maxChars - 3)) + "...";
         }
+            private void RenderTomolkaMenu()
+        {
+            uiRenderer.Prepare();
+            // Darken background
+            uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.6f);
+
+            textRenderer.UpdateText("Tomolka Inventory (WIP)");
+            textRenderer.Render((Size.X / 2) - 200, 100, 1.0f, uiRenderer.GetProjection());
+
+            if (DrawButton("Back to Game", (Size.X - 300) / 2, 300, 300, 50))
+            {
+                CurrentState = GameState.Playing;
+                CursorState = CursorState.Grabbed;
+                camera.ResetMouse();
+            }
+        }
     }
 }
-
