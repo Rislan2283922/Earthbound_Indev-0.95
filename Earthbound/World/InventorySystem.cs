@@ -10,24 +10,27 @@ namespace EarthBound.World
         public int Count;
         public int MaxDurability;
         public int CurrentDurability;
-        public int Volume; // <--- ЛИТРЫ (до 1000)
-        public const int MAX_STACK = 64;
+        public int Volume;
+
+        // ВМЕСТО КОНСТАНТЫ ТЕПЕРЬ МЕТОД
+        public static int GetMaxStack(BlockType type)
+        {
+            if (type == BlockType.FLOUR) return 1000; // Мука стакается до 1000 грамм (1кг)
+            return 64; // Остальное по классике
+        }
 
         public ItemStack(BlockType type, int count)
         {
             Type = type;
             Count = count;
 
-            // Устанавливаем прочность
             if (type == BlockType.WOODEN_BUCKET || type == BlockType.WATER_WOODEN_BUCKET) { MaxDurability = 500; CurrentDurability = 500; }
             else if (type == BlockType.METAL_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET) { MaxDurability = 50000; CurrentDurability = 50000; }
             else { MaxDurability = 0; CurrentDurability = 0; }
 
-            // Базовый объем для полных ведер
             if (type == BlockType.WATER_WOODEN_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET) Volume = 1000;
             else Volume = 0;
         }
-
         public ItemStack() { }
     }
 
@@ -59,9 +62,9 @@ namespace EarthBound.World
             // 1. Пытаемся добавить в существующие стаки
             for (int i = 0; i < TOTAL_SIZE; i++)
             {
-                if (Slots[i] != null && Slots[i].Type == type && Slots[i].Count < ItemStack.MAX_STACK)
+                if (Slots[i] != null && Slots[i].Type == type && Slots[i].Count < ItemStack.GetMaxStack(type))
                 {
-                    int space = ItemStack.MAX_STACK - Slots[i].Count;
+                    int space = ItemStack.GetMaxStack(type) - Slots[i].Count;
                     int toAdd = Math.Min(space, count);
                     Slots[i].Count += toAdd;
                     count -= toAdd;

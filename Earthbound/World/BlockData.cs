@@ -46,6 +46,7 @@ namespace EarthBound.World
         WHEAT_EAR = 92,
         // MODELS - GARDEN
         TOMOLKA = 93,
+        FLOUR = 94,
     }
 
 

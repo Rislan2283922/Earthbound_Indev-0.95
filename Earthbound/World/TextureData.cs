@@ -145,6 +145,7 @@ namespace EarthBound.World
             AssignAll(BlockType.WHEAT_BLOCK, "blocks/garden/wheat_atlas.png");
             AssignAll(BlockType.WHEAT_SEED, "blocks/garden/wheat_seed.png");
             AssignAll(BlockType.WHEAT_EAR, "blocks/garden/wheat_ear.png");
+            AssignAll(BlockType.FLOUR, "utils/garden/flour_item.png");
         }
 
         private static void AssignAll(BlockType type, string path)

@@ -14,7 +14,7 @@ namespace EarthBound.World.Blocks
         public override bool IsTransparent => true;
         public override bool IsModel => true;
 
-        // Fix for magenta particles during digging
+        // FIX FOR MAGENTA PARTICLES DURING DIGGING
         public override int GetTextureLayer(Faces face, byte data)
         {
             return TextureData.TomolkaLayer;
@@ -22,8 +22,8 @@ namespace EarthBound.World.Blocks
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Reduced hitbox size to match the smaller model
-            return new List<AABB> { new AABB(new Vector3(-0.15f, -0.5f, -0.15f), new Vector3(0.15f, -0.1f, 0.15f)) };
+            // Hitbox adjusted for the GLB model
+            return new List<AABB> { new AABB(new Vector3(-0.25f, -0.5f, -0.25f), new Vector3(0.25f, 0.0f, 0.25f)) };
         }
 
         public override void GenerateModelVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, uint vertexOffset, WorldClass world)
@@ -31,14 +31,14 @@ namespace EarthBound.World.Blocks
             int texLayer = TextureData.TomolkaLayer;
             int shadowLayer = TextureData.ShadowLayer;
 
-            // Reduced model scale from 0.4f to 0.25f
-            ModelCache.LoadModel("assets/models/mortar_and_pestle.glb", 0.25f, new Vector3(0, -0.5f, 0));
+            // LOAD YOUR GLB FILE
+            ModelCache.LoadModel("assets/models/mortar_and_pestle.glb", 0.4f, new Vector3(0, -0.5f, 0));
 
             int sun = world.GetSunLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
             int blk = world.GetBlockLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
             Vector2 light = new Vector2(sun, blk);
 
-            // 1. BAKE THE MODEL ITSELF
+            // 1. BAKE THE GLB MODEL ITSELF
             for (int i = 0; i < ModelCache.Vertices.Count; i++)
             {
                 verts.Add(ModelCache.Vertices[i] + worldPos);
@@ -52,9 +52,9 @@ namespace EarthBound.World.Blocks
                 indices.Add(ModelCache.Indices[i] + vertexOffset);
             }
 
-            // 2. BAKE THE SHADOW
+            // 2. BAKE THE SHADOW UNDER THE MODEL
             uint sOff = (uint)verts.Count;
-            float s = 0.2f; // Reduced shadow size
+            float s = 0.35f;
             float sy = -0.49f; // Slightly above ground to prevent Z-fighting
 
             verts.Add(new Vector3(-s, sy, -s) + worldPos);
@@ -74,8 +74,8 @@ namespace EarthBound.World.Blocks
 
         public override void GenerateItemVertices(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors)
         {
-            // Flat icon for inventory
-            float s = 0.25f; // Reduced inventory icon size
+            // Flat 2D icon for the inventory
+            float s = 0.35f;
             int layer = TextureData.TechLayer;
             verts.Add(new Vector3(-s, -s, 0)); verts.Add(new Vector3(s, -s, 0));
             verts.Add(new Vector3(s, s, 0)); verts.Add(new Vector3(-s, s, 0));

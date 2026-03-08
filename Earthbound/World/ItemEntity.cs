@@ -163,7 +163,7 @@ namespace EarthBound.World
             if (other.Type != this.Type) return false;
             if (other.IsDead || this.IsDead) return false;
             if (this.MergeTimer < 1.0f || other.MergeTimer < 1.0f) return false;
-            if (this.Count + other.Count > ItemStack.MAX_STACK) return false;
+            if (this.Count + other.Count > ItemStack.GetMaxStack(this.Type)) return false;
 
             float dist = Vector3.Distance(this.Position, other.Position);
             if (dist < 1.0f)
