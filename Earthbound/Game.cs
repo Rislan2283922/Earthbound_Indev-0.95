@@ -31,6 +31,7 @@ namespace EarthBound
         LicenseMenu, // <-- NEW
         DevMenu,
         TomolkaOpen,
+        UIRedactor
 
     }
 
@@ -65,6 +66,7 @@ namespace EarthBound
         private double TIME_PER_TICK => 1.0 / Settings.TickRate; // ДИНАМИЧЕСКИЙ TPS
         public NotificationSystem notifSystem = new NotificationSystem();
         private DevMenu devMenu;
+        public UIEditor uiEditor;
 
         //нев хуета
         float currentStreamVol = 0f;
@@ -389,6 +391,7 @@ namespace EarthBound
 
         protected override void OnLoad()
         {
+            uiEditor = new UIEditor(this);
             base.OnLoad();
             Settings.Load();
             GL.Enable(EnableCap.DepthTest);
@@ -580,7 +583,6 @@ namespace EarthBound
                 case GameState.Loading:
                     UpdateLoading();
                     break;
-
                 case GameState.TomolkaOpen:
                     if (KeyboardState.IsKeyPressed(Keys.Escape) || KeyboardState.IsKeyPressed(Keys.E))
                     {
@@ -1951,6 +1953,9 @@ namespace EarthBound
                 case GameState.Loading:
                     RenderLoading();
                     break;
+                case GameState.UIRedactor:
+                    uiEditor.UpdateAndRender(uiRenderer, textRenderer, globalTextureArray, Size.X, Size.Y, (float)args.Time);
+                    break;
                 case GameState.Playing:
                 case GameState.InventoryOpen:
                 case GameState.WorkbenchOpen:
@@ -2353,6 +2358,15 @@ namespace EarthBound
             {
                 Close();
             }
+            if (Settings.DevModeEnabled)
+            {
+                if (DrawButton("UI REDACTOR", cx, startY + 180, 400, 50))
+                {
+                    CurrentState = GameState.UIRedactor;
+                    CursorState = CursorState.Normal;
+                }
+            }
+
 
             // --- КНОПКА ЛИЦЕНЗИЙ ---
             float docSize = 50;
@@ -2804,6 +2818,10 @@ namespace EarthBound
             {
                 devMenu.ProcessTextInput((char)e.Unicode);
             }
+            else if (CurrentState == GameState.UIRedactor)
+            {
+                uiEditor.ProcessTextInput((char)e.Unicode);
+            }
         }
 
         protected override void OnKeyDown(KeyboardKeyEventArgs e)
@@ -2817,6 +2835,11 @@ namespace EarthBound
             else if (CurrentState == GameState.DevMenu && e.Key == Keys.Backspace)
             {
                 devMenu.ProcessBackspace();
+            }
+            else if (CurrentState == GameState.UIRedactor)
+            {
+                if (e.Key == Keys.Backspace) uiEditor.ProcessBackspace();
+                if (e.Key == Keys.Delete) uiEditor.DeleteSelected(); // Удаление на кнопку Delete
             }
         }
 
