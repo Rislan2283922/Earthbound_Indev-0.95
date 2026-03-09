@@ -19,6 +19,9 @@
 </ItemGroup>
 
 <ItemGroup>
+  <None Update="assets\models\milstone.glb">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
   <None Update="assets\models\mortar_and_pestle.glb">
     <CopyToOutputDirectory>Always</CopyToOutputDirectory>
   </None>

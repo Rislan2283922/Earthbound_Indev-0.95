@@ -150,18 +150,21 @@ namespace EarthBound
         private ItemStack tomolkaInput;
         private ItemStack tomolkaOutput;
 
-        // --- НОВЫЕ ПЕРЕМЕННЫЕ ЖЕРНОВОВ ---
+        // --- ПЕРЕМЕННЫЕ ЖЕРНОВОВ че блять ---
         private float t_millRotation = 0f;
+        private float t_millVelocity = 0f; // Инерция
         private float t_seedsInside = 0f;
         private float t_flourInside = 0f;
-        private float t_spilledFlour = 0f;
-        private float t_flourFraction = 0f; // Для точного накопления муки
+        private float t_flourFraction = 0f;
         private bool t_draggingHandle = false;
         private float t_prevAngle = 0f;
 
-        private class MillParticle { public Vector2 Pos; public Vector2 Vel; public float Life; public float MaxLife; public float Size; }
-        private List<MillParticle> t_millParticles = new List<MillParticle>();
+        private float t_grindSoundTimer = 0f;
+        private float t_powderSoundTimer = 0f;
 
+        // Структура для брызг (декалей) муки
+        private class FlourSplat { public Vector2 Pos; public float Size; public float Rotation; public float Amount; }
+        private List<FlourSplat> t_splats = new List<FlourSplat>();
 
         public Game(int width, int height)
     : base(GameWindowSettings.Default, new NativeWindowSettings()
@@ -595,26 +598,23 @@ namespace EarthBound
 
                     float sw = Size.X; float sh = Size.Y;
                     float cx = sw / 2; float cy = sh / 2;
-
                     float millRadius = 160f;
                     float handleRadius = 25f;
 
                     // 1. АВТО-ЗАГРУЗКА СЕМЕЧЕК
-                    // Если положили семечки, они сразу падают в жернова (с иллюзией того, что они исчезли из слота)
                     if (tomolkaInput != null && tomolkaInput.Type == BlockType.WHEAT_SEED)
                     {
-                        t_seedsInside += tomolkaInput.Count * 25f; // 1 семечка дает 25 "сырья" для муки
+                        t_seedsInside += tomolkaInput.Count * 25f;
                         tomolkaInput = null;
-                        audio.PlayPlaceSound(BlockType.DIRT, camera.position); // Звук засыпания
+                        audio.PlayPlaceSound(BlockType.DIRT, camera.position);
                     }
                     else if (tomolkaInput != null)
                     {
-                        // Если сунули что-то другое, выплевываем обратно
                         world.SpawnItem(camera.position, tomolkaInput.Type, tomolkaInput.Count);
                         tomolkaInput = null;
                     }
 
-                    // 2. ВРАЩЕНИЕ РУЧКИ
+                    // 2. ВРАЩЕНИЕ РУЧКИ С ИНЕРЦИЕЙ
                     Vector2 handlePos = new Vector2(
                         cx + MathF.Cos(t_millRotation) * (millRadius - 30f),
                         cy + MathF.Sin(t_millRotation) * (millRadius - 30f)
@@ -633,86 +633,110 @@ namespace EarthBound
                     {
                         float currAngle = MathF.Atan2(mPos.Y - cy, mPos.X - cx);
                         float deltaAngle = currAngle - t_prevAngle;
-
-                        // Защита от резкого скачка угла при переходе через -PI / PI
                         if (deltaAngle > MathF.PI) deltaAngle -= 2 * MathF.PI;
                         if (deltaAngle < -MathF.PI) deltaAngle += 2 * MathF.PI;
 
-                        t_millRotation += deltaAngle;
+                        t_millVelocity = deltaAngle / dt_t;
                         t_prevAngle = currAngle;
+                    }
 
-                        float rotationSpeed = MathF.Abs(deltaAngle);
+                    // Применяем скорость и легкое трение
+                    t_millRotation += t_millVelocity * dt_t;
+                    t_millVelocity *= 0.95f; // Плавная остановка
 
-                        // Процесс перемалывания
-                        if (rotationSpeed > 0 && t_seedsInside > 0)
+                    float rotationSpeed = MathF.Abs(t_millVelocity);
+
+                    // 3. ПЕРЕМАЛЫВАНИЕ И БРЫЗГИ МУКИ
+                    if (rotationSpeed > 0.5f && t_seedsInside > 0)
+                    {
+                        float grindAmount = rotationSpeed * dt_t * 12.0f;
+                        grindAmount = Math.Min(grindAmount, t_seedsInside);
+
+                        t_seedsInside -= grindAmount;
+                        t_flourInside += grindAmount * 0.4f;
+                        float spillAmount = grindAmount * 0.6f;
+
+                        // Спавн "брызг" муки вокруг (вместо скучного круга)
+                        if (spillAmount > 0 && new Random().NextDouble() < 0.4)
                         {
-                            float grindAmount = rotationSpeed * 12.0f; // Скорость помола
-                            grindAmount = Math.Min(grindAmount, t_seedsInside);
+                            float spawnAngle = (float)new Random().NextDouble() * MathF.PI * 2;
+                            float spawnDist = millRadius + 5f + (float)new Random().NextDouble() * 50f;
 
-                            t_seedsInside -= grindAmount;
-                            t_flourInside += grindAmount * 0.4f; // Мука в дырке
-                            t_spilledFlour += grindAmount * 0.6f; // Мука рассыпается по бокам
-
-                            // Спавн партиклов муки (пыль)
-                            if (new Random().NextDouble() < 0.4)
+                            t_splats.Add(new FlourSplat
                             {
-                                float spawnAngle = (float)new Random().NextDouble() * MathF.PI * 2;
-                                float spawnDist = millRadius - 10f;
-                                t_millParticles.Add(new MillParticle
-                                {
-                                    Pos = new Vector2(cx + MathF.Cos(spawnAngle) * spawnDist, cy + MathF.Sin(spawnAngle) * spawnDist),
-                                    Vel = new Vector2(MathF.Cos(spawnAngle) * 40f, MathF.Sin(spawnAngle) * 40f),
-                                    Life = 0.8f,
-                                    MaxLife = 0.8f,
-                                    Size = 6f + (float)new Random().NextDouble() * 8f
-                                });
-                            }
+                                Pos = new Vector2(cx + MathF.Cos(spawnAngle) * spawnDist, cy + MathF.Sin(spawnAngle) * spawnDist),
+                                Size = 15f + (float)new Random().NextDouble() * 30f,
+                                Rotation = (float)new Random().NextDouble() * MathF.PI * 2f,
+                                Amount = spillAmount * 4f
+                            });
+                        }
 
-                            // Звук перемалывания (камень о камень)
-                            if (new Random().NextDouble() < 0.15) audio.PlayHitSound("stone", camera.position);
+                        // Звук перемалывания (камень)
+                        t_grindSoundTimer -= dt_t;
+                        if (t_grindSoundTimer <= 0)
+                        {
+                            float pitch = Math.Clamp(0.5f + (rotationSpeed / 15f), 0.6f, 1.8f);
+                            float volume = Math.Clamp(rotationSpeed / 10f, 0.1f, 1.0f);
+                            audio.PlayUISound("assets/audio/footsteps/stone/1.ogg", pitch, volume * 0.6f);
+                            t_grindSoundTimer = 0.25f / Math.Max(1f, rotationSpeed * 0.3f);
                         }
                     }
 
-                    // 3. ОБНОВЛЕНИЕ ПАРТИКЛОВ
-                    for (int i = t_millParticles.Count - 1; i >= 0; i--)
-                    {
-                        t_millParticles[i].Pos += t_millParticles[i].Vel * dt_t;
-                        t_millParticles[i].Life -= dt_t;
-                        if (t_millParticles[i].Life <= 0) t_millParticles.RemoveAt(i);
-                    }
-
-                    // 4. СБОР МУКИ МЫШКОЙ (Провести ЛКМ по рассыпанной муке)
+                    // 4. СБОР МУКИ МЫШКОЙ (ЗВУК ПУДРЫ)
                     bool isCollecting = mouse_t.IsButtonDown(MouseButton.Left) && !t_draggingHandle;
-                    if (isCollecting && t_spilledFlour > 0)
+                    if (isCollecting)
                     {
-                        float distToCenter = Vector2.Distance(mPos, new Vector2(cx, cy));
+                        float mouseSpeed = mouse_t.Delta.Length / dt_t;
+                        bool collectedSomething = false;
 
-                        // Если мышка вокруг жерновов (где рассыпана мука)
-                        if (distToCenter > millRadius && distToCenter < millRadius + 120f)
+                        for (int i = t_splats.Count - 1; i >= 0; i--)
                         {
-                            float collectRate = 400f * dt_t;
-                            float collected = Math.Min(collectRate, t_spilledFlour);
-
-                            int currentOutput = tomolkaOutput != null ? tomolkaOutput.Count : 0;
-                            int spaceLeft = 1000 - currentOutput;
-
-                            if (spaceLeft > 0)
+                            var splat = t_splats[i];
+                            if (Vector2.Distance(mPos, splat.Pos) < splat.Size + 30f)
                             {
-                                float toAdd = Math.Min(collected, spaceLeft);
-                                t_spilledFlour -= toAdd;
-                                t_flourFraction += toAdd;
+                                float collectRate = 400f * dt_t;
+                                float grabbed = Math.Min(collectRate, splat.Amount);
+                                splat.Amount -= grabbed;
+                                splat.Size -= grabbed * 0.15f; // Пятно уменьшается
 
-                                int wholeFlour = (int)t_flourFraction;
-                                if (wholeFlour > 0)
-                                {
-                                    if (tomolkaOutput == null) tomolkaOutput = new ItemStack(BlockType.FLOUR, wholeFlour);
-                                    else tomolkaOutput.Count += wholeFlour;
-                                    t_flourFraction -= wholeFlour;
-                                }
+                                t_flourFraction += grabbed;
+                                collectedSomething = true;
 
-                                if (new Random().NextDouble() < 0.1) audio.PlayFootstep("sand", camera.position, 0.4f);
+                                if (splat.Amount <= 0 || splat.Size <= 0) t_splats.RemoveAt(i);
                             }
                         }
+
+                        if (collectedSomething)
+                        {
+                            int wholeFlour = (int)t_flourFraction;
+                            if (wholeFlour > 0)
+                            {
+                                int currentOutput = tomolkaOutput != null ? tomolkaOutput.Count : 0;
+                                int spaceLeft = 1000 - currentOutput;
+                                int toAdd = Math.Min(wholeFlour, spaceLeft);
+
+                                if (toAdd > 0)
+                                {
+                                    if (tomolkaOutput == null) tomolkaOutput = new ItemStack(BlockType.FLOUR, toAdd);
+                                    else tomolkaOutput.Count += toAdd;
+                                    t_flourFraction -= toAdd;
+                                }
+                            }
+
+                            // Зацикленный звук пудры, зависящий от скорости мыши
+                            t_powderSoundTimer -= dt_t;
+                            if (t_powderSoundTimer <= 0)
+                            {
+                                float pitch = Math.Clamp(0.8f + (mouseSpeed / 2000f), 0.8f, 1.5f);
+                                float volume = Math.Clamp(mouseSpeed / 800f, 0.2f, 1.0f);
+                                audio.PlayUISound("assets/audio/sfx/garden/powder.ogg", pitch, volume);
+                                t_powderSoundTimer = 0.8f; // Звук идет 3 сек, но мы наслаиваем его для бесшовности
+                            }
+                        }
+                    }
+                    else
+                    {
+                        t_powderSoundTimer = 0f; // Сбрасываем таймер, чтобы при клике звук заиграл мгновенно
                     }
 
                     HandleTomolkaInventoryInput();
@@ -1149,16 +1173,10 @@ namespace EarthBound
                             }
                             if (targetType == BlockType.TOMOLKA && !KeyboardState.IsKeyDown(Keys.LeftControl))
                             {
-                                CurrentState = GameState.TomolkaOpen;
-                                CursorState = CursorState.Normal;
-                                activeTomolkaPos = hit.BlockPos;
-                                t_millRotation = 0f;
-                                t_seedsInside = 0f;
-                                t_flourInside = 0f;
-                                t_spilledFlour = 0f;
-                                t_flourFraction = 0f;
-                                t_draggingHandle = false;
-                                t_millParticles.Clear();
+                                t_millRotation = 0f; t_millVelocity = 0f;
+                                t_seedsInside = 0f; t_flourInside = 0f;
+                                t_flourFraction = 0f; t_draggingHandle = false;
+                                t_splats.Clear();
                                 return;
                             }
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
@@ -3021,37 +3039,26 @@ namespace EarthBound
             float sw = Size.X; float sh = Size.Y;
             float cx = sw / 2; float cy = sh / 2;
 
-            // Затенение игры
             uiRenderer.DrawRect(0, 0, sw, sh, new Vector3(0, 0, 0), 0.6f);
 
-            // Размеры окна
             float winW = 860; float winH = 540;
             float winX = cx - winW / 2; float winY = cy - winH / 2;
 
-            // 1. ФОН ОКНА (Земля menu_bg)
             uiRenderer.RenderQuad(winX, winY, winW, winH, uiRenderer.TexBackground, new Vector3(0.6f), 1.0f, new Vector2(winW / 64f, winH / 64f));
-
-            // 2. РАМКА ОКНА (panel_medium.png)
             uiRenderer.RenderQuad(winX, winY, winW, winH, uiRenderer.TexPanelMedium, Vector3.One, 1.0f, new Vector2(1, 1));
 
-            textRenderer.UpdateText("Millstone");
+            textRenderer.UpdateText("Milstone");
             textRenderer.Render(cx - 70, winY + 25, 0.6f, uiRenderer.GetProjection());
 
-            // --- СЛОТЫ ---
             float slotSize = 80;
             float inX = winX + 70; float inY = cy - slotSize / 2;
             float outX = winX + winW - 70 - slotSize; float outY = cy - slotSize / 2;
 
-            // ИНПУТ (Левый)
             textRenderer.UpdateText("Input (Seeds)");
             textRenderer.Render(inX - 25, inY - 30, 0.4f, uiRenderer.GetProjection());
-
-            // Нарисуем стрелочку вниз над слотом (текстом V)
             textRenderer.UpdateText("V");
             textRenderer.Render(inX + 30, inY - 60, 0.6f, uiRenderer.GetProjection());
-
             uiRenderer.RenderQuad(inX, inY, slotSize, slotSize, uiRenderer.TexSlot, Vector3.One, 1.0f, new Vector2(1, 1));
-
             if (tomolkaInput != null)
             {
                 uiRenderer.RenderIcon3D(inX + 10, inY + 10, slotSize - 20, tomolkaInput.Type, globalTextureArray);
@@ -3059,16 +3066,11 @@ namespace EarthBound
                 textRenderer.Render(inX + 5, inY + 5, 0.5f, uiRenderer.GetProjection());
             }
 
-            // АУТПУТ (Правый)
             textRenderer.UpdateText("Output (Flour)");
             textRenderer.Render(outX - 25, outY - 30, 0.4f, uiRenderer.GetProjection());
-
-            // Стрелочка вниз
             textRenderer.UpdateText("V");
             textRenderer.Render(outX + 30, outY - 60, 0.6f, uiRenderer.GetProjection());
-
             uiRenderer.RenderQuad(outX, outY, slotSize, slotSize, uiRenderer.TexSlot, Vector3.One, 1.0f, new Vector2(1, 1));
-
             if (tomolkaOutput != null)
             {
                 uiRenderer.RenderIcon3D(outX + 10, outY + 10, slotSize - 20, tomolkaOutput.Type, globalTextureArray);
@@ -3076,53 +3078,47 @@ namespace EarthBound
                 textRenderer.Render(outX + 5, outY + 5, 0.4f, uiRenderer.GetProjection());
             }
 
-            // --- ЖЕРНОВА (Рисуем без текстур, кругами) ---
+            // --- ЖЕРНОВА ---
             float millRadius = 160f;
             float holeRadius = 35f;
 
-            // 1. Рассыпанная мука по бокам (чем больше, тем больше радиус)
-            if (t_spilledFlour > 0)
+            // 1. Брызги муки (Сплаттеры) вокруг жерновов
+            foreach (var splat in t_splats)
             {
-                float spillRadius = millRadius + Math.Min(t_spilledFlour / 4f, 80f);
-                uiRenderer.DrawCircle(cx, cy, spillRadius, new Vector3(0.9f, 0.9f, 0.85f), 0.7f); // Цвет муки
+                float alpha = Math.Min(1.0f, splat.Amount / 15f);
+                uiRenderer.DrawTexturedCircle(splat.Pos.X, splat.Pos.Y, splat.Size, uiRenderer.TexFlour, Vector3.One, alpha, splat.Rotation);
             }
 
-            // 2. Основание жерновов (тень/нижний камень)
-            uiRenderer.DrawCircle(cx + 6, cy + 6, millRadius, new Vector3(0.25f, 0.25f, 0.25f), 1.0f);
+            // 2. Основание жерновов (тень)
+            uiRenderer.DrawTexturedCircle(cx + 8, cy + 8, millRadius, uiRenderer.TexStone, new Vector3(0.3f), 1.0f, 0f);
 
-            // 3. Верхний камень жерновов
-            uiRenderer.DrawCircle(cx, cy, millRadius, new Vector3(0.55f, 0.55f, 0.55f), 1.0f);
+            // 3. Верхний вращающийся камень
+            uiRenderer.DrawTexturedCircle(cx, cy, millRadius, uiRenderer.TexStone, Vector3.One, 1.0f, t_millRotation);
 
-            // 4. Отверстие по центру
-            uiRenderer.DrawCircle(cx, cy, holeRadius, new Vector3(0.1f, 0.1f, 0.1f), 1.0f);
+            // 4. Отверстие по центру (тень)
+            uiRenderer.DrawCircle(cx, cy, holeRadius, new Vector3(0.05f), 1.0f);
 
-            // 5. Семечки внутри отверстия
+            // 5. Семечки внутри отверстия (Вращаются медленнее)
             if (t_seedsInside > 0)
             {
-                float seedRad = Math.Min(holeRadius * 0.8f, (t_seedsInside / 100f) * holeRadius);
-                uiRenderer.DrawCircle(cx, cy, Math.Max(seedRad, 10f), new Vector3(0.8f, 0.6f, 0.2f), 1.0f);
+                float seedRad = Math.Min(holeRadius * 0.9f, (t_seedsInside / 100f) * holeRadius);
+                uiRenderer.DrawTexturedCircle(cx, cy, seedRad, uiRenderer.TexSeeds, Vector3.One, 1.0f, t_millRotation * 0.4f);
             }
 
-            // 6. Мука внутри отверстия (появляется поверх семечек)
+            // 6. Мука внутри отверстия (Покрывает семечки)
             if (t_flourInside > 0)
             {
                 float flourRad = Math.Min(holeRadius * 0.95f, (t_flourInside / 200f) * holeRadius);
-                uiRenderer.DrawCircle(cx, cy, flourRad, new Vector3(0.95f, 0.95f, 0.9f), 0.9f);
+                uiRenderer.DrawTexturedCircle(cx, cy, flourRad, uiRenderer.TexFlour, Vector3.One, 0.9f, -t_millRotation * 0.2f);
             }
 
-            // 7. Ручка для вращения
+            // 7. Ручка (Деревянная)
             Vector2 handlePos = new Vector2(
                 cx + MathF.Cos(t_millRotation) * (millRadius - 30f),
                 cy + MathF.Sin(t_millRotation) * (millRadius - 30f)
             );
-            uiRenderer.DrawCircle(handlePos.X + 3, handlePos.Y + 3, 20f, new Vector3(0.2f, 0.1f, 0.05f), 1.0f); // Тень ручки
-            uiRenderer.DrawCircle(handlePos.X, handlePos.Y, 20f, new Vector3(0.6f, 0.4f, 0.2f), 1.0f); // Деревянная ручка
-
-            // 8. Пыль от муки (Партиклы)
-            foreach (var p in t_millParticles)
-            {
-                uiRenderer.DrawCircle(p.Pos.X, p.Pos.Y, p.Size, new Vector3(0.95f, 0.95f, 0.9f), p.Life / p.MaxLife * 0.6f);
-            }
+            uiRenderer.DrawTexturedCircle(handlePos.X + 4, handlePos.Y + 4, 20f, uiRenderer.TexWood, new Vector3(0.3f), 1.0f, t_millRotation); // Тень
+            uiRenderer.DrawTexturedCircle(handlePos.X, handlePos.Y, 20f, uiRenderer.TexWood, Vector3.One, 1.0f, t_millRotation); // Сама ручка
 
             // --- ХОТБАР ВНИЗУ ---
             float scale = 3.0f;

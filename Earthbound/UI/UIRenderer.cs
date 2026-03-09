@@ -29,6 +29,11 @@ namespace EarthBound.UI
         public Texture TexPanelMedium;
         public Texture TexArrow;
 
+        public Texture TexWood;
+        public Texture TexStone;
+        public Texture TexFlour;
+        public Texture TexSeeds;
+
         // Removed TexAtlas as we use TextureArray passed in
 
         public Texture TexHeartFull;
@@ -59,7 +64,10 @@ namespace EarthBound.UI
             TexPanelMedium = new Texture("ui/HUD/panels/panel_medium.png");
             TexSliderTrack = new Texture("ui/sliders/slider_track.png");
             TexSliderHandle = new Texture("ui/sliders/slider_handle.png");
-
+            TexWood = new Texture("utils/ui_textures/wood.jpg");
+            TexStone = new Texture("utils/ui_textures/stone.jpg");
+            TexFlour = new Texture("utils/garden/flour.png");
+            TexSeeds = new Texture("utils/garden/wheat_seeds_texture.png");
             TexHeartFull = new Texture("UI/HUD/hp/heart_full.png");
             TexHeartHalf = new Texture("UI/HUD/hp/heart_half.png");
             TexHeartEmpty = new Texture("UI/HUD/hp/heart_empty.png");
@@ -128,7 +136,7 @@ namespace EarthBound.UI
             else GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Length * sizeof(float), verts, BufferUsageHint.DynamicDraw);
 
             GL.BindVertexArray(vao);
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
@@ -150,7 +158,7 @@ namespace EarthBound.UI
             array.Bind();
 
             GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
-            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, verts.Length * sizeof(float), verts);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Length * sizeof(float), verts, BufferUsageHint.DynamicDraw);
 
             GL.BindVertexArray(vao);
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
@@ -254,6 +262,52 @@ namespace EarthBound.UI
             DrawRect(x, y, barW * progress, barH, new Vector3(0, 1, 0), 1.0f);
         }
 
+        public void DrawTexturedCircle(float cx, float cy, float radius, Texture tex, Vector3 color, float alpha, float rotation = 0f)
+        {
+            Prepare();
+            uiShader.Bind();
+            GL.Disable(EnableCap.DepthTest);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTexture"), 0);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 0);
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
+
+            GL.ActiveTexture(TextureUnit.Texture0);
+            if (tex != null) tex.Bind();
+            else GL.BindTexture(TextureTarget.Texture2D, whiteTextureID);
+
+            int segments = 32; // Качество круга
+            float[] verts = new float[(segments + 2) * 5];
+
+            verts[0] = cx; verts[1] = cy;
+            verts[2] = 0.5f; verts[3] = 0.5f; verts[4] = 0.0f; // Центр текстуры
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float angle = i * MathF.PI * 2f / segments;
+                float px = cx + MathF.Cos(angle) * radius;
+                float py = cy + MathF.Sin(angle) * radius;
+
+                // Вращение UV координат
+                float uvX = 0.5f + MathF.Cos(angle - rotation) * 0.5f;
+                float uvY = 0.5f + MathF.Sin(angle - rotation) * 0.5f;
+
+                int idx = (i + 1) * 5;
+                verts[idx] = px;
+                verts[idx + 1] = py;
+                verts[idx + 2] = uvX;
+                verts[idx + 3] = uvY;
+                verts[idx + 4] = 0.0f;
+            }
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Length * sizeof(float), verts, BufferUsageHint.DynamicDraw);
+
+            GL.BindVertexArray(vao);
+            GL.DrawArrays(PrimitiveType.TriangleFan, 0, segments + 2);
+            GL.BindVertexArray(0);
+        }
         public void RenderHearts(float currentHP, float maxHP, float screenW, float screenH)
         {
             float scale = 3.0f;
