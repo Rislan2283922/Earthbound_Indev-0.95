@@ -26,6 +26,7 @@ namespace EarthBound.UI
         public Texture TexInventoryGrid; // Warning was here, unused, but kept for compatibility
         public Texture TexSlot;
         public Texture TexPanelBig;
+        public Texture TexPanelMedium;
         public Texture TexArrow;
 
         // Removed TexAtlas as we use TextureArray passed in
@@ -55,7 +56,7 @@ namespace EarthBound.UI
             TexHotbar = new Texture("UI/HUD/inventory/hotbar.png");
             TexSlot = new Texture("UI/HUD/inventory/slot.png");
             TexPanelBig = new Texture("UI/HUD/panels/panel_big.png");
-
+            TexPanelMedium = new Texture("ui/HUD/panels/panel_medium.png");
             TexSliderTrack = new Texture("ui/sliders/slider_track.png");
             TexSliderHandle = new Texture("ui/sliders/slider_handle.png");
 
@@ -185,7 +186,7 @@ namespace EarthBound.UI
             GL.DrawElements(PrimitiveType.Triangles, 6, DrawElementsType.UnsignedInt, 0);
             GL.BindVertexArray(0);
         }
-        private void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
+        public void RenderQuad(float x, float y, float w, float h, Texture texture, Vector3 color, float alpha, Vector2 tiling)
         {
             // Standard 2D quad, Z layer = 0
             float[] verts = {
@@ -195,6 +196,18 @@ namespace EarthBound.UI
                 x,     y + h,   0.0f * tiling.X, 0.0f * tiling.Y, 0.0f
             };
             RenderQuadCustomVerts(verts, texture, color, alpha);
+        }
+
+        // --- МЕТОД ДЛЯ РИСОВАНИЯ КРУГОВ (ЖЕРНОВА) ---
+        public void DrawCircle(float cx, float cy, float radius, Vector3 color, float alpha)
+        {
+            Prepare();
+            // Рисуем круг горизонтальными линиями (как в UI редакторе)
+            for (float dy = -radius; dy <= radius; dy += 2f)
+            {
+                float dx = radius * MathF.Sqrt(Math.Max(0, 1f - (dy * dy) / (radius * radius)));
+                DrawRect(cx - dx, cy + dy, dx * 2, 2.5f, color, alpha);
+            }
         }
 
         public void Prepare()
