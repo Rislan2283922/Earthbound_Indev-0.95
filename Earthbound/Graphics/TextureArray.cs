@@ -232,5 +232,53 @@ namespace EarthBound.Graphics
             }
             return data;
         }
+            public int LoadLayerFromMemory(string normalizedKey, byte[] fileData)
+        {
+            string key = normalizedKey.ToLowerInvariant();
+            if (_textureLayers.TryGetValue(key, out int layer)) return layer;
+
+            if (_currentLayerCount >= MAX_LAYERS)
+            {
+                Console.WriteLine($"[TEXTURE ARRAY CRITICAL] Max layers ({MAX_LAYERS}) exceeded. Returning 0.");
+                return 0;
+            }
+
+            try
+            {
+                using (MemoryStream stream = new MemoryStream(fileData))
+                {
+                    StbImage.stbi_set_flip_vertically_on_load(1);
+                    ImageResult image = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
+
+                    byte[] finalData = image.Data;
+
+                    if (image.Width != WIDTH || image.Height != HEIGHT)
+                    {
+                        finalData = ResizePixels(image.Data, image.Width, image.Height, WIDTH, HEIGHT);
+                    }
+
+                    int newLayerIndex = _currentLayerCount;
+
+                    GL.TexSubImage3D(
+                        TextureTarget.Texture2DArray,
+                        0, 0, 0, newLayerIndex,
+                        WIDTH, HEIGHT, 1,
+                        PixelFormat.Rgba,
+                        PixelType.UnsignedByte,
+                        finalData
+                    );
+
+                    _textureLayers[key] = newLayerIndex;
+                    _currentLayerCount++;
+
+                    return newLayerIndex;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TEXTURE LOAD FAILED FROM MEMORY] {key}: {ex.Message}");
+                return 0;
+            }
+        }
     }
 }

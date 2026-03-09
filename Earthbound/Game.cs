@@ -414,8 +414,8 @@ namespace EarthBound
             // Initialize Texture Array and Layers
             globalTextureArray = new TextureArray();
             TextureData.InitLayers(globalTextureArray);
-            // --- NEW: INITIALIZE BLOCKS MANAGER ---
-            EarthBound.World.Blocks.BlocksManager.Initialize();
+            // --- ПЕРЕДАЕМ ТЕКСТУРНЫЙ МАССИВ В БЛОКИ ПРИ ИНИЦИАЛИЗАЦИИ ---
+            EarthBound.World.Blocks.BlocksManager.Initialize(globalTextureArray);
             handItemEntity = new ItemEntity(Vector3.Zero, BlockType.DIRT);
             // Инициализация трещин
             crackVAO = new VAO();

@@ -30,7 +30,7 @@ namespace EarthBound.World.Blocks
 
 
         protected List<AABB> CachedBoundingBoxes = null;
-        public virtual void Initialize() { }
+        public virtual void Initialize(TextureArray texArray) { }
 
         // Генерация для МИРА (Чанков)
         public virtual void GenerateTerrainVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos,

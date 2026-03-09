@@ -1,6 +1,7 @@
 ﻿using OpenTK.Mathematics;
 using System.Collections.Generic;
 using EarthBound.Graphics.Model;
+using EarthBound.Graphics;
 
 namespace EarthBound.World.Blocks
 {
@@ -14,42 +15,51 @@ namespace EarthBound.World.Blocks
         public override bool IsTransparent => true;
         public override bool IsModel => true;
 
-        // FIX FOR MAGENTA PARTICLES DURING DIGGING
+        // We store the loaded model here
+        private CachedModel _model;
+
+        // THIS METHOD IS CALLED ONLY ONCE AT GAME STARTUP
+        public override void Initialize(TextureArray texArray)
+        {
+            // Pass the path to the .glb file (texture is now extracted directly from it!)
+            _model = ModelCache.LoadModel("assets/models/mortar_and_pestle.glb", 0.4f, new Vector3(0, -0.5f, 0), texArray);
+        }
+
         public override int GetTextureLayer(Faces face, byte data)
         {
-            return TextureData.TomolkaLayer;
+            // Return the texture layer extracted from the GLB file
+            return _model != null ? _model.TextureLayer : TextureData.TomolkaLayer;
         }
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Hitbox adjusted for the GLB model
             return new List<AABB> { new AABB(new Vector3(-0.25f, -0.5f, -0.25f), new Vector3(0.25f, 0.0f, 0.25f)) };
         }
 
+        // THIS METHOD BUILDS THE CHUNK (IT IS NOW SUPER FAST)
         public override void GenerateModelVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, uint vertexOffset, WorldClass world)
         {
-            int texLayer = TextureData.TomolkaLayer;
-            int shadowLayer = TextureData.ShadowLayer;
+            if (_model == null) return;
 
-            // LOAD YOUR GLB FILE
-            ModelCache.LoadModel("assets/models/mortar_and_pestle.glb", 0.4f, new Vector3(0, -0.5f, 0));
+            int texLayer = _model.TextureLayer; // Embedded texture layer
+            int shadowLayer = TextureData.ShadowLayer;
 
             int sun = world.GetSunLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
             int blk = world.GetBlockLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
             Vector2 light = new Vector2(sun, blk);
 
-            // 1. BAKE THE GLB MODEL ITSELF
-            for (int i = 0; i < ModelCache.Vertices.Count; i++)
+            // 1. BAKE THE MODEL ITSELF
+            for (int i = 0; i < _model.Vertices.Count; i++)
             {
-                verts.Add(ModelCache.Vertices[i] + worldPos);
-                uvs.Add(new Vector3(ModelCache.UVs[i].X, ModelCache.UVs[i].Y, texLayer));
+                verts.Add(_model.Vertices[i] + worldPos);
+                uvs.Add(new Vector3(_model.UVs[i].X, _model.UVs[i].Y, texLayer));
                 colors.Add(Vector3.One);
                 lights.Add(light);
             }
 
-            for (int i = 0; i < ModelCache.Indices.Count; i++)
+            for (int i = 0; i < _model.Indices.Count; i++)
             {
-                indices.Add(ModelCache.Indices[i] + vertexOffset);
+                indices.Add(_model.Indices[i] + vertexOffset);
             }
 
             // 2. BAKE THE SHADOW UNDER THE MODEL
