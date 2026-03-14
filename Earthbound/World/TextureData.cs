@@ -17,6 +17,7 @@ namespace EarthBound.World
         public static int TomolkaLayer;
         public static int ShadowLayer;
         public static int SackFlourLayer;
+        public static int SkinLayer;
 
         static TextureData()
         {
@@ -175,6 +176,7 @@ namespace EarthBound.World
 
         public static void InitLayers(TextureArray array)
         {
+            SkinLayer = array.GetOrLoadLayer("textures/entity/player_default/skin.png");
             TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
             TomolkaLayer = array.GetOrLoadLayer("models/tomolka.png");
             ShadowLayer = array.GetOrLoadLayer("models/shadow.png");

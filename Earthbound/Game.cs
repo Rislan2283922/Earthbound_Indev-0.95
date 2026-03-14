@@ -132,6 +132,8 @@ namespace EarthBound
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
         float handSwing = 0.0f;
+        float smoothHandVelocityY = 0.0f; // Для подлета предмета при падении
+        float handLandPunch = 0.0f;       // Резкий толчок вниз при приземлении
         float playerHealth = 20.0f;
         // --- ДЛЯ ТРЕЩИН ---
         VAO crackVAO;
@@ -577,6 +579,10 @@ namespace EarthBound
                 handSwing -= dt * 5.0f;
                 if (handSwing < 0) handSwing = 0;
             }
+            // Плавное следование за вертикальной скоростью игрока (для прыжков и падений)
+            smoothHandVelocityY = MathHelper.Lerp(smoothHandVelocityY, camera.velocity.Y, dt * 10.0f);
+            // Затухание удара об землю
+            if (handLandPunch > 0) handLandPunch = MathHelper.Lerp(handLandPunch, 0, dt * 15.0f);
 
             // Inventory logic
             if (CurrentState == GameState.InventoryOpen)
@@ -856,6 +862,10 @@ namespace EarthBound
                         // 4. ЗВУК ПРИЗЕМЛЕНИЯ
                         if (camera.JustLanded)
                         {
+                            // Визуальный толчок при приземлении
+                            handLandPunch = 1.0f;
+                            camera.fallDip = Math.Min(Math.Abs(camera.velocity.Y) * 0.02f, 0.4f);
+
                             camera.JustLanded = false;
                             Vector3 below = camera.position - Vector3.UnitY * 1.6f;
                             BlockType bLand = world.GetBlock(below);
@@ -2094,51 +2104,87 @@ namespace EarthBound
 
             // Рендер руки
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
-            if (held != null && CurrentState == GameState.Playing)
+            if (CurrentState == GameState.Playing)
             {
-                GL.Clear(ClearBufferMask.DepthBufferBit); // Очищаем глубину, чтобы рука была поверх мира
+                GL.Clear(ClearBufferMask.DepthBufferBit);
 
                 Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
+                // --- ПРОЦЕДУРНЫЕ АНИМАЦИИ ---
                 float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
+
+                // Дыхание/Ходьба (восьмерка)
+                float bobX = MathF.Sin(camera.bobTimer * 0.5f) * 0.08f;
+                float bobY = MathF.Abs(MathF.Cos(camera.bobTimer * 0.5f)) * 0.08f;
+
+                // Инерция от прыжка/падения (предмет отстает от камеры)
+                // Чем быстрее падаем (отриц. скорость), тем ВЫШЕ предмет
+                float fallOffset = MathHelper.Clamp(-smoothHandVelocityY * 0.015f, -0.3f, 0.4f);
+
+                // Итоговое смещение
+                Vector3 procAnimOffset = new Vector3(bobX, bobY + fallOffset - (handLandPunch * 0.3f), 0);
+
+                // Наклон от приземления
+                Matrix4 landTilt = Matrix4.CreateRotationX(handLandPunch * 0.2f);
+
                 Matrix4 handModel;
 
-                // Получаем блок
-                Block b = BlocksManager.GetBlock(held.Type);
-                bool isItem = b.IsItem;
-                bool isPlant = b.IsPlant; // ТЕПЕРЬ ЮЗАЕМ ПРОВЕРКУ НА РАСТЕНИЕ
+                if (held != null)
+                {
+                    Block b = BlocksManager.GetBlock(held.Type);
 
-                if (isItem)
-                {
-                    // ПРЕДМЕТ (ПЛОСКИЙ)
-                    // Используем уникальные настройки блока для наклона и размера
-                    handModel = Matrix4.CreateScale(b.HandScale) *
-                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(b.HandRotationZ) + swingAngle) *
-                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
-                }
-                else if (isPlant)
-                {
-                    // РАСТЕНИЕ
-                    handModel = Matrix4.CreateScale(0.85f * b.HandScale) *
-                               Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
-                               Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                    if (b.IsItem)
+                    {
+                        handModel = Matrix4.CreateScale(b.HandScale) *
+                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                                    Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(b.HandRotationZ) + swingAngle) *
+                                    Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
+                    }
+                    else if (b.IsPlant)
+                    {
+                        handModel = Matrix4.CreateScale(0.85f * b.HandScale) *
+                                   Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                                   Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                    }
+                    else
+                    {
+                        handModel = Matrix4.CreateRotationZ(swingAngle) *
+                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
+                                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
+                                    Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                    }
+
+                    handModel = handModel * landTilt * Matrix4.CreateTranslation(procAnimOffset);
+
+                    GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
+                    GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
+
+                    handItemEntity.SetState(held.Type, held.Volume);
+                    handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
                 }
                 else
                 {
-                    // БЛОК
-                    handModel = Matrix4.CreateRotationZ(swingAngle) *
-                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
-                                Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
-                                Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                    // --- РЕНДЕР ПУСТОЙ РУКИ ---
+                    // Используем текстуру досок, затонированную в цвет кожи как заглушку, пока нет 3D модели руки
+                    handModel = Matrix4.CreateScale(0.2f, 0.6f, 0.2f) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-25) + swingAngle) *
+                                Matrix4.CreateRotationX(MathHelper.DegreesToRadians(-70)) *
+                                Matrix4.CreateTranslation(0.5f, -0.6f + (swingAngle * 0.3f), -0.8f - (swingAngle * 0.4f));
+
+                    handModel = handModel * landTilt * Matrix4.CreateTranslation(procAnimOffset);
+
+                    GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
+                    GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
+
+                    // Меняем цвет на "кожаный" через оверлей или просто используем доски
+                    GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0.8f, 0.6f, 0.5f, 0.4f)); // Легкий оттенок
+
+                    handItemEntity.SetState(BlockType.PLANKS, 0); // Используем форму куба
+                    handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
+
+                    GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0, 0, 0, 0)); // Сбрасываем цвет
                 }
-
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
-                GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
-
-                handItemEntity.SetState(held.Type, held.Volume);
-                handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
             }
 
 

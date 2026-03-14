@@ -61,9 +61,12 @@ namespace EarthBound
 
         // Changed FOV to 70 as requested
         private float currentFov = 70.0f;
-        private float bobTimer = 0.0f;
+        public float bobTimer = 0.0f;
         private float currentBobOffset = 0.0f;
 
+        public float currentBobOffsetX = 0.0f;
+        public float strafeTilt = 0.0f; // Наклон при ходьбе вбок
+        public float fallDip = 0.0f;    // Просадка камеры при приземлении
 
         private bool firstMove = true;
         private Vector2 lastPos;
@@ -143,10 +146,23 @@ namespace EarthBound
         {
             UpdateVectors();
 
-            currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
-            if (velocity.Length < 0.5f) currentBobOffset = 0;
+            // Делаем реалистичное покачивание "восьмеркой"
+            float bobMultiplier = IsGrounded(null) ? 1.0f : 0.0f;
+            currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * bobMultiplier;
+            currentBobOffsetX = MathF.Cos(bobTimer * 0.5f) * (BOB_AMPLITUDE * 0.8f) * bobMultiplier;
+
+            if (velocity.Length < 0.5f)
+            {
+                currentBobOffset = MathHelper.Lerp(currentBobOffset, 0, 0.1f);
+                currentBobOffsetX = MathHelper.Lerp(currentBobOffsetX, 0, 0.1f);
+            }
 
             Vector3 eyePos = GetEyePosition();
+            // Сдвигаем камеру по X для эффекта переваливания
+            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(Front, Vector3.UnitY));
+            eyePos += rightFlat * currentBobOffsetX;
+            // Просадка при приземлении
+            eyePos.Y -= fallDip;
 
             // --- CAMERA SHAKE ---
             if (ShakeTimer > 0)
@@ -158,7 +174,8 @@ namespace EarthBound
                 eyePos += new Vector3(sx, sy, sz);
             }
 
-            Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt));
+            // Комбинируем наклон от урона и наклон от стрейфа (A/D)
+            Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt + strafeTilt));
 
             return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY) * tiltMat;
         }
@@ -460,6 +477,22 @@ namespace EarthBound
 
             float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;
             currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5.0f);
+
+            // --- ЛОГИКА НАКЛОНОВ И ТОЛЧКОВ ---
+            // Наклон при стрейфе
+            float targetTilt = 0.0f;
+            if (onGround && !isInLiquid && Settings.NoClip == false)
+            {
+                if (input.IsKeyDown(Keys.A)) targetTilt = 1.5f;
+                if (input.IsKeyDown(Keys.D)) targetTilt = -1.5f;
+            }
+            strafeTilt = MathHelper.Lerp(strafeTilt, targetTilt, dt * 8.0f);
+
+            // Затухание толчка при приземлении
+            if (fallDip > 0)
+            {
+                fallDip = MathHelper.Lerp(fallDip, 0, dt * 10.0f);
+            }
         }
 
         private bool IsGrounded(WorldClass world)
