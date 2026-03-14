@@ -30,8 +30,8 @@ namespace EarthBound.World.Blocks
 
         public override List<AABB> GetBoundingBoxes(byte data)
         {
-            // Хитбокс чуть расширен под новый размер
-            return new List<AABB> { new AABB(new Vector3(-0.35f, -0.5f, -0.35f), new Vector3(0.35f, 0.0f, 0.35f)) };
+            // Adjusted hitbox to fit the larger scale model
+            return new List<AABB> { new AABB(new Vector3(-0.45f, -0.5f, -0.45f), new Vector3(0.45f, 0.15f, 0.45f)) };
         }
 
         public override void GenerateModelVertices(Chunk chunk, Vector3i localPos, Vector3 worldPos, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, uint vertexOffset, WorldClass world)
@@ -39,7 +39,9 @@ namespace EarthBound.World.Blocks
             if (_model == null) return;
 
             int texLayer = _model.TextureLayer;
-            int shadowLayer = TextureData.ShadowLayer;
+
+            // Use TechLayer instead of ShadowLayer to avoid missing texture bugs
+            int shadowLayer = TextureData.TechLayer;
 
             int sun = world.GetSunLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
             int blk = world.GetBlockLight((int)worldPos.X, (int)worldPos.Y, (int)worldPos.Z);
@@ -70,7 +72,8 @@ namespace EarthBound.World.Blocks
             uvs.Add(new Vector3(0, 0, shadowLayer)); uvs.Add(new Vector3(1, 0, shadowLayer));
             uvs.Add(new Vector3(1, 1, shadowLayer)); uvs.Add(new Vector3(0, 1, shadowLayer));
 
-            for (int i = 0; i < 4; i++) { colors.Add(new Vector3(0.2f)); lights.Add(light); }
+            // Set color to very dark to simulate shadow
+            for (int i = 0; i < 4; i++) { colors.Add(new Vector3(0.05f)); lights.Add(light); }
 
             indices.AddRange(new uint[] { sOff, sOff + 1, sOff + 2, sOff + 2, sOff + 3, sOff });
         }

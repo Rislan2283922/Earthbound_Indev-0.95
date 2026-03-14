@@ -16,6 +16,7 @@ namespace EarthBound.World
         public static int TechLayer;
         public static int TomolkaLayer;
         public static int ShadowLayer;
+        public static int SackFlourLayer;
 
         static TextureData()
         {
@@ -146,6 +147,7 @@ namespace EarthBound.World
             AssignAll(BlockType.WHEAT_SEED, "blocks/garden/wheat_seed.png");
             AssignAll(BlockType.WHEAT_EAR, "blocks/garden/wheat_ear.png");
             AssignAll(BlockType.FLOUR, "utils/garden/flour_item.png");
+            AssignAll(BlockType.LEATHER_SACK, "items/tools/leather_sack.png"); // Empty texture by default
         }
 
         private static void AssignAll(BlockType type, string path)
@@ -176,6 +178,8 @@ namespace EarthBound.World
             TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
             TomolkaLayer = array.GetOrLoadLayer("models/tomolka.png");
             ShadowLayer = array.GetOrLoadLayer("models/shadow.png");
+            // Load the filled texture so we can swap to it dynamically
+            SackFlourLayer = array.GetOrLoadLayer("items/tools/leather_sack_flour.png");
             foreach (var kvp in _blockPaths)
             {
                 BlockType type = kvp.Key;

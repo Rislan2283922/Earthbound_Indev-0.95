@@ -12,11 +12,22 @@ namespace EarthBound.World
         public int CurrentDurability;
         public int Volume;
 
-        // ВМЕСТО КОНСТАНТЫ ТЕПЕРЬ МЕТОД
         public static int GetMaxStack(BlockType type)
         {
-            if (type == BlockType.FLOUR) return 1000; // Мука стакается до 1000 грамм (1кг)
-            return 64; // Остальное по классике
+            if (type == BlockType.FLOUR) return 1000;
+
+            // --- ФИКС НЕСТАКАЮЩИХСЯ ПРЕДМЕТОВ ---
+            if (type == BlockType.WOOD_SWORD || type == BlockType.WOOD_PICKAXE || type == BlockType.WOOD_AXE || type == BlockType.WOOD_SHOVEL ||
+                type == BlockType.COPPER_SWORD || type == BlockType.COPPER_PICKAXE || type == BlockType.COPPER_AXE || type == BlockType.COPPER_SHOVEL ||
+                type == BlockType.IRON_SWORD || type == BlockType.IRON_PICKAXE || type == BlockType.IRON_AXE || type == BlockType.IRON_SHOVEL || type == BlockType.IRON_HOE ||
+                type == BlockType.WOODEN_BUCKET || type == BlockType.WATER_WOODEN_BUCKET || type == BlockType.BURNING_WOODEN_BUCKET ||
+                type == BlockType.METAL_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET ||
+                type == BlockType.LEATHER_SACK || type == BlockType.LIGHTER || type == BlockType.LIGHTER_ON)
+            {
+                return 1;
+            }
+
+            return 64;
         }
 
         public ItemStack(BlockType type, int count)
@@ -29,19 +40,16 @@ namespace EarthBound.World
             else { MaxDurability = 0; CurrentDurability = 0; }
 
             if (type == BlockType.WATER_WOODEN_BUCKET || type == BlockType.WATER_METAL_BUCKET || type == BlockType.LAVA_METAL_BUCKET) Volume = 1000;
+            else if (type == BlockType.LEATHER_SACK) Volume = 0; // Мешок изначально пустой (0 грамм)
             else Volume = 0;
         }
+
         public ItemStack() { }
     }
 
     public class InventorySystem
     {
         public ItemStack[] Slots;
-
-        // Crafting Grid (используется и для 2x2, и для 3x3)
-        // 0 1 2
-        // 3 4 5
-        // 6 7 8
         public ItemStack[] CraftingGrid;
         public ItemStack CraftResult;
 
@@ -107,7 +115,6 @@ namespace EarthBound.World
             if (index >= 0 && index < TOTAL_SIZE) Slots[index] = stack;
         }
 
-        // Очистка сетки крафта (выбрасывание предметов) при закрытии - пока просто очистим
         public void ClearCrafting()
         {
             for (int i = 0; i < 9; i++) CraftingGrid[i] = null;

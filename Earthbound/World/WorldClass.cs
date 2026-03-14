@@ -538,16 +538,13 @@ namespace EarthBound.World
                 BlockType below = GetBlock(pos - Vector3i.UnitY);
                 if (below == BlockType.AIR || below == BlockType.WATER || below == BlockType.LAVA || below == BlockType.FIRE)
                 {
-                    // Ломаем растение
-                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
-
-                    // Читаем дату ДО удаления
+                    // Read data BEFORE removing the block
                     byte data = GetBlockData(pos);
 
-                    // Ломаем растение
+                    // Break the plant
                     SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
 
-                    // Выкидываем правильный лут
+                    // Drop correct loot
                     if (type == BlockType.WHEAT_BLOCK)
                     {
                         int growth = data & 0x07;
@@ -555,12 +552,12 @@ namespace EarthBound.World
 
                         if (visualGrowth == 4)
                         {
-                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(6, 13)); // 6-12 шт
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(6, 13));
                             SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
                         }
                         else if (visualGrowth == 3)
                         {
-                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(4, 8)); // 4-7 шт
+                            SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_EAR, new Random().Next(4, 8));
                             SpawnItem(new Vector3(pos.X + 0.5f, pos.Y + 0.5f, pos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
                         }
                         else
@@ -1054,7 +1051,7 @@ namespace EarthBound.World
                         ent.Transformed = true;
                         if (new Random().NextDouble() < 0.25)
                         {
-                            ent.SetType(BlockType.FLINT);
+                            ent.SetState(BlockType.FLINT);
                         }
                     }
                 }

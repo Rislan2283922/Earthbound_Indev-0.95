@@ -13,6 +13,7 @@ namespace EarthBound.World
         public Vector3 Velocity;
         public BlockType Type;
         public int Count = 1;
+        public int Volume = 0;
         public float Age = 0;
         public bool IsDead = false;
         public float MergeTimer = 0.0f;
@@ -47,11 +48,13 @@ namespace EarthBound.World
             BuildMesh();
         }
 
-        public void SetType(BlockType newType)
+        public void SetState(BlockType newType, int newVolume = 0)
         {
-            if (Type != newType)
+            // Обновляем меш, если поменялся тип предмета ИЛИ его наполненность (для мешков)
+            if (Type != newType || Volume != newVolume)
             {
                 Type = newType;
+                Volume = newVolume;
                 Delete();
                 BuildMesh();
             }
@@ -76,7 +79,14 @@ namespace EarthBound.World
             block.GenerateItemVertices(verts, uvs, colors);
 
             if (verts.Count == 0) return;
-
+            // --- ДИНАМИЧЕСКАЯ ТЕКСТУРА МЕШКА ДЛЯ ДРОПА И РУКИ ---
+            if (Type == BlockType.LEATHER_SACK && Volume > 0)
+            {
+                for (int i = 0; i < uvs.Count; i++)
+                {
+                    uvs[i] = new Vector3(uvs[i].X, uvs[i].Y, EarthBound.World.TextureData.SackFlourLayer);
+                }
+            }
             for (int i = 0; i < verts.Count; i += 4)
             {
                 for (int k = 0; k < 4; k++)

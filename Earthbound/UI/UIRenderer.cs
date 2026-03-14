@@ -340,22 +340,17 @@ namespace EarthBound.UI
 
         // Найдите метод RenderIcon3D и замените его целиком на этот код:
 
-        public void RenderIcon3D(float x, float y, float size, BlockType type, TextureArray array)
+        public void RenderIcon3D(float x, float y, float size, ItemStack stack, TextureArray array)
         {
-            // Сбрасываем состояния перед отрисовкой
+            if (stack == null) return;
+
             Prepare();
-
-            // 1. Очищаем буфер глубины, чтобы иконка рисовалась ПОВЕРХ фона инвентаря
             GL.Clear(ClearBufferMask.DepthBufferBit);
-
-            // 2. Включаем тест глубины, чтобы грани куба перекрывали друг друга правильно (Фикс "вывернутых" блоков)
             GL.Enable(EnableCap.DepthTest);
             GL.DepthFunc(DepthFunction.Lequal);
-
-            // 3. Отключаем CullFace, чтобы видеть плоские предметы с обеих сторон (цветы, стекло)
             GL.Disable(EnableCap.CullFace);
 
-            Block block = EarthBound.World.Blocks.BlocksManager.GetBlock(type);
+            Block block = EarthBound.World.Blocks.BlocksManager.GetBlock(stack.Type);
 
             List<Vector3> verts = new List<Vector3>();
             List<Vector3> uvs = new List<Vector3>();
@@ -365,7 +360,6 @@ namespace EarthBound.UI
 
             if (verts.Count == 0)
             {
-                // Возвращаем настройки и выходим
                 GL.Disable(EnableCap.DepthTest);
                 return;
             }
@@ -375,24 +369,23 @@ namespace EarthBound.UI
             float scale = size * 0.45f;
 
             Matrix4 rotation;
-            if (block.IsItem) // Инструменты
+            if (block.IsItem)
             {
                 rotation = Matrix4.Identity;
-                scale = size * 0.7f * block.UIScale; // Применяем масштаб инвентаря
+                scale = size * 0.7f * block.UIScale;
             }
-            else if (block.IsPlant) // Цветы
+            else if (block.IsPlant)
             {
                 rotation = Matrix4.Identity;
-                scale = size * 0.6f * block.UIScale; // Применяем масштаб инвентаря
+                scale = size * 0.6f * block.UIScale;
             }
-            else // Блоки (рисуем под углом)
+            else
             {
                 rotation = Matrix4.CreateRotationX(MathHelper.DegreesToRadians(30)) *
                            Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45));
-                scale = size * 0.45f * block.UIScale; // Применяем масштаб инвентаря
+                scale = size * 0.45f * block.UIScale;
             }
 
-            // Выделяем массив ОДИН раз до цикла
             float[] quadVerts = new float[20];
 
             for (int i = 0; i < verts.Count; i += 4)
@@ -405,23 +398,26 @@ namespace EarthBound.UI
                     float screenX = cx + (rotPos.X * scale);
                     float screenY = cy - (rotPos.Y * scale);
 
+                    // Dynamic Texture Swap for the Sack
+                    int finalLayer = (int)uvs[i + v].Z;
+                    if (stack.Type == BlockType.LEATHER_SACK && stack.Volume > 0)
+                    {
+                        finalLayer = EarthBound.World.TextureData.SackFlourLayer;
+                    }
+
                     quadVerts[v * 5 + 0] = screenX;
                     quadVerts[v * 5 + 1] = screenY;
                     quadVerts[v * 5 + 2] = uvs[i + v].X;
                     quadVerts[v * 5 + 3] = uvs[i + v].Y;
-                    quadVerts[v * 5 + 4] = uvs[i + v].Z;
+                    quadVerts[v * 5 + 4] = finalLayer;
                 }
 
                 Vector3 tint = colors[i];
                 RenderQuadCustomVertsArray(quadVerts, array, tint, 1.0f);
             }
 
-            // ВАЖНО: Выключаем DepthTest обратно!
-            // Иначе ТЕКСТ (количество предметов), который рисуется после, не будет виден.
             GL.Disable(EnableCap.DepthTest);
         }
-
-        // --- Вставь в UIRenderer.cs ---
 
         // Общий метод для отрисовки слота
         private void DrawSlot(float x, float y, float size, ItemStack stack, TextureArray array, TextRenderer tr, bool isHovered)
@@ -431,7 +427,7 @@ namespace EarthBound.UI
 
             if (stack != null)
             {
-                RenderIcon3D(x, y, size * 0.9f, stack.Type, array);
+                RenderIcon3D(x, y, size * 0.9f, stack, array);
                 if (stack.Count > 1)
                 {
                     tr.UpdateText(stack.Count.ToString());
@@ -472,7 +468,7 @@ namespace EarthBound.UI
                     float iy = hudY + (3 * scale);
                     if (stack != null)
                     {
-                        RenderIcon3D(ix, iy, 16 * scale, stack.Type, array);
+                        RenderIcon3D(ix, iy, 16 * scale, stack, array);
                         if (stack.Count > 1) { tr.UpdateText(stack.Count.ToString()); tr.Render(ix, iy + (8 * scale), 0.5f, projectionMatrix); }
                     }
                 }
@@ -674,12 +670,53 @@ namespace EarthBound.UI
         public void RenderDraggedItem(ItemStack stack, float mx, float my, TextRenderer tr, TextureArray array)
         {
             if (stack == null) return;
-            RenderIcon3D(mx - 20, my - 20, 40, stack.Type, array);
+            RenderIcon3D(mx - 20, my - 20, 40, stack, array);
             if (stack.Count > 1)
             {
                 tr.UpdateText(stack.Count.ToString());
                 tr.Render(mx, my, 0.4f, projectionMatrix);
             }
+        }
+        public void DrawTexturedCircleArray(float cx, float cy, float radius, TextureArray array, int layer, Vector3 color, float alpha, float rotation = 0f)
+        {
+            Prepare();
+            uiShader.Bind();
+            GL.Disable(EnableCap.DepthTest);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "uiTextureArray"), 0);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "useArray"), 1);
+            GL.UniformMatrix4(GL.GetUniformLocation(uiShader.ID, "projection"), false, ref projectionMatrix);
+            GL.Uniform3(GL.GetUniformLocation(uiShader.ID, "colorTint"), color);
+            GL.Uniform1(GL.GetUniformLocation(uiShader.ID, "alpha"), alpha);
+
+            GL.ActiveTexture(TextureUnit.Texture0);
+            array.Bind();
+
+            int segments = 32;
+            float[] verts = new float[(segments + 2) * 5];
+
+            verts[0] = cx; verts[1] = cy;
+            verts[2] = 0.5f; verts[3] = 0.5f; verts[4] = layer;
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float angle = i * MathF.PI * 2f / segments;
+                float px = cx + MathF.Cos(angle) * radius;
+                float py = cy + MathF.Sin(angle) * radius;
+
+                float uvX = 0.5f + MathF.Cos(angle - rotation) * 0.5f;
+                float uvY = 0.5f + MathF.Sin(angle - rotation) * 0.5f;
+
+                int idx = (i + 1) * 5;
+                verts[idx] = px; verts[idx + 1] = py;
+                verts[idx + 2] = uvX; verts[idx + 3] = uvY; verts[idx + 4] = layer;
+            }
+
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vbo);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Length * sizeof(float), verts, BufferUsageHint.DynamicDraw);
+
+            GL.BindVertexArray(vao);
+            GL.DrawArrays(PrimitiveType.TriangleFan, 0, segments + 2);
+            GL.BindVertexArray(0);
         }
 
         public Matrix4 GetProjection() { return projectionMatrix; }
