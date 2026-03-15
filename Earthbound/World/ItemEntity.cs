@@ -18,9 +18,8 @@ namespace EarthBound.World
         public bool IsDead = false;
         public float MergeTimer = 0.0f;
 
-        // --- ВОТ ЭТО ПОЛЕ, КОТОРОГО НЕ ХВАТАЛО ---
         public bool Transformed = false;
-        // ------------------------------------------
+        public bool IsHand = false;
         public float LavaDeathTimer = 0.0f;
         public bool IsInLava = false;
 
@@ -48,13 +47,13 @@ namespace EarthBound.World
             BuildMesh();
         }
 
-        public void SetState(BlockType newType, int newVolume = 0)
+        public void SetState(BlockType newType, int newVolume = 0, bool isHand = false)
         {
-            // Обновляем меш, если поменялся тип предмета ИЛИ его наполненность (для мешков)
-            if (Type != newType || Volume != newVolume)
+            if (Type != newType || Volume != newVolume || IsHand != isHand)
             {
                 Type = newType;
                 Volume = newVolume;
+                IsHand = isHand;
                 Delete();
                 BuildMesh();
             }
@@ -79,6 +78,14 @@ namespace EarthBound.World
             block.GenerateItemVertices(verts, uvs, colors);
 
             if (verts.Count == 0) return;
+            if (IsHand)
+            {
+                for (int i = 0; i < uvs.Count; i++)
+                {
+                    // Меняем UV слой на скин для всех вершин куба
+                    uvs[i] = new Vector3(uvs[i].X, uvs[i].Y, EarthBound.World.TextureData.SkinLayer);
+                }
+            }
             // --- ДИНАМИЧЕСКАЯ ТЕКСТУРА МЕШКА ДЛЯ ДРОПА И РУКИ ---
             if (Type == BlockType.LEATHER_SACK && Volume > 0)
             {

@@ -64,9 +64,12 @@ namespace EarthBound
 
         // Changed FOV to 70 as requested
         private float currentFov = 70.0f;
-        private float bobTimer = 0.0f;
+        public float bobTimer = 0.0f;
         private float currentBobOffset = 0.0f;
 
+        public float currentBobOffsetX = 0.0f;
+        public float strafeTilt = 0.0f; // Наклон при ходьбе вбок
+        public float fallDip = 0.0f;    // Просадка камеры при приземлении
 
         private bool firstMove = true;
         private Vector2 lastPos;
@@ -146,10 +149,23 @@ namespace EarthBound
         {
             UpdateVectors();
 
-            currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * (IsGrounded(null) ? 1 : 0);
-            if (velocity.Length < 0.5f) currentBobOffset = 0;
+            // Делаем реалистичное покачивание "восьмеркой"
+            float bobMultiplier = IsGrounded(null) ? 1.0f : 0.0f;
+            currentBobOffset = MathF.Sin(bobTimer) * BOB_AMPLITUDE * bobMultiplier;
+            currentBobOffsetX = MathF.Cos(bobTimer * 0.5f) * (BOB_AMPLITUDE * 0.8f) * bobMultiplier;
+
+            if (velocity.Length < 0.5f)
+            {
+                currentBobOffset = MathHelper.Lerp(currentBobOffset, 0, 0.1f);
+                currentBobOffsetX = MathHelper.Lerp(currentBobOffsetX, 0, 0.1f);
+            }
 
             Vector3 eyePos = GetEyePosition();
+            // Сдвигаем камеру по X для эффекта переваливания
+            Vector3 rightFlat = Vector3.Normalize(Vector3.Cross(Front, Vector3.UnitY));
+            eyePos += rightFlat * currentBobOffsetX;
+            // Просадка при приземлении
+            eyePos.Y -= fallDip;
 
             // --- CAMERA SHAKE ---
             if (ShakeTimer > 0)
@@ -161,7 +177,8 @@ namespace EarthBound
                 eyePos += new Vector3(sx, sy, sz);
             }
 
-            Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt));
+            // Комбинируем наклон от урона и наклон от стрейфа (A/D)
+            Matrix4 tiltMat = Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(DamageTilt + strafeTilt));
 
             return Matrix4.LookAt(eyePos, eyePos + Front, Vector3.UnitY) * tiltMat;
         }
@@ -463,6 +480,22 @@ namespace EarthBound
 
             float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;
             currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5.0f);
+
+            // --- ЛОГИКА НАКЛОНОВ И ТОЛЧКОВ ---
+            // Наклон при стрейфе
+            float targetTilt = 0.0f;
+            if (onGround && !isInLiquid && Settings.NoClip == false)
+            {
+                if (input.IsKeyDown(Keys.A)) targetTilt = 1.5f;
+                if (input.IsKeyDown(Keys.D)) targetTilt = -1.5f;
+            }
+            strafeTilt = MathHelper.Lerp(strafeTilt, targetTilt, dt * 8.0f);
+
+            // Затухание толчка при приземлении
+            if (fallDip > 0)
+            {
+                fallDip = MathHelper.Lerp(fallDip, 0, dt * 10.0f);
+            }
         }
 
         private bool IsGrounded(WorldClass world)
@@ -725,6 +758,11 @@ namespace EarthBound
         // --- ДЛЯ РУКИ ---
         ItemEntity handItemEntity;
         float handSwing = 0.0f;
+        float smoothHandVelocityY = 0.0f; // Для плавного падения
+        float handSwayX = 0.0f;           // Инерция поворота (влево-вправо)
+        float handSwayY = 0.0f;           // Инерция поворота (вверх-вниз)
+        float handLandPunch = 0.0f;
+        Vector3 lastCameraRot = Vector3.Zero;
         float playerHealth = 20.0f;
         // --- ДЛЯ ТРЕЩИН ---
         VAO crackVAO;
@@ -1171,6 +1209,26 @@ namespace EarthBound
                 if (handSwing < 0) handSwing = 0;
             }
 
+            // 1. Плавное следование за скоростью падения (с лимитом)
+            float targetVelY = MathHelper.Clamp(camera.velocity.Y, -25f, 15f);
+            smoothHandVelocityY = MathHelper.Lerp(smoothHandVelocityY, targetVelY, dt * 8.0f);
+
+            // 2. Инерция отставания руки при повороте камеры
+            float deltaYaw = camera.rawRotation.Y - lastCameraRot.Y;
+            float deltaPitch = camera.rawRotation.X - lastCameraRot.X;
+
+            if (deltaYaw > 180) deltaYaw -= 360;
+            if (deltaYaw < -180) deltaYaw += 360;
+
+            lastCameraRot = camera.rawRotation;
+
+            handSwayX = MathHelper.Lerp(handSwayX, MathHelper.Clamp(deltaYaw * 0.015f, -0.1f, 0.1f), dt * 12.0f);
+            handSwayY = MathHelper.Lerp(handSwayY, MathHelper.Clamp(deltaPitch * 0.015f, -0.1f, 0.1f), dt * 12.0f);
+
+            // Возврат руки в центр
+            handSwayX = MathHelper.Lerp(handSwayX, 0, dt * 6.0f);
+            handSwayY = MathHelper.Lerp(handSwayY, 0, dt * 6.0f);
+
             // Inventory logic
             if (CurrentState == GameState.InventoryOpen)
             {
@@ -1449,6 +1507,10 @@ namespace EarthBound
                         // 4. ЗВУК ПРИЗЕМЛЕНИЯ
                         if (camera.JustLanded)
                         {
+                            // Визуальный толчок при приземлении
+                            handLandPunch = 1.0f;
+                            camera.fallDip = Math.Min(Math.Abs(camera.velocity.Y) * 0.02f, 0.4f);
+
                             camera.JustLanded = false;
                             Vector3 below = camera.position - Vector3.UnitY * 1.6f;
                             BlockType bLand = world.GetBlock(below);
@@ -2687,54 +2749,86 @@ namespace EarthBound
 
             // Рендер руки
             ItemStack held = inventory.GetStack(selectedHotbarSlot);
-            if (held != null && CurrentState == GameState.Playing)
+            if (CurrentState == GameState.Playing)
             {
-                GL.Clear(ClearBufferMask.DepthBufferBit); // Очищаем глубину, чтобы рука была поверх мира
+                GL.Clear(ClearBufferMask.DepthBufferBit);
 
-                Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.1f, 100f);
+                Matrix4 handProj = Matrix4.CreatePerspectiveFieldOfView(MathHelper.DegreesToRadians(60), Size.X / (float)Size.Y, 0.01f, 100f);
                 Matrix4 handView = Matrix4.LookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY);
 
-                float swingAngle = MathF.Sin(handSwing * MathF.PI) * 0.8f;
+                float swingAngle = MathF.Sin(handSwing * MathF.PI);
+
+                // 1. Анимация ходьбы ("Восьмерка" + движение в стороны)
+                float speedFactor = MathHelper.Clamp(camera.velocity.Length / 6.0f, 0f, 1f);
+                float bobX = MathF.Cos(camera.bobTimer * 0.5f) * 0.08f * speedFactor;
+                float bobY = MathF.Abs(MathF.Sin(camera.bobTimer)) * 0.05f * speedFactor;
+
+                // Дыхание в покое
+                if (speedFactor < 0.05f)
+                {
+                    bobY += MathF.Sin((float)TimeSinceStart() * 1.5f) * 0.01f;
+                    bobX += MathF.Cos((float)TimeSinceStart() * 1.2f) * 0.005f;
+                }
+
+                // 2. Нелинейное падение (Используем степень, чтобы замедлялось у предела)
+                float fallProgress = MathF.Sign(-smoothHandVelocityY) * MathF.Pow(MathF.Abs(smoothHandVelocityY), 0.65f);
+                float fallOffset = MathHelper.Clamp(fallProgress * 0.02f, -0.15f, 0.3f);
+
+                // Итоговое смещение (Восьмерка + Инерция поворота + Падение)
+                Vector3 procAnimOffset = new Vector3(bobX + handSwayX, bobY + fallOffset + handSwayY, 0);
+
+                // Наклон предмета от поворотов камеры
+                Matrix4 dynamicTilt = Matrix4.CreateRotationZ(-handSwayX * 1.5f) * Matrix4.CreateRotationX(-handSwayY * 1.5f);
+
                 Matrix4 handModel;
 
-                // Получаем блок
-                Block b = BlocksManager.GetBlock(held.Type);
-                bool isItem = b.IsItem;
-                bool isPlant = b.IsPlant; // ТЕПЕРЬ ЮЗАЕМ ПРОВЕРКУ НА РАСТЕНИЕ
+                if (held != null)
+                {
+                    Block b = BlocksManager.GetBlock(held.Type);
+                    if (b.IsItem)
+                    {
+                        handModel = Matrix4.CreateScale(b.HandScale) *
+                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                                    Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(b.HandRotationZ) + (swingAngle * 0.8f)) *
+                                    Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.1f - (swingAngle * 0.3f));
+                    }
+                    else if (b.IsPlant)
+                    {
+                        handModel = Matrix4.CreateScale(0.85f * b.HandScale) *
+                                   Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
+                                   Matrix4.CreateTranslation(0.4f, -0.4f + (swingAngle * 0.2f), -0.9f - (swingAngle * 0.3f));
+                    }
+                    else
+                    {
+                        handModel = Matrix4.CreateRotationZ(swingAngle * 0.8f) *
+                                    Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
+                                    Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
+                                    Matrix4.CreateTranslation(0.4f - (swingAngle * 0.3f), -0.5f + (swingAngle * 0.2f), -0.9f - (swingAngle * 0.3f));
+                    }
 
-                if (isItem)
-                {
-                    // ПРЕДМЕТ (ПЛОСКИЙ)
-                    // Используем уникальные настройки блока для наклона и размера
-                    handModel = Matrix4.CreateScale(b.HandScale) *
-                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
-                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(b.HandRotationZ) + swingAngle) *
-                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.2f), -1.2f - (swingAngle * 0.4f));
-                }
-                else if (isPlant)
-                {
-                    // РАСТЕНИЕ
-                    handModel = Matrix4.CreateScale(0.85f * b.HandScale) *
-                               Matrix4.CreateRotationY(MathHelper.DegreesToRadians(180)) *
-                               Matrix4.CreateTranslation(0.5f, -0.5f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                    handModel = handModel * dynamicTilt * Matrix4.CreateTranslation(procAnimOffset);
+                    handItemEntity.SetState(held.Type, held.Volume, false);
                 }
                 else
                 {
-                    // БЛОК
-                    handModel = Matrix4.CreateRotationZ(swingAngle) *
-                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(45)) *
-                                Matrix4.CreateRotationX(MathHelper.DegreesToRadians(10)) *
-                                Matrix4.CreateTranslation(0.5f - (swingAngle * 0.4f), -0.6f + (swingAngle * 0.2f), -1.0f - (swingAngle * 0.4f));
+                    // --- ПУСТАЯ РУКА (Legacy Style) ---
+                    // Вытянутая форма (0.25, 0.7, 0.25), позиция справа снизу
+                    handModel = Matrix4.CreateScale(0.25f, 0.7f, 0.25f) *
+                                Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(-15) + (swingAngle * 1.2f)) *
+                                Matrix4.CreateRotationX(MathHelper.DegreesToRadians(-70) + (swingAngle * 0.5f)) *
+                                Matrix4.CreateRotationY(MathHelper.DegreesToRadians(-10)) *
+                                Matrix4.CreateTranslation(0.6f, -0.6f + (swingAngle * 0.3f), -0.7f - (swingAngle * 0.5f));
+
+                    handModel = handModel * dynamicTilt * Matrix4.CreateTranslation(procAnimOffset);
+
+                    // Используем блок досок как болванку формы, но текстура подменится на кожу!
+                    handItemEntity.SetState(BlockType.PLANKS, 0, true);
                 }
 
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref handProj);
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref handView);
-
-                handItemEntity.SetState(held.Type, held.Volume);
                 handItemEntity.RenderWithModel(shader, handModel, globalTextureArray);
             }
-
-
 
             uiRenderer.Prepare();
             if (CurrentState == GameState.Playing)
@@ -10026,9 +10120,8 @@ namespace EarthBound.World
         public bool IsDead = false;
         public float MergeTimer = 0.0f;
 
-        // --- ВОТ ЭТО ПОЛЕ, КОТОРОГО НЕ ХВАТАЛО ---
         public bool Transformed = false;
-        // ------------------------------------------
+        public bool IsHand = false;
         public float LavaDeathTimer = 0.0f;
         public bool IsInLava = false;
 
@@ -10056,13 +10149,13 @@ namespace EarthBound.World
             BuildMesh();
         }
 
-        public void SetState(BlockType newType, int newVolume = 0)
+        public void SetState(BlockType newType, int newVolume = 0, bool isHand = false)
         {
-            // Обновляем меш, если поменялся тип предмета ИЛИ его наполненность (для мешков)
-            if (Type != newType || Volume != newVolume)
+            if (Type != newType || Volume != newVolume || IsHand != isHand)
             {
                 Type = newType;
                 Volume = newVolume;
+                IsHand = isHand;
                 Delete();
                 BuildMesh();
             }
@@ -10087,6 +10180,14 @@ namespace EarthBound.World
             block.GenerateItemVertices(verts, uvs, colors);
 
             if (verts.Count == 0) return;
+            if (IsHand)
+            {
+                for (int i = 0; i < uvs.Count; i++)
+                {
+                    // Меняем UV слой на скин для всех вершин куба
+                    uvs[i] = new Vector3(uvs[i].X, uvs[i].Y, EarthBound.World.TextureData.SkinLayer);
+                }
+            }
             // --- ДИНАМИЧЕСКАЯ ТЕКСТУРА МЕШКА ДЛЯ ДРОПА И РУКИ ---
             if (Type == BlockType.LEATHER_SACK && Volume > 0)
             {
@@ -11808,6 +11909,7 @@ namespace EarthBound.World
         public static int TomolkaLayer;
         public static int ShadowLayer;
         public static int SackFlourLayer;
+        public static int SkinLayer;
 
         static TextureData()
         {
@@ -11966,6 +12068,7 @@ namespace EarthBound.World
 
         public static void InitLayers(TextureArray array)
         {
+            SkinLayer = array.GetOrLoadLayer("textures/entity/player_default/skin.png");
             TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
             TomolkaLayer = array.GetOrLoadLayer("models/tomolka.png");
             ShadowLayer = array.GetOrLoadLayer("models/shadow.png");
@@ -13054,7 +13157,7 @@ namespace EarthBound.World
                         ent.Transformed = true;
                         if (new Random().NextDouble() < 0.25)
                         {
-                            ent.SetState(BlockType.FLINT);#if
+                            ent.SetState(BlockType.FLINT);
                         }
                     }
                 }
