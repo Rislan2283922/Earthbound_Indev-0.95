@@ -891,8 +891,18 @@ namespace EarthBound
                             camera.fallDip = Math.Min(Math.Abs(camera.velocity.Y) * 0.02f, 0.4f);
 
                             camera.JustLanded = false;
-                            Vector3 below = camera.position - Vector3.UnitY * 1.6f;
+
+                            // ИСПРАВЛЕНО: проверяем блок прямо под ногами (-0.1f), а не глубоко в недрах (-1.6f)
+                            Vector3 below = camera.position - new Vector3(0, 0.1f, 0);
                             BlockType bLand = world.GetBlock(below);
+
+                            // Если стоим на самом краю (и под центром воздух), проверяем чуть ниже
+                            if (bLand == BlockType.AIR || bLand == BlockType.WATER || bLand == BlockType.FIRE)
+                            {
+                                below = camera.position - new Vector3(0, 0.6f, 0);
+                                bLand = world.GetBlock(below);
+                            }
+
                             if (bLand != BlockType.AIR)
                             {
                                 string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bLand).SoundCategory;
@@ -917,7 +927,8 @@ namespace EarthBound
 
                                 if (bType == BlockType.AIR || bType == BlockType.WATER || bType == BlockType.FIRE)
                                 {
-                                    Vector3 below = camera.position - new Vector3(0, 1.1f, 0);
+                                    // ИСПРАВЛЕНО: было 1.1f, из-за чего игра находила Камень под слоем травы
+                                    Vector3 below = camera.position - new Vector3(0, 0.6f, 0);
                                     bType = world.GetBlock(below);
                                 }
 
@@ -1526,7 +1537,6 @@ namespace EarthBound
                                             }
                                             else
                                             {
-                                                // ОБЫЧНАЯ УСТАНОВКА (1 БЛОК)
                                                 world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
                                                 audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                                 inventory.ConsumeItem(selectedHotbarSlot, 1);
@@ -1536,81 +1546,80 @@ namespace EarthBound
                                 }
                             }
                         }
-                    
+                    } // <--- уебок
 
                     break;
 
                 case GameState.WorkbenchOpen:
+                    ;
                     HandleInventoryInput();
-                            if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
+                    if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
+                    {
+                        // Выкинуть предметы из крафт сетки в инвентарь или на пол (пока просто в инвентарь)
+                        for (int i = 0; i < 9; i++)
+                        {
+                            if (inventory.CraftingGrid[i] != null)
                             {
-                                // Выкинуть предметы из крафт сетки в инвентарь или на пол (пока просто в инвентарь)
-                                for (int i = 0; i < 9; i++)
-                                {
-                                    if (inventory.CraftingGrid[i] != null)
-                                    {
-                                        inventory.AddItem(inventory.CraftingGrid[i].Type, inventory.CraftingGrid[i].Count);
-                                        inventory.CraftingGrid[i] = null;
+                                inventory.AddItem(inventory.CraftingGrid[i].Type, inventory.CraftingGrid[i].Count);
+                                inventory.CraftingGrid[i] = null;
 
-                                    }
-                                }
-                                inventory.CraftResult = null;
-
-                                // Вернуть курсор
-                                if (inventory.DragStack != null)
-                                {
-                                    inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
-                                    inventory.DragStack = null;
-                                }
-                                CurrentState = GameState.Playing;
-                                CursorState = CursorState.Grabbed;
-                                camera.ResetMouse();
                             }
-                            if (inventory.DragStack != null)
-                            {
-                                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
-                            }
-                            break;
-
-                        case GameState.Dead:
-                            // Camera updates in Dead mode (Orbiting)
-                            camera.Update(KeyboardState, MouseState, args, world, true);
-                            break;
-
-                        case GameState.InventoryOpen:
-                            if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
-                            {
-                                if (inventory.DragStack != null)
-                                {
-                                    inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
-                                    inventory.DragStack = null;
-                                }
-                                CurrentState = GameState.Playing;
-                                CursorState = CursorState.Grabbed;
-                                camera.ResetMouse();
-                            }
-                            // Render dragged item on top
-                            if (inventory.DragStack != null)
-                            {
-                                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
-                            }
-                            break;
-
-
-                        case GameState.Paused:
-                            if (KeyboardState.IsKeyPressed(Keys.Escape))
-                            {
-                                CurrentState = GameState.Playing;
-                                CursorState = CursorState.Grabbed;
-                                camera.ResetMouse();
-                            }
-                            break;
                         }
+                        inventory.CraftResult = null;
 
-                        frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
-                        totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
+                        // Вернуть курсор
+                        if (inventory.DragStack != null)
+                        {
+                            inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
+                            inventory.DragStack = null;
+                        }
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
                     }
+                    if (inventory.DragStack != null)
+                    {
+                        uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                    }
+                    break;
+
+                case GameState.Dead:
+                    // Camera updates in Dead mode (Orbiting)
+                    camera.Update(KeyboardState, MouseState, args, world, true);
+                    break;
+
+                case GameState.InventoryOpen:
+                    if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
+                    {
+                        if (inventory.DragStack != null)
+                        {
+                            inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
+                            inventory.DragStack = null;
+                        }
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
+                    }
+                    // Render dragged item on top
+                    if (inventory.DragStack != null)
+                    {
+                        uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                    }
+                    break;
+
+
+                case GameState.Paused:
+                    if (KeyboardState.IsKeyPressed(Keys.Escape))
+                    {
+                        CurrentState = GameState.Playing;
+                        CursorState = CursorState.Grabbed;
+                        camera.ResetMouse();
+                    }
+                    break;
             }
+
+            frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
+            totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
         }
 
         private void ApplyDamage(float dmg)

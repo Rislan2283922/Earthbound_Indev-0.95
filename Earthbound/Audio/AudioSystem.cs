@@ -40,6 +40,7 @@ namespace EarthBound.Audio
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
         private string blockPlaceSound = "assets/audio/blocks/block_place.ogg";
+        private Random audioRnd = new Random();
 
         public AudioSystem()
         {
@@ -294,52 +295,47 @@ namespace EarthBound.Audio
         // --- GAMEPLAY AUDIO METHODS ---
 
         // Play a random footstep for a material
+        // Play a random footstep for a material
         public void PlayFootstep(string material, Vector3 pos, float volume = 1.0f, float speed = 1.0f)
         {
             if (!footstepLibrary.ContainsKey(material)) return; // No sounds for this
 
             var list = footstepLibrary[material];
-            string file = list[new Random().Next(list.Count)];
+            // ИСПРАВЛЕНО: используем глобальный audioRnd
+            string file = list[audioRnd.Next(list.Count)];
 
-            PlaySound(file, pos, 0.9f + (float)(new Random().NextDouble() * 0.2f), volume, speed);
-        }
-
-        // Simulating block break by slowing down and distorting footstep sounds + reverbish feel
-        // Звук удара ПОКА ломаешь (быстрый, тихий, высокий питч)
-        public void PlayHoeSound(Vector3 pos, bool isFinished)
-        {
-            // Если закончили вспахивать - звук высокий (радостный), если в процессе - случайный низкий
-            float pitch = isFinished ? 1.5f : 0.8f + (float)(new Random().NextDouble() * 0.3f);
-            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 1.0f);
+            PlaySound(file, pos, 0.9f + (float)(audioRnd.NextDouble() * 0.2f), volume, speed);
         }
 
         public void PlayHitSound(string material, Vector3 pos)
         {
             if (!footstepLibrary.ContainsKey(material)) return;
             var list = footstepLibrary[material];
-            string file = list[new Random().Next(list.Count)];
+            string file = list[audioRnd.Next(list.Count)];
 
             // Питч выше (1.2), громкость ниже (0.4)
             PlaySound(file, pos, 1.2f, 0.4f, 1.0f);
         }
 
-        // Замени существующий PlayBreakSound на этот (громче и сочнее):
         public void PlayBreakSound(string material, Vector3 pos)
         {
             if (!footstepLibrary.ContainsKey(material)) return;
 
             var list = footstepLibrary[material];
-            Random rnd = new Random();
-            string file = list[rnd.Next(list.Count)];
+            string file = list[audioRnd.Next(list.Count)];
 
             // Слой 1: Громкий, нормальный питч
             PlaySound(file, pos, 0.8f, 1.0f, 1.0f);
-
             // Слой 2: Чуть ниже питч для "баса" разрушения
             PlaySound(file, pos, 0.6f, 0.7f, 1.0f);
-
             // Слой 3: Звук "чпок" (универсальный block place, но быстро), добавляет щелчок
             PlaySound(blockPlaceSound, pos, 1.5f, 0.5f, 1.0f);
+        }
+        public void PlayHoeSound(Vector3 pos, bool isFinished)
+        {
+            // Если закончили вспахивать - звук высокий (радостный), если в процессе - случайный низкий
+            float pitch = isFinished ? 1.5f : 0.8f + (float)(new Random().NextDouble() * 0.3f);
+            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 1.0f);
         }
 
 
