@@ -203,27 +203,26 @@ namespace EarthBound.Audio
                     {
                         footstepLibrary[category] = new List<string>(files);
                         foreach (var f in files) GetBuffer(f);
-                        GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
-                        lavaBuffer = GetBuffer("assets/audio/sfx/lava/lava_ambient.ogg");
-                        rainBuffer = GetBuffer("assets/audio/environment/rain.ogg");
                     }
                 }
             }
 
-            // 3. Предзагрузка спец. звуков
+            // 2. Предзагрузка спец. звуков (ВЫНЕСЕНО ИЗ ЦИКЛА!)
             GetBuffer(blockPlaceSound);
-            GetBuffer("audio/sfx/water/Nearby_With_Water-Stream01.wav"); // Water Ambience
-            GetBuffer("audio/music/minecraft_track (1).ogg"); // Music
-            // -- ПРЕДЗАГРУЗКА UI ЗВУКОВ-- -
+            GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
+            lavaBuffer = GetBuffer("assets/audio/sfx/lava/lava_ambient.ogg");
+            rainBuffer = GetBuffer("assets/audio/environment/rain.ogg");
+            GetBuffer("assets/audio/sfx/water/Nearby_With_Water-Stream01.ogg"); // ИСПРАВЛЕНА ОПЕЧАТКА (.wav -> .ogg)
+            GetBuffer("assets/audio/music/minecraft_track (1).ogg"); // Music
+
+            // 3. Предзагрузка UI звуков
             GetBuffer("assets/audio/ui/click.ogg");
             GetBuffer("assets/audio/ui/notofication_fail.ogg");
             GetBuffer("assets/audio/ui/notofication_messange.ogg");
             GetBuffer("assets/audio/ui/notofication_true.ogg");
             GetBuffer("assets/audio/ui/notofication_warning.ogg");
-
         }
 
-        // Get or Load Buffer from OGG
         // Get or Load Buffer from OGG
         private int GetBuffer(string filepath)
         {
@@ -240,17 +239,32 @@ namespace EarthBound.Audio
             {
                 using (var vorbis = new VorbisReader(filepath))
                 {
-                    // Читаем сырые данные
-                    float[] samples = new float[vorbis.TotalSamples * vorbis.Channels];
-                    vorbis.ReadSamples(samples, 0, samples.Length);
+                    // ИСПРАВЛЕНИЕ: Читаем сэмплы через динамический буфер в цикле!
+                    // Это обходит баг "TotalSamples = 0" для криво сохраненных OGG файлов.
+                    List<float> allSamples = new List<float>();
+                    float[] readBuf = new float[8192];
+                    int readCount;
+                    while ((readCount = vorbis.ReadSamples(readBuf, 0, readBuf.Length)) > 0)
+                    {
+                        for (int i = 0; i < readCount; i++)
+                        {
+                            allSamples.Add(readBuf[i]);
+                        }
+                    }
+
+                    float[] samples = allSamples.ToArray();
+                    Console.WriteLine($"[AUDIO DEBUG] {filepath} samples={samples.Length}");
 
                     // --- АВТО-КОНВЕРТАЦИЯ В МОНО ДЛЯ 3D-ЗВУКА ---
                     float[] monoSamples;
                     if (vorbis.Channels == 2)
                     {
-                        // Если звук Стерео, смешиваем Левый и Правый каналы
-                        monoSamples = new float[vorbis.TotalSamples];
-                        for (int i = 0; i < vorbis.TotalSamples; i++)
+                        // Количество фреймов = количество сэмплов / 2
+                        int frames = samples.Length / 2;
+                        monoSamples = new float[frames];
+
+                        // Смешиваем Левый и Правый каналы
+                        for (int i = 0; i < frames; i++)
                         {
                             monoSamples[i] = (samples[i * 2] + samples[i * 2 + 1]) / 2f;
                         }
@@ -318,6 +332,7 @@ namespace EarthBound.Audio
         // изза огузка
         public void PlayFootstep(string material, Vector3 pos, float volume = 1.0f, float speed = 1.0f)
         {
+            Console.WriteLine($"FOOTSTEP MAT = '{material}'");
             // Проверяем, существует ли такая категория вообще
             if (!footstepLibrary.ContainsKey(material))
             {
@@ -403,6 +418,7 @@ namespace EarthBound.Audio
             int source = GetFreeSource();
 
             float finalGain = gain * Settings.SoundVolume;
+            Console.WriteLine($"GAIN DEBUG: gain={gain} SettingsVolume={Settings.SoundVolume} final={finalGain}");
 
             AL.Source(source, ALSourcei.Buffer, buffer);
             // ПРИНУДИТЕЛЬНО ОТКЛЮЧАЕМ ЛУПИНГ ДЛЯ ОБЫЧНЫХ ЗВУКОВ
@@ -411,10 +427,11 @@ namespace EarthBound.Audio
             AL.Source(source, ALSourcef.Pitch, pitch);
             AL.Source(source, ALSourcef.Gain, finalGain);
 
-            // Attenuation
-            AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
-            AL.Source(source, ALSourcef.MaxDistance, 25.0f);
-            AL.Source(source, ALSourcef.RolloffFactor, 1.0f);
+            // Attenuation 
+            // была небольшая ебля с звуками шагов костыль мелкий но кому не похуй 
+            AL.Source(source, ALSourcef.ReferenceDistance, 6.0f);
+            AL.Source(source, ALSourcef.MaxDistance, 40.0f);
+            AL.Source(source, ALSourcef.RolloffFactor, 0.4f);
             int err = (int)AL.GetError();
             AL.SourcePlay(source);
             Console.WriteLine($"AL error: {err}");

@@ -886,76 +886,45 @@ namespace EarthBound
                         // 4. ЗВУК ПРИЗЕМЛЕНИЯ
                         if (camera.JustLanded)
                         {
-                            // Визуальный толчок при приземлении
-                            handLandPunch = 1.0f;
-                            camera.fallDip = Math.Min(Math.Abs(camera.velocity.Y) * 0.02f, 0.4f);
-
                             camera.JustLanded = false;
-
-                            // Умный поиск блока: проверяем центр и 4 угла хитбокса игрока
-                            float r = 0.25f; // радиус игрока
-                            Vector3[] offsets = {
-        Vector3.Zero,
-        new Vector3(r, 0, r), new Vector3(-r, 0, -r),
-        new Vector3(r, 0, -r), new Vector3(-r, 0, r)
-    };
-
-                            BlockType bLand = BlockType.AIR;
-
-                            foreach (var offset in offsets)
-                            {
-                                Vector3 checkPos = camera.position + offset - new Vector3(0, 0.1f, 0);
-                                bLand = world.GetBlock(checkPos);
-                                if (bLand != BlockType.AIR && bLand != BlockType.WATER && bLand != BlockType.FIRE) break;
-
-                                checkPos = camera.position + offset - new Vector3(0, 0.6f, 0);
-                                bLand = world.GetBlock(checkPos);
-                                if (bLand != BlockType.AIR && bLand != BlockType.WATER && bLand != BlockType.FIRE) break;
-                            }
-
-                            if (bLand != BlockType.AIR && bLand != BlockType.WATER && bLand != BlockType.FIRE)
+                            Vector3 below = camera.position - Vector3.UnitY * 1.6f;
+                            BlockType bLand = world.GetBlock(below);
+                            if (bLand != BlockType.AIR)
                             {
                                 string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bLand).SoundCategory;
-                                audio.PlayFootstep(mat, camera.position, 1.0f, 1.2f);
+                                // БЫЛО 1.0f (орало), СТАЛО 0.5f (тихий глухой удар)
+                                audio.PlayFootstep(mat, camera.position, 0.5f, 1.2f);
                             }
                         }
+
                         // 5. FOOTSTEP SOUNDS
                         if (camera.WalkDistance > nextStepDistance)
                         {
-                            nextStepDistance = camera.WalkDistance + 2.5f;
+                            nextStepDistance = camera.WalkDistance + 1.5f;
                             feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
+
+                            // СДВИГАЕМ ЗВУК К НОГАМ, ЧТОБЫ OPENAL НЕ СОШЕЛ С УМА!
+                            Vector3 feetPos = camera.position - new Vector3(0, 1.6f, 0);
 
                             if (feetInWater)
                             {
-                                audio.PlayFootstep("water", camera.position, 1.0f);
+                                audio.PlayFootstep("water", feetPos, 1.0f);
                             }
                             else
                             {
-                                // Smart ground detection for footsteps
-                                float r = 0.25f;
-                                Vector3[] offsets = {
-            Vector3.Zero,
-            new Vector3(r, 0, r), new Vector3(-r, 0, -r),
-            new Vector3(r, 0, -r), new Vector3(-r, 0, r)
-        };
+                                Vector3 underFeet = camera.position - new Vector3(0, 0.1f, 0);
+                                BlockType bType = world.GetBlock(underFeet);
 
-                                BlockType bType = BlockType.AIR;
-
-                                foreach (var offset in offsets)
+                                if (bType == BlockType.AIR || bType == BlockType.WATER || bType == BlockType.FIRE)
                                 {
-                                    Vector3 checkPos = camera.position + offset - new Vector3(0, 0.1f, 0);
-                                    bType = world.GetBlock(checkPos);
-                                    if (bType != BlockType.AIR && bType != BlockType.WATER && bType != BlockType.FIRE) break;
-
-                                    checkPos = camera.position + offset - new Vector3(0, 0.6f, 0);
-                                    bType = world.GetBlock(checkPos);
-                                    if (bType != BlockType.AIR && bType != BlockType.WATER && bType != BlockType.FIRE) break;
+                                    Vector3 below = camera.position - new Vector3(0, 1.1f, 0);
+                                    bType = world.GetBlock(below);
                                 }
 
-                                if (bType != BlockType.AIR && bType != BlockType.WATER && bType != BlockType.FIRE)
+                                if (bType != BlockType.AIR && bType != BlockType.WATER)
                                 {
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bType).SoundCategory;
-                                    audio.PlayFootstep(mat, camera.position, 1.0f);
+                                    audio.PlayFootstep(mat, feetPos, 1.0f);
                                 }
                             }
                         }
@@ -1152,7 +1121,8 @@ namespace EarthBound
                                     if (hitSoundTimer <= 0)
                                     {
                                         string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
-                                        audio.PlayHitSound(mat, camera.position);
+                                        Vector3 hitPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
+                                        audio.PlayHitSound(mat, hitPos);
                                         hitSoundTimer = 0.25f;
                                     }
 
