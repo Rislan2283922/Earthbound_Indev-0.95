@@ -197,7 +197,7 @@ namespace EarthBound.Audio
                 string[] folders = Directory.GetDirectories(root);
                 foreach (var folder in folders)
                 {
-                    string category = new DirectoryInfo(folder).Name;
+                    string category = new DirectoryInfo(folder).Name.ToLowerInvariant();
                     string[] files = Directory.GetFiles(folder, "*.ogg");
                     if (files.Length > 0)
                     {
@@ -224,6 +224,7 @@ namespace EarthBound.Audio
         }
 
         // Get or Load Buffer from OGG
+        // Get or Load Buffer from OGG
         private int GetBuffer(string filepath)
         {
             if (bufferCache.ContainsKey(filepath)) return bufferCache[filepath];
@@ -239,23 +240,42 @@ namespace EarthBound.Audio
             {
                 using (var vorbis = new VorbisReader(filepath))
                 {
-                    // Read all samples
+                    // Читаем сырые данные
                     float[] samples = new float[vorbis.TotalSamples * vorbis.Channels];
                     vorbis.ReadSamples(samples, 0, samples.Length);
 
-                    // Convert float samples to short (16-bit)
-                    short[] shortSamples = new short[samples.Length];
-                    for (int i = 0; i < samples.Length; i++)
+                    // --- АВТО-КОНВЕРТАЦИЯ В МОНО ДЛЯ 3D-ЗВУКА ---
+                    float[] monoSamples;
+                    if (vorbis.Channels == 2)
                     {
-                        int temp = (int)(32767f * samples[i]);
+                        // Если звук Стерео, смешиваем Левый и Правый каналы
+                        monoSamples = new float[vorbis.TotalSamples];
+                        for (int i = 0; i < vorbis.TotalSamples; i++)
+                        {
+                            monoSamples[i] = (samples[i * 2] + samples[i * 2 + 1]) / 2f;
+                        }
+                    }
+                    else
+                    {
+                        // Если и так моно, просто берем как есть
+                        monoSamples = samples;
+                    }
+
+                    // Конвертируем float в short (16-bit)
+                    short[] shortSamples = new short[monoSamples.Length];
+                    for (int i = 0; i < monoSamples.Length; i++)
+                    {
+                        int temp = (int)(32767f * monoSamples[i]);
                         if (temp > short_max) temp = short_max;
                         if (temp < short_min) temp = short_min;
                         shortSamples[i] = (short)temp;
                     }
 
                     int buffer = AL.GenBuffer();
-                    ALFormat format = vorbis.Channels == 1 ? ALFormat.Mono16 : ALFormat.Stereo16;
-                    AL.BufferData(buffer, format, shortSamples, vorbis.SampleRate);
+
+                    // ВАЖНО: Всегда передаем в OpenAL как ALFormat.Mono16, 
+                    // иначе 3D позиционирование убьет громкость стерео-файлов!
+                    AL.BufferData(buffer, ALFormat.Mono16, shortSamples, vorbis.SampleRate);
 
                     bufferCache[filepath] = buffer;
                     return buffer;
@@ -295,14 +315,27 @@ namespace EarthBound.Audio
         // --- GAMEPLAY AUDIO METHODS ---
 
         // Play a random footstep for a material
-        // Play a random footstep for a material
+        // изза огузка
         public void PlayFootstep(string material, Vector3 pos, float volume = 1.0f, float speed = 1.0f)
         {
-            if (!footstepLibrary.ContainsKey(material)) return; // No sounds for this
+            // Проверяем, существует ли такая категория вообще
+            if (!footstepLibrary.ContainsKey(material))
+            {
+                Console.WriteLine($"[AUDIO-DEBUG] ERROR: Sound category '{material}' NOT FOUND in library!");
+                return;
+            }
 
             var list = footstepLibrary[material];
-            // ИСПРАВЛЕНО: используем глобальный audioRnd
+
+            // Проверяем, не пустая ли папка
+            if (list.Count == 0)
+            {
+                Console.WriteLine($"[AUDIO-DEBUG] ERROR: Category '{material}' is empty (no .ogg files)!");
+                return;
+            }
+
             string file = list[audioRnd.Next(list.Count)];
+            Console.WriteLine($"[AUDIO-DEBUG] Playing file '{file}' for category '{material}'");
 
             PlaySound(file, pos, 0.9f + (float)(audioRnd.NextDouble() * 0.2f), volume, speed);
         }
@@ -382,8 +415,9 @@ namespace EarthBound.Audio
             AL.Source(source, ALSourcef.ReferenceDistance, 2.0f);
             AL.Source(source, ALSourcef.MaxDistance, 25.0f);
             AL.Source(source, ALSourcef.RolloffFactor, 1.0f);
-
+            int err = (int)AL.GetError();
             AL.SourcePlay(source);
+            Console.WriteLine($"AL error: {err}");
         }
 
         // ИСПРАВЛЕНИЕ: internal вместо public

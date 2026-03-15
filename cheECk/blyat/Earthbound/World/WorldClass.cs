@@ -1,0 +1,998 @@
+﻿using EarthBound.World.Blocks;
+using EarthBound.Graphics;
+using OpenTK.Mathematics;
+using System.Collections.Generic;
+using System;
+using System.IO;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
+
+namespace EarthBound.World
+{
+    public enum BiomeType
+    {
+        OCEAN,
+        FROZEN_OCEAN,
+        PLAINS,
+        FOREST,
+        DESERT,
+        SNOWY_PLAINS,
+        SNOWY_FOREST,
+        MOUNTAINS
+    }
+
+    public class WorldClass
+    {
+        // 1. Потокобезопасный словарь чанков
+        public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
+
+        // 2. Потокобезопасные очереди для полной фоновой работы (СТАРЫЕ QUEUE УДАЛЕНЫ)
+        private ConcurrentQueue<Vector2i> chunksToGenerate = new ConcurrentQueue<Vector2i>();
+        private ConcurrentDictionary<Vector2i, byte> chunksBeingProcessed = new ConcurrentDictionary<Vector2i, byte>();
+        private ConcurrentQueue<Chunk> chunksReadyToUpload = new ConcurrentQueue<Chunk>();
+        private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
+
+        // 3. Лимит потоков
+        private int activeMeshTasks = 0;
+        private const int MAX_MESH_TASKS = 3;
+
+        // 4. Остальные базовые переменные
+        private ViewFrustum viewFrustum = new ViewFrustum();
+        private HashSet<Vector2i> loadedRegions = new HashSet<Vector2i>();
+
+        public TerrainGenerator Generator;
+
+        private HashSet<Vector3i> liquidUpdateSet = new HashSet<Vector3i>();
+        private Queue<Vector3i> activeLiquidQueue = new Queue<Vector3i>();
+        private float liquidTimer = 0.0f;
+        private const float LIQUID_TICK_RATE = 0.4f;
+
+        private int startGenTotal = 0;
+        private int startGenCurrent = 0;
+
+        public List<ItemEntity> ItemEntities = new List<ItemEntity>();
+        // Список для будущих мобов и динамических объектов
+        public List<Entity> Entities = new List<Entity>();
+        private string worldName;
+        private LightingEngine lighting;
+
+        public WorldClass(string worldName, int seed)
+        {
+            this.worldName = worldName;
+            lighting = new LightingEngine(this);
+            Generator = new TerrainGenerator(seed);
+        }
+
+
+        public BiomeType GetBiome(float temp, float humidity, float heightNoise)
+        {
+            // Этот метод теперь определяет только КЛИМАТИЧЕСКИЙ биом
+
+            if (temp > 0.5f) return BiomeType.DESERT;
+            if (temp < -0.3f) return humidity > 0.0f ? BiomeType.SNOWY_FOREST : BiomeType.SNOWY_PLAINS;
+
+            // Если влажно - лес, сухо - равнина
+            return humidity > 0.1f ? BiomeType.FOREST : BiomeType.PLAINS;
+        }
+
+        // Returns terrain height at x, z
+        // Возвращает высоту поверхности в данной точке (ПЛАВНАЯ ВЕРСИЯ)
+        public float GetTerrainHeight(float x, float z, out BiomeType biome)
+        {
+            float height = Generator.CalculateHeight(x, z);
+            float temp = Generator.GetTemperature(x, z);
+
+            biome = BiomeType.PLAINS;
+            if (temp < 0.3f) biome = BiomeType.SNOWY_PLAINS;
+            if (temp > 0.7f) biome = BiomeType.DESERT;
+            if (height < TerrainGenerator.OceanLevel) biome = BiomeType.OCEAN;
+
+            return height;
+        }
+
+
+        public Vector3 GetBiomeColor(float x, float z)
+        {
+            float temp = Generator.GetTemperature(x, z);
+            float hum = Generator.GetHumidity(x, z);
+
+            // Плавный Lerp для цветов травы
+            Vector3 colorPlains = new Vector3(0.5f, 0.85f, 0.3f); // Яркая салатовая
+            Vector3 colorForest = new Vector3(0.2f, 0.6f, 0.2f);  // Темно-зеленая
+            Vector3 colorDesert = new Vector3(0.7f, 0.7f, 0.3f);  // Желтоватая сухая
+            Vector3 colorSnow = new Vector3(0.9f, 0.95f, 1.0f); // Слегка голубоватая для снега
+
+            if (temp < 0.35f) return colorSnow;
+            if (temp > 0.65f && hum < 0.4f) return colorDesert;
+
+            // Плавный переход между лесом и равниной в зависимости от влажности
+            return Vector3.Lerp(colorPlains, colorForest, hum);
+        }
+
+
+
+
+        public bool GenerateSpawnArea(int radius)
+        {
+            if (startGenTotal == 0)
+            {
+                for (int x = -radius; x <= radius; x++)
+                    for (int z = -radius; z <= radius; z++)
+                        chunksToGenerate.Enqueue(new Vector2i(x, z));
+                startGenTotal = chunksToGenerate.Count;
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                // Используем безопасный поточный метод TryDequeue
+                if (chunksToGenerate.TryDequeue(out Vector2i coord))
+                {
+                    LoadOrGenerateChunk(coord);
+                    startGenCurrent++;
+                }
+                else return true;
+            }
+            return false;
+        }
+
+        private void LoadOrGenerateChunk(Vector2i coord)
+        {
+            if (Chunks.ContainsKey(coord)) return;
+
+            int rx = (int)Math.Floor((double)coord.X / 32.0);
+            int rz = (int)Math.Floor((double)coord.Y / 32.0);
+            Vector2i regionCoord = new Vector2i(rx, rz);
+
+            if (!loadedRegions.Contains(regionCoord))
+            {
+                RegionManager.LoadRegion(worldName, rx, rz, Chunks);
+                loadedRegions.Add(regionCoord);
+            }
+
+            bool justCreated = false;
+            bool needsLightCalc = false;
+
+            if (!Chunks.ContainsKey(coord))
+            {
+                Chunk c = new Chunk(coord);
+                // Генерация блоков (ландшафт, руды, пещеры)
+                c.GenerateBlocks(this);
+                Chunks.TryAdd(coord, c);
+                justCreated = true;
+                needsLightCalc = true;
+            }
+            else
+            {
+                // Если чанк загружен с диска, проверяем, есть ли там свет
+                if (Chunks[coord].GetSunLight(0, Chunk.HEIGHT - 1, 0) == 0)
+                    needsLightCalc = true;
+            }
+
+            // 1. Рассчитываем вертикальный солнечный свет внутри чанка
+            if (needsLightCalc) lighting.InitializeSunlight(Chunks[coord]);
+
+            // 2. ФИКС ЧЕРНЫХ ДЫР:
+            // После генерации принудительно обновляем свет на границах с соседями.
+            // Мы просто говорим движку света: "Эй, пересчитай свет на стыке этих чанков".
+            if (justCreated)
+            {
+                UpdateBorderLight(coord, new Vector2i(1, 0));  // X+
+                UpdateBorderLight(coord, new Vector2i(-1, 0)); // X-
+                UpdateBorderLight(coord, new Vector2i(0, 1));  // Z+
+                UpdateBorderLight(coord, new Vector2i(0, -1)); // Z-
+            }
+
+            if (justCreated || needsLightCalc)
+            {
+                // Обновляем меши (визуал) соседей, так как крайние блоки могли измениться
+                QueueUpdate(new Vector2i(coord.X + 1, coord.Y));
+                QueueUpdate(new Vector2i(coord.X - 1, coord.Y));
+                QueueUpdate(new Vector2i(coord.X, coord.Y + 1));
+                QueueUpdate(new Vector2i(coord.X, coord.Y - 1));
+            }
+        }
+
+        // Хелпер для обновления света на границах
+        // Оптимизированный метод "сшивания" света
+        private void UpdateBorderLight(Vector2i center, Vector2i dir)
+        {
+            Vector2i neighborCoord = center + dir;
+            if (!Chunks.ContainsKey(neighborCoord)) return;
+
+            int xStart = (dir.X == 1) ? 15 : 0;
+            if (dir.X == -1) xStart = 0;
+
+            int zStart = (dir.Y == 1) ? 15 : 0;
+            if (dir.Y == -1) zStart = 0;
+
+            bool varyZ = (dir.X != 0);
+
+            for (int i = 0; i < Chunk.SIZE; i++)
+            {
+                int lx = varyZ ? xStart : i;
+                int lz = varyZ ? i : zStart;
+
+                for (int y = 0; y < Chunk.HEIGHT; y++)
+                {
+                    Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
+                    Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
+
+                    int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
+                    int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
+
+                    // ФИКС: Если разница света больше 1, значит свет "обрезался" границей. Запускаем обновление.
+                    if (Math.Abs(myL - nL) > 1)
+                    {
+                        lighting.UpdateLightAt(myPos);
+                        lighting.UpdateLightAt(nPos); // Толкаем и соседа тоже
+                    }
+                }
+            }
+        }
+
+        public void BuildAllMeshes()
+        {
+            foreach (var c in Chunks.Values)
+            {
+                c.BuildMesh(this);
+                c.UploadBuffers();
+            }
+        }
+
+        public void SaveWorld(string folderName)
+        {
+            RegionManager.SaveChunks(folderName, Chunks);
+        }
+
+        public void UpdateChunksAroundPlayer(Vector3 playerPos, int renderDistance)
+        {
+            int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
+            int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
+
+            // ЖЕСТКИЙ ЛИМИТ: Не больше 2 чанков за кадр! Иначе игра зависнет.
+            int uploadsThisFrame = 0;
+            while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            {
+                readyChunk.UploadBuffers();
+                uploadsThisFrame++;
+            }
+
+            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Только сканируем)
+            for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
+            {
+                for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
+                {
+                    Vector2i coord = new Vector2i(x, z);
+                    // Если чанка нет и он еще не в процессе генерации
+                    if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
+                    {
+                        chunksBeingProcessed.TryAdd(coord, 1);
+                        chunksToGenerate.Enqueue(coord);
+                    }
+                }
+            }
+
+            // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
+            while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
+            {
+                cToUpdate.IsQueuedForRemesh = false; // СНИМАЕМ МЕТКУ! Теперь его можно будет обновить снова в будущем.
+
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        cToUpdate.BuildMesh(this);
+                        chunksReadyToUpload.Enqueue(cToUpdate);
+                    }
+                    catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
+                    finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
+                });
+            }
+
+            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)// 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
+            // Жесткий лимит: не больше 2 чанков в работу за ОДИН кадр.
+            int generationsThisFrame = 0;
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 2 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            {
+                generationsThisFrame++;
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        Chunk c = new Chunk(targetCoord);
+
+                        c.GenerateBlocks(this);
+                        Chunks.TryAdd(targetCoord, c);
+
+                        QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
+                        QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
+                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
+                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
+
+                        lighting.InitializeSunlight(c);
+                        UpdateBorderLight(targetCoord, new Vector2i(1, 0));
+                        UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
+                        UpdateBorderLight(targetCoord, new Vector2i(0, 1));
+                        UpdateBorderLight(targetCoord, new Vector2i(0, -1));
+
+                        c.BuildMesh(this);
+                        chunksReadyToUpload.Enqueue(c);
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[WORKER ERROR] {ex.Message}");
+                    }
+                    finally
+                    {
+                        chunksBeingProcessed.TryRemove(targetCoord, out _);
+                        System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                    }
+                });
+            }
+        }
+
+        private float fireTimer = 0.0f;
+        private float fireAnimTimer = 0.0f;
+
+        public void TickFire(float dt)
+        {
+            fireAnimTimer += dt;
+            if (fireAnimTimer > 0.2f)
+            {
+                fireAnimTimer = 0;
+                foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
+            }
+
+            fireTimer += dt;
+            if (fireTimer < 1.0f) return;
+            fireTimer = 0;
+
+            List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
+            Random rnd = new Random();
+
+            for (int i = 0; i < 3; i++)
+            {
+                if (keys.Count == 0) break;
+                Vector2i key = keys[rnd.Next(keys.Count)];
+                Chunk c = Chunks[key];
+
+                for (int j = 0; j < 15; j++)
+                {
+                    int x = rnd.Next(Chunk.SIZE);
+                    int y = rnd.Next(Chunk.HEIGHT);
+                    int z = rnd.Next(Chunk.SIZE);
+
+                    if (c.GetBlockType(x, y, z) == BlockType.FIRE)
+                    {
+                        if (rnd.NextDouble() < 0.2)
+                        {
+                            c.SetBlock(x, y, z, BlockType.AIR);
+                            QueueUpdate(key);
+                            continue;
+                        }
+                        Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
+                        TrySpreadFire(wp + Vector3i.UnitX, rnd);
+                        TrySpreadFire(wp - Vector3i.UnitX, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitZ, rnd);
+                        TrySpreadFire(wp - Vector3i.UnitZ, rnd);
+                        TrySpreadFire(wp + Vector3i.UnitY, rnd);
+                    }
+                }
+            }
+        }
+
+        private void TrySpreadFire(Vector3i pos, Random rnd)
+        {
+            BlockType target = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+            if (BlocksManager.GetBlock(target).IsFlammable)
+            {
+                if (rnd.NextDouble() < 0.4) SetBlock(pos.X, pos.Y, pos.Z, BlockType.FIRE);
+            }
+        }
+
+        public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                if ((type == BlockType.WATER || type == BlockType.LAVA) && data == 0) data = 8;
+
+                BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
+                byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
+
+                // Если блок не изменился, ничего не делаем (супер-оптимизация)
+                if (oldType == type && data == Chunks[coord].GetBlockData(lx, y, lz)) return;
+
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
+                lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
+
+                // ОПТИМИЗАЦИЯ: НЕ перестраиваем меш мгновенно! Отправляем в очередь (Фон).
+                // Раньше тут было Chunks[coord].BuildMesh(this) и UploadBuffers().
+                QueueUpdate(coord);
+
+                // Обновляем жидкости ТОЛЬКО если изменился блок рядом с жидкостью
+                if (type == BlockType.WATER || type == BlockType.LAVA || type == BlockType.AIR || oldType == BlockType.WATER || oldType == BlockType.LAVA)
+                {
+                    ScheduleFluidUpdate(new Vector3i(x, y, z));
+                    ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                    ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                    ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                    ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                    ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                    ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+                }
+
+                if (lx == 0) QueueUpdate(new Vector2i(cx - 1, cz));
+                if (lx == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx + 1, cz));
+                if (lz == 0) QueueUpdate(new Vector2i(cx, cz - 1));
+                if (lz == Chunk.SIZE - 1) QueueUpdate(new Vector2i(cx, cz + 1));
+            }
+
+            // Если мы поставили воздух, возможно, сверху был песок, который должен упасть.
+            if (type == BlockType.AIR)
+            {
+                CheckGravity(new Vector3i(x, y + 1, z));
+            }
+            else // Если мы поставили сам гравитационный блок (песок/гравий)
+            {
+                CheckGravity(new Vector3i(x, y, z));
+            }
+        }
+
+        public void ScheduleFluidUpdate(Vector3i pos)
+        {
+            if (!liquidUpdateSet.Contains(pos))
+            {
+                liquidUpdateSet.Add(pos);
+                activeLiquidQueue.Enqueue(pos);
+            }
+        }
+
+        public void TickLiquids(float dt, ParticleEmitter emitter = null)
+        {
+            liquidTimer += dt;
+            if (liquidTimer < LIQUID_TICK_RATE) return;
+            liquidTimer = 0;
+
+            int updatesToProcess = activeLiquidQueue.Count;
+            if (updatesToProcess == 0) return;
+
+            List<Vector3i> currentBatch = new List<Vector3i>();
+            for (int i = 0; i < Math.Min(updatesToProcess, 500); i++)
+            {
+                if (activeLiquidQueue.Count > 0)
+                {
+                    Vector3i pos = activeLiquidQueue.Dequeue();
+                    liquidUpdateSet.Remove(pos);
+                    currentBatch.Add(pos);
+                }
+            }
+
+            foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos, emitter);
+        }
+        public bool IsChunkLoaded(int x, int z)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            return Chunks.ContainsKey(new Vector2i(cx, cz));
+        }
+
+        private void ProcessSingleLiquidBlock(Vector3i pos, ParticleEmitter emitter = null)
+        {
+            BlockType type = GetBlock(pos);
+            if (type != BlockType.WATER && type != BlockType.LAVA) return;
+
+            byte currentData = GetBlockData(pos);
+            if (currentData == 0) currentData = 8; // Источник
+
+            bool isSource = (currentData == 8);
+
+            if (!isSource)
+            {
+                bool hasSupport = false;
+
+                // 1. Проверяем сверху
+                Vector3i up = pos + Vector3i.UnitY;
+                if (GetBlock(up) == type)
+                {
+                    byte upData = GetBlockData(up);
+                    if (upData == 0 || upData > 0) hasSupport = true; // Если сверху любая вода, мы живы
+                }
+
+                // 2. Проверяем соседей сбоку
+                if (!hasSupport)
+                {
+                    Vector3i[] sides = new Vector3i[]
+                    {
+                pos + Vector3i.UnitX,
+                pos - Vector3i.UnitX,
+                pos + Vector3i.UnitZ,
+                pos - Vector3i.UnitZ
+                    };
+
+                    foreach (var side in sides)
+                    {
+                        if (GetBlock(side) == type)
+                        {
+                            byte sideData = GetBlockData(side);
+                            if (sideData == 0) sideData = 8;
+
+                            if (sideData > currentData)
+                            {
+                                hasSupport = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // 3. Если подпитки нет — высыхаем
+                if (!hasSupport)
+                {
+                    if (currentData >= 8 || currentData <= 1)
+                        SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                    else
+                        SetBlockSimple(pos.X, pos.Y, pos.Z, type, (byte)(currentData - 1));
+
+                    return;
+                }
+            }
+
+            // ===============================
+            // ОСНОВНАЯ ЛОГИКА ТЕЧЕНИЯ
+            // ===============================
+
+            // 1. Проверяем вниз
+            Vector3i down = pos - Vector3i.UnitY;
+            BlockType downBlock = GetBlock(down);
+
+            if (downBlock == BlockType.AIR ||
+                downBlock == BlockType.DEAD_BUSH ||
+                downBlock == BlockType.FLOWER_RED ||
+                downBlock == BlockType.FLOWER_YELLOW ||
+                downBlock == BlockType.SNOW_LAYER)
+            {
+                SetBlockSimple(down.X, down.Y, down.Z, type, 7);
+
+                // --- ПАРТИКЛЫ ТЕЧЕНИЯ (ВОДОПАД) ---
+                if (emitter != null && type == BlockType.WATER && new Random().NextDouble() < 0.6) // Шанс увеличен до 60%
+                {
+                    // Спавним от 3 до 6 частиц за один тик, чтобы создать плотную "стену" пены
+                    int splashCount = new Random().Next(3, 7);
+                    for (int i = 0; i < splashCount; i++)
+                    {
+                        emitter.EmitFlow(new Vector3(pos.X + 0.5f, pos.Y - 0.1f, pos.Z + 0.5f));
+                    }
+                }
+
+                return;
+            }
+
+            // 2. Течем в стороны
+            int decay = (type == BlockType.LAVA) ? 2 : 1;
+
+            if (currentData > decay)
+            {
+                byte nextData = (byte)(currentData - decay);
+
+                FlowTo(pos + Vector3i.UnitX, nextData, type);
+                FlowTo(pos - Vector3i.UnitX, nextData, type);
+                FlowTo(pos + Vector3i.UnitZ, nextData, type);
+                FlowTo(pos - Vector3i.UnitZ, nextData, type);
+            }
+        }
+
+        private void FlowTo(Vector3i pos, byte level, BlockType fluidType)
+        {
+            BlockType target = GetBlock(pos);
+            if (target == BlockType.AIR || target == BlockType.DEAD_BUSH || target == BlockType.FLOWER_RED || target == BlockType.FLOWER_YELLOW || target == BlockType.SNOW_LAYER)
+            {
+                SetBlockSimple(pos.X, pos.Y, pos.Z, fluidType, level);
+            }
+        }
+
+        private void SetBlockSimple(int x, int y, int z, BlockType type, byte data)
+        {
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+
+                // --- ИСПРАВЛЕНИЕ: Запоминаем старые данные ---
+                BlockType oldType = Chunks[coord].GetBlockType(lx, y, lz);
+                byte oldLight = Chunks[coord].GetChunkBlockData(lx, y, lz).Light;
+
+                Chunks[coord].SetBlock(lx, y, lz, type, data);
+                lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
+
+                QueueUpdate(coord);
+
+                ScheduleFluidUpdate(new Vector3i(x, y, z));
+                ScheduleFluidUpdate(new Vector3i(x + 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x - 1, y, z));
+                ScheduleFluidUpdate(new Vector3i(x, y + 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y - 1, z));
+                ScheduleFluidUpdate(new Vector3i(x, y, z + 1));
+                ScheduleFluidUpdate(new Vector3i(x, y, z - 1));
+            }
+            CheckGravity(new Vector3i(x, y + 1, z));
+            CheckGravity(new Vector3i(x, y, z));
+        }
+        public void CheckGravity(Vector3i pos)
+        {
+            BlockType type = GetBlock(pos);
+            if (type == BlockType.SAND || type == BlockType.GRAVEL)
+            {
+                Vector3i below = pos - Vector3i.UnitY;
+                BlockType belowType = GetBlock(below);
+                if (belowType == BlockType.AIR || belowType == BlockType.WATER || belowType == BlockType.LAVA || belowType == BlockType.FIRE)
+                {
+                    SetBlock(pos.X, pos.Y, pos.Z, BlockType.AIR);
+                    // ИСПРАВЛЕНИЕ: Убрано +0.5f, теперь блок летит строго по своей клетке
+                    Entities.Add(new FallingBlockEntity(new Vector3(pos.X, pos.Y, pos.Z), type));
+                }
+            }
+        }
+        public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
+        public byte GetBlockData(Vector3 pos)
+        {
+            int bx = (int)MathF.Floor(pos.X + 0.5f);
+            int by = (int)MathF.Floor(pos.Y + 0.5f);
+            int bz = (int)MathF.Floor(pos.Z + 0.5f);
+            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
+            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
+            Vector2i chunkCoord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(chunkCoord))
+            {
+                int lx = bx - (cx * Chunk.SIZE);
+                int lz = bz - (cz * Chunk.SIZE);
+                return Chunks[chunkCoord].GetBlockData(lx, by, lz);
+            }
+            return 0;
+        }
+
+
+        private void QueueUpdate(Vector2i coord)
+        {
+            if (Chunks.TryGetValue(coord, out Chunk c))
+            {
+                if (!c.IsQueuedForRemesh) // Если он еще не в очереди
+                {
+                    c.IsQueuedForRemesh = true; // Ставим метку
+                    chunksToRemesh.Enqueue(c);
+                }
+            }
+        }
+
+        public float GetLoadingProgress() => startGenTotal == 0 ? 0 : (float)startGenCurrent / startGenTotal;
+
+        public bool IsBlockSolid(float x, float y, float z)
+        {
+            BlockType t = GetBlock(new Vector3(x, y, z));
+            return BlocksManager.GetBlock(t).IsSolid;
+        }
+        public bool IsWater(float x, float y, float z) => GetBlock(new Vector3(x, y, z)) == BlockType.WATER;
+
+        public BlockType GetBlock(Vector3 pos)
+        {
+            // +0.5f нужен, потому что центры блоков находятся на целых числах!
+            int bx = (int)MathF.Floor(pos.X + 0.5f);
+            int by = (int)MathF.Floor(pos.Y + 0.5f);
+            int bz = (int)MathF.Floor(pos.Z + 0.5f);
+            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
+            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
+            Vector2i chunkCoord = new Vector2i(cx, cz);
+
+            if (Chunks.ContainsKey(chunkCoord))
+            {
+                int lx = bx - (cx * Chunk.SIZE);
+                int lz = bz - (cz * Chunk.SIZE);
+                return Chunks[chunkCoord].GetBlockType(lx, by, lz);
+            }
+            return BlockType.AIR;
+        }
+
+
+        public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
+        {
+            viewFrustum.Update(viewProjection);
+            shader.Bind();
+            Chunk.BindChunkTexture(array);
+
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
+            maxDistSq *= maxDistSq;
+
+            // 1. Собираем только те чанки, что попали в камеру (Frustum)
+            List<Chunk> visibleChunks = new List<Chunk>();
+
+            foreach (var kvp in Chunks)
+            {
+                Chunk c = kvp.Value;
+                if (!c.HasSolidMesh) continue;
+
+                float centerX = c.Position.X + 8f;
+                float centerZ = c.Position.Z + 8f;
+                float dx = camPos.X - centerX;
+                float dz = camPos.Z - centerZ;
+
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
+
+                if (viewFrustum.Intersects(c.AABB))
+                {
+                    visibleChunks.Add(c);
+                }
+            }
+
+            // 2. OCCLUSION CULLING: Сортировка Front-to-Back.
+            // Рендерим от ближних к дальним. Видеокарта сама отсечет невидимые блоки за стенами.
+            visibleChunks.Sort((a, b) => {
+                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
+                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
+                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return distA.CompareTo(distB);
+            });
+
+            // 3. Финальный рендер
+            foreach (var c in visibleChunks)
+            {
+                c.RenderSolid(shader);
+            }
+        }
+
+        public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
+        {
+            shader.Bind();
+            Chunk.BindChunkTexture(array);
+
+            float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
+            maxDistSq *= maxDistSq;
+
+            List<Chunk> visibleChunks = new List<Chunk>();
+
+            foreach (var kvp in Chunks)
+            {
+                Chunk c = kvp.Value;
+                if (!c.HasWaterMesh) continue;
+
+                float centerX = c.Position.X + 8f;
+                float centerZ = c.Position.Z + 8f;
+                float dx = camPos.X - centerX;
+                float dz = camPos.Z - centerZ;
+
+                if ((dx * dx + dz * dz) > maxDistSq) continue;
+
+                if (viewFrustum.Intersects(c.AABB))
+                {
+                    visibleChunks.Add(c);
+                }
+            }
+
+            // Прозрачные чанки ВСЕГДА сортируем от ДАЛЬНИХ к БЛИЖНИМ (Back-to-Front)
+            visibleChunks.Sort((a, b) => {
+                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
+                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
+                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return distB.CompareTo(distA); // Обратная сортировка
+            });
+
+            foreach (var c in visibleChunks)
+            {
+                c.RenderWater(shader);
+            }
+        }
+
+        public void Explode(Vector3i center)
+        {
+            int r = 3;
+            Random rnd = new Random();
+
+            // Собираем список затронутых чанков, чтобы обновить их ОДИН раз в фоне, а не 300 раз подряд!
+            HashSet<Vector2i> chunksToUpdate = new HashSet<Vector2i>();
+
+            for (int x = -r; x <= r; x++)
+                for (int y = -r; y <= r; y++)
+                    for (int z = -r; z <= r; z++)
+                    {
+                        if (x * x + y * y + z * z <= r * r + 1)
+                        {
+                            Vector3i pos = center + new Vector3i(x, y, z);
+                            BlockType b = GetBlock(new Vector3(pos.X, pos.Y, pos.Z));
+
+                            if (b != BlockType.BEDROCK && b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LAVA)
+                            {
+                                // Меняем блок тихо, БЕЗ перестройки меша
+                                int cx = (int)MathF.Floor((float)pos.X / Chunk.SIZE);
+                                int cz = (int)MathF.Floor((float)pos.Z / Chunk.SIZE);
+                                Vector2i coord = new Vector2i(cx, cz);
+
+                                if (Chunks.ContainsKey(coord))
+                                {
+                                    int lx = pos.X - (cx * Chunk.SIZE);
+                                    int lz = pos.Z - (cz * Chunk.SIZE);
+                                    if (lx < 0) lx += Chunk.SIZE;
+                                    if (lz < 0) lz += Chunk.SIZE;
+
+                                    Chunks[coord].SetBlock(lx, pos.Y, lz, BlockType.AIR, 0);
+                                    chunksToUpdate.Add(coord);
+                                }
+
+                                // 15% шанс дропнуть блок при взрыве (чтобы не заспамить мир)
+                                if (rnd.NextDouble() < 0.15)
+                                {
+                                    SpawnItem(new Vector3(pos.X, pos.Y, pos.Z), b);
+                                }
+                            }
+                        }
+                    }
+
+            // Отправляем затронутые чанки на перерисовку В ФОНОВЫЙ ПОТОК (Лагов больше не будет)
+            foreach (var coord in chunksToUpdate)
+            {
+                QueueUpdate(coord);
+            }
+        }
+
+        public void SpawnItem(Vector3 pos, BlockType type, int count = 1)
+        {
+            ItemEntities.Add(new ItemEntity(pos, type, count));
+        }
+
+
+        public void UpdateEntities(float dt, Camera camera, InventorySystem inventory, EarthBound.Audio.AudioSystem audio)
+        {
+            Vector3 playerCenter = camera.position - new Vector3(0, 0.8f, 0);
+
+            // 1. Обновление предметов (дропа)
+            for (int i = ItemEntities.Count - 1; i >= 0; i--)
+            {
+                var ent = ItemEntities[i];
+                ent.Update(dt, this);
+
+                // Гравий в воде -> кремень (25%)
+                if (ent.Type == BlockType.GRAVEL && !ent.Transformed && !ent.IsDead)
+                {
+                    if (IsWater(ent.Position.X, ent.Position.Y, ent.Position.Z))
+                    {
+                        ent.Transformed = true;
+                        if (new Random().NextDouble() < 0.25)
+                        {
+                            ent.SetType(BlockType.FLINT);
+                        }
+                    }
+                }
+
+                // Подбор предметов
+                if (Vector3.Distance(playerCenter, ent.Position) < 2.0f && ent.Age > 0.5f)
+                {
+                    if (inventory.AddItem(ent.Type, ent.Count)) ent.IsDead = true;
+                }
+                if (ent.IsDead)
+                {
+                    ent.Delete();
+                    ItemEntities.RemoveAt(i);
+                }
+            }
+
+            // Стакаем предметы
+            for (int i = 0; i < ItemEntities.Count; i++)
+            {
+                var entA = ItemEntities[i];
+                if (entA.IsDead) continue;
+                for (int j = i + 1; j < ItemEntities.Count; j++)
+                {
+                    var entB = ItemEntities[j];
+                    if (entB.IsDead) continue;
+                    if (entA.TryMerge(entB)) break;
+                }
+            }
+
+            // 2. ОБНОВЛЕНИЕ НОВЫХ СУЩНОСТЕЙ (МОБОВ)
+            for (int i = Entities.Count - 1; i >= 0; i--)
+            {
+                var ent = Entities[i];
+                ent.Update(dt, this);
+                if (ent.IsDead)
+                {
+                    Entities.RemoveAt(i);
+                }
+            }
+        }
+
+        public int GetSunLight(int x, int y, int z)
+        {
+            if (y >= Chunk.HEIGHT) return 15;
+            if (y < 0) return 0;
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                return Chunks[coord].GetSunLight(lx, y, lz);
+            }
+            return 0; // ИСПРАВЛЕНИЕ: Было 15. Теперь 0, чтобы пустота не светилась.
+        }
+
+        public void SetSunLight(int x, int y, int z, int val)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return;
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                Chunks[coord].SetSunLight(lx, y, lz, val);
+                QueueUpdate(coord);
+            }
+        }
+
+        public int GetBlockLight(int x, int y, int z)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return 0;
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                return Chunks[coord].GetBlockLight(lx, y, lz);
+            }
+            return 0;
+        }
+
+        public void SetBlockLight(int x, int y, int z, int val)
+        {
+            if (y >= Chunk.HEIGHT || y < 0) return;
+            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
+            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            Vector2i coord = new Vector2i(cx, cz);
+            if (Chunks.ContainsKey(coord))
+            {
+                int lx = x - (cx * Chunk.SIZE);
+                int lz = z - (cz * Chunk.SIZE);
+                if (lx < 0) lx += Chunk.SIZE;
+                if (lz < 0) lz += Chunk.SIZE;
+                Chunks[coord].SetBlockLight(lx, y, lz, val);
+                QueueUpdate(coord);
+            }
+        }
+
+        public void RenderEntities(ShaderProgram shader, TextureArray array)
+        {
+            // Рендер дропа
+            foreach (var ent in ItemEntities) ent.Render(shader, array);
+
+            // Рендер мобов/живых сущностей
+            foreach (var ent in Entities) ent.Render(shader, array);
+        }
+    }
+}

@@ -892,25 +892,34 @@ namespace EarthBound
 
                             camera.JustLanded = false;
 
-                            // ИСПРАВЛЕНО: проверяем блок прямо под ногами (-0.1f), а не глубоко в недрах (-1.6f)
-                            Vector3 below = camera.position - new Vector3(0, 0.1f, 0);
-                            BlockType bLand = world.GetBlock(below);
+                            // Умный поиск блока: проверяем центр и 4 угла хитбокса игрока
+                            float r = 0.25f; // радиус игрока
+                            Vector3[] offsets = {
+        Vector3.Zero,
+        new Vector3(r, 0, r), new Vector3(-r, 0, -r),
+        new Vector3(r, 0, -r), new Vector3(-r, 0, r)
+    };
 
-                            // Если стоим на самом краю (и под центром воздух), проверяем чуть ниже
-                            if (bLand == BlockType.AIR || bLand == BlockType.WATER || bLand == BlockType.FIRE)
+                            BlockType bLand = BlockType.AIR;
+
+                            foreach (var offset in offsets)
                             {
-                                below = camera.position - new Vector3(0, 0.6f, 0);
-                                bLand = world.GetBlock(below);
+                                Vector3 checkPos = camera.position + offset - new Vector3(0, 0.1f, 0);
+                                bLand = world.GetBlock(checkPos);
+                                if (bLand != BlockType.AIR && bLand != BlockType.WATER && bLand != BlockType.FIRE) break;
+
+                                checkPos = camera.position + offset - new Vector3(0, 0.6f, 0);
+                                bLand = world.GetBlock(checkPos);
+                                if (bLand != BlockType.AIR && bLand != BlockType.WATER && bLand != BlockType.FIRE) break;
                             }
 
-                            if (bLand != BlockType.AIR)
+                            if (bLand != BlockType.AIR && bLand != BlockType.WATER && bLand != BlockType.FIRE)
                             {
                                 string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bLand).SoundCategory;
                                 audio.PlayFootstep(mat, camera.position, 1.0f, 1.2f);
                             }
                         }
-
-                        // 5. ЗВУКИ ШАГОВ
+                        // 5. FOOTSTEP SOUNDS
                         if (camera.WalkDistance > nextStepDistance)
                         {
                             nextStepDistance = camera.WalkDistance + 2.5f;
@@ -918,27 +927,39 @@ namespace EarthBound
 
                             if (feetInWater)
                             {
-                                audio.PlayFootstep("water", camera.position, 0.8f);
+                                audio.PlayFootstep("water", camera.position, 1.0f);
                             }
                             else
                             {
-                                Vector3 underFeet = camera.position - new Vector3(0, 0.1f, 0);
-                                BlockType bType = world.GetBlock(underFeet);
+                                // Smart ground detection for footsteps
+                                float r = 0.25f;
+                                Vector3[] offsets = {
+            Vector3.Zero,
+            new Vector3(r, 0, r), new Vector3(-r, 0, -r),
+            new Vector3(r, 0, -r), new Vector3(-r, 0, r)
+        };
 
-                                if (bType == BlockType.AIR || bType == BlockType.WATER || bType == BlockType.FIRE)
+                                BlockType bType = BlockType.AIR;
+
+                                foreach (var offset in offsets)
                                 {
-                                    // ИСПРАВЛЕНО: было 1.1f, из-за чего игра находила Камень под слоем травы
-                                    Vector3 below = camera.position - new Vector3(0, 0.6f, 0);
-                                    bType = world.GetBlock(below);
+                                    Vector3 checkPos = camera.position + offset - new Vector3(0, 0.1f, 0);
+                                    bType = world.GetBlock(checkPos);
+                                    if (bType != BlockType.AIR && bType != BlockType.WATER && bType != BlockType.FIRE) break;
+
+                                    checkPos = camera.position + offset - new Vector3(0, 0.6f, 0);
+                                    bType = world.GetBlock(checkPos);
+                                    if (bType != BlockType.AIR && bType != BlockType.WATER && bType != BlockType.FIRE) break;
                                 }
 
-                                if (bType != BlockType.AIR && bType != BlockType.WATER)
+                                if (bType != BlockType.AIR && bType != BlockType.WATER && bType != BlockType.FIRE)
                                 {
                                     string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bType).SoundCategory;
-                                    audio.PlayFootstep(mat, camera.position, 0.5f);
+                                    audio.PlayFootstep(mat, camera.position, 1.0f);
                                 }
                             }
                         }
+
                         // --- MUSIC LOGIC ---
                         musicTimer -= dt;
                         if (musicTimer <= 0)
