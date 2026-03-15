@@ -674,6 +674,9 @@ namespace EarthBound
         // particles
         private ParticleEmitter particleEmitter;
         private bool wasInWater = false;
+        // WEATHER 
+        WeatherRenderer weatherRenderer;
+        ShaderProgram weatherShader;
 
         // --- AUDIO ---
         AudioSystem audio;
@@ -1028,6 +1031,8 @@ namespace EarthBound
 
         protected override void OnLoad()
         {
+            weatherShader = new ShaderProgram("Weather.vert", "Weather.frag");
+            weatherRenderer = new WeatherRenderer();
             uiEditor = new UIEditor(this);
             base.OnLoad();
             Settings.Load();
@@ -1602,6 +1607,18 @@ namespace EarthBound
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                         chunkUpdateTimer.Stop();
                         totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
+                        
+                        // --- RAIN AMBIENCE LOGIC ---
+                        if (worldTime.RainIntensity > 0.01f)
+                        {
+                            bool hasRoof = Physics.Raycast(camera.GetEyePosition(), Vector3.UnitY, 30.0f, world).Hit;
+                            float targetRainVol = hasRoof ? 0.2f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
+                            audio.UpdateRainAmbience(targetRainVol);
+                        }
+                        else
+                        {
+                            audio.UpdateRainAmbience(0.0f);
+                        }
                     }
 
 
@@ -2626,7 +2643,12 @@ namespace EarthBound
             bool isUnderwater = world != null && world.IsWater(eyePos.X, eyePos.Y, eyePos.Z);
             Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
 
-            // Red tint if burning
+            if (worldTime.RainIntensity > 0.01f && !isUnderwater)
+            {
+                Vector3 rainFog = new Vector3(0.5f, 0.55f, 0.6f);
+                finalFogColor = Vector3.Lerp(finalFogColor, rainFog, worldTime.RainIntensity * 0.8f);
+            }
+
             if (isBurning) finalFogColor = Vector3.Lerp(finalFogColor, new Vector3(0.6f, 0.1f, 0.0f), 0.5f);
 
             GL.ClearColor(finalFogColor.X, finalFogColor.Y, finalFogColor.Z, 1.0f);
@@ -2639,7 +2661,13 @@ namespace EarthBound
             shader.Bind();
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), (float)TimeSinceStart());
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+
+            float baseFog = isUnderwater ? 0.15f : 0.007f;
+            if (!isUnderwater && worldTime.RainIntensity > 0.01f)
+            {
+                baseFog = MathHelper.Lerp(baseFog, 0.02f, worldTime.RainIntensity);
+            }
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), baseFog);
 
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
 
@@ -4231,12 +4259,15 @@ namespace EarthBound.Audio
         private float timeSinceLastMusic = 0.0f;
         private float currentMusicGain = 0.0f;
         private const float MUSIC_FADE_SPEED = 0.3f; // Скорость затухания/нарастания
+        // WEATHER VARS
+        private int rainSource = -1;
+        private int rainBuffer = 0;
 
         private int lavaSource = -1;
         private int lavaBuffer = 0;
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
-        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg"; 
+        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg";
 
         public AudioSystem()
         {
@@ -4401,6 +4432,7 @@ namespace EarthBound.Audio
                         foreach (var f in files) GetBuffer(f);
                         GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
                         lavaBuffer = GetBuffer("assets/audio/sfx/lava/lava_ambient.ogg");
+                        rainBuffer = GetBuffer("assets/audio/environment/rain.ogg");
                     }
                 }
             }
@@ -4829,8 +4861,38 @@ namespace EarthBound.Audio
                 ALC.CloseDevice(device);
             }
         }
-    }
+    public void UpdateRainAmbience(float volumeTarget)
+        {
+            if (rainBuffer == 0) return;
+            if (rainSource == -1)
+            {
+                rainSource = AL.GenSource();
+                AL.Source(rainSource, ALSourceb.Looping, true);
+                AL.Source(rainSource, ALSourceb.SourceRelative, true);
+            }
 
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+            if (finalVolume > 0.01f)
+            {
+                if (AL.GetSource(rainSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)
+                {
+                    AL.Source(rainSource, ALSourcei.Buffer, rainBuffer);
+                    AL.SourcePlay(rainSource);
+                }
+
+                AL.GetSource(rainSource, ALSourcef.Gain, out float currentVol);
+                AL.Source(rainSource, ALSourcef.Gain, MathHelper.Lerp(currentVol, finalVolume, 0.1f));
+            }
+            else
+            {
+                AL.GetSource(rainSource, ALSourcef.Gain, out float currentVol);
+                if (currentVol > 0.05f)
+                    AL.Source(rainSource, ALSourcef.Gain, currentVol * 0.8f);
+                else
+                    AL.SourceStop(rainSource);
+            }
+        }
+    }
 }
 "
 
@@ -6536,6 +6598,160 @@ namespace EarthBound.Graphics
 }
 "
 
+START OF FILE "WeatherRenderer.cs"
+Graphics\WeatherRenderer.cs
+"
+﻿using EarthBound.World;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+
+namespace EarthBound.Graphics
+{
+    internal class WeatherRenderer
+    {
+        private VAO vao;
+        private VBO vbo;
+        private int rainVertexCount = 0;
+        private int snowVertexCount = 0;
+        
+        public Texture TexRain;
+        public Texture TexSnow;
+
+        private Vector2i lastPlayerGrid = new Vector2i(int.MaxValue, int.MaxValue);
+
+        private List<float> rainVerts = new List<float>();
+        private List<float> snowVerts = new List<float>();
+
+        public WeatherRenderer()
+        {
+            vao = new VAO();
+            vao.Bind();
+            vbo = new VBO(new List<Vector2>()); 
+            
+            GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 5 * sizeof(float), 0);
+            GL.EnableVertexAttribArray(0);
+            GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 5 * sizeof(float), 3 * sizeof(float));
+            GL.EnableVertexAttribArray(1);
+            vao.Unbind();
+
+            TexRain = new Texture("textures/environment/rain.png");
+            TexSnow = new Texture("textures/environment/snow.png");
+        }
+
+        public void UpdateMesh(WorldClass world, Vector3 playerPos)
+        {
+            Vector2i currentGrid = new Vector2i((int)MathF.Floor(playerPos.X), (int)MathF.Floor(playerPos.Z));
+            
+            if (currentGrid == lastPlayerGrid) return;
+            lastPlayerGrid = currentGrid;
+
+            rainVerts.Clear();
+            snowVerts.Clear();
+
+            int radius = 12; 
+            float topY = playerPos.Y + 25.0f; 
+
+            for (int x = -radius; x <= radius; x += 2) 
+            {
+                for (int z = -radius; z <= radius; z += 2)
+                {
+                    if ((x + z) % 3 == 0) continue; 
+
+                    int wx = currentGrid.X + x;
+                    int wz = currentGrid.Y + z;
+
+                    int groundY = world.GetHighestSolidBlockY(wx, wz);
+                    if (groundY >= topY) continue; 
+
+                    float temp = world.Generator.GetTemperature(wx, wz);
+                    bool isSnow = temp < 0.35f;
+
+                    float vLen = (topY - groundY) / 4.0f; 
+
+                    if (isSnow)
+                    {
+                        AddQuad(snowVerts, wx, groundY, wz - 1, wx, topY, wz + 1, vLen);
+                        AddQuad(snowVerts, wx - 1, groundY, wz, wx + 1, topY, wz, vLen);
+                    }
+                    else
+                    {
+                        AddQuad(rainVerts, wx, groundY, wz - 1, wx, topY, wz + 1, vLen);
+                        AddQuad(rainVerts, wx - 1, groundY, wz, wx + 1, topY, wz, vLen);
+                    }
+                }
+            }
+
+            rainVertexCount = rainVerts.Count / 5;
+            snowVertexCount = snowVerts.Count / 5;
+
+            List<float> allVerts = new List<float>(rainVerts);
+            allVerts.AddRange(snowVerts);
+
+            if (allVerts.Count > 0)
+            {
+                vao.Bind();
+                GL.BindBuffer(BufferTarget.ArrayBuffer, vbo.ID);
+                GL.BufferData(BufferTarget.ArrayBuffer, allVerts.Count * sizeof(float), allVerts.ToArray(), BufferUsageHint.DynamicDraw);
+                vao.Unbind();
+            }
+        }
+
+        private void AddQuad(List<float> verts, float x1, float yBot, float z1, float x2, float yTop, float z2, float vLen)
+        {
+            verts.AddRange(new float[] { x1, yBot, z1, 0, vLen }); 
+            verts.AddRange(new float[] { x2, yBot, z2, 1, vLen }); 
+            verts.AddRange(new float[] { x2, yTop, z2, 1, 0 });    
+            
+            verts.AddRange(new float[] { x2, yTop, z2, 1, 0 });    
+            verts.AddRange(new float[] { x1, yTop, z1, 0, 0 });    
+            verts.AddRange(new float[] { x1, yBot, z1, 0, vLen }); 
+        }
+
+        public void Render(ShaderProgram shader, Camera cam, WorldTime time, float realTime)
+        {
+            if (time.RainIntensity <= 0.01f) return;
+
+            shader.Bind();
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            GL.Disable(EnableCap.CullFace);
+
+            Matrix4 view = cam.GetViewMatrix();
+            Matrix4 proj = cam.GetProjectionMatrix();
+            
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), false, ref view);
+            GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), false, ref proj);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), realTime);
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), time.GlobalLight);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "weatherIntensity"), time.RainIntensity);
+
+            vao.Bind();
+
+            if (rainVertexCount > 0)
+            {
+                TexRain.Bind();
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 4.0f);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(0.6f, 0.7f, 1.0f));
+                GL.DrawArrays(PrimitiveType.Triangles, 0, rainVertexCount);
+            }
+
+            if (snowVertexCount > 0)
+            {
+                TexSnow.Bind();
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0.8f);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(1.0f, 1.0f, 1.0f));
+                GL.DrawArrays(PrimitiveType.Triangles, rainVertexCount, snowVertexCount);
+            }
+
+            vao.Unbind();
+            GL.Enable(EnableCap.CullFace);
+        }
+    }
+}
+"
+
 START OF FILE "ModelCache.cs"
 Graphics\Models\ModelCache.cs
 "
@@ -7205,6 +7421,74 @@ uniform mat4 projection;
 void main()
 {
     gl_Position = projection * vec4(aPos, 0.0, 1.0);
+    TexCoord = aTexCoord;
+}
+"
+
+START OF FILE "Weather.frag"
+Shaders\Weather.frag
+"
+#version 330 core
+
+in vec2 TexCoord;
+in vec3 FragPos;
+
+out vec4 FragColor;
+
+uniform sampler2D weatherTexture;
+uniform vec3 fogColor;
+uniform float fogDensity;
+uniform vec3 globalLight;
+
+uniform float time;
+uniform float fallSpeed;
+uniform vec3 weatherColor;
+uniform float weatherIntensity;
+
+void main()
+{
+    // Scroll texture downwards to simulate falling
+    vec2 scrollUV = TexCoord;
+    scrollUV.y -= time * fallSpeed;
+    
+    // Add slight horizontal sway for snow
+    if (fallSpeed < 1.0) {
+        scrollUV.x += sin(time + FragPos.y * 0.1) * 0.05;
+    }
+
+    vec4 texColor = texture(weatherTexture, scrollUV);
+    if (texColor.a < 0.1) discard;
+
+    vec3 finalColor = texColor.rgb * weatherColor * globalLight;
+
+    // Apply fog
+    float dist = gl_FragCoord.z / gl_FragCoord.w;
+    float fogFactor = exp(-pow(dist * fogDensity, 2.0));
+    fogFactor = clamp(fogFactor, 0.0, 1.0);
+
+    FragColor = vec4(mix(fogColor, finalColor, fogFactor), texColor.a * weatherIntensity);
+}
+"
+
+START OF FILE "Weather.vert"
+Shaders\Weather.vert
+"
+#version 330 core
+
+layout (location = 0) in vec3 aPosition;
+layout (location = 1) in vec2 aTexCoord;
+
+out vec2 TexCoord;
+out vec3 FragPos;
+
+uniform mat4 view;
+uniform mat4 projection;
+
+void main() 
+{
+    vec4 worldPos = vec4(aPosition, 1.0);
+    FragPos = worldPos.xyz;
+    gl_Position = worldPos * view * projection;
     TexCoord = aTexCoord;
 }
 "
@@ -13288,6 +13572,18 @@ namespace EarthBound.World
             // Рендер мобов/живых сущностей
             foreach (var ent in Entities) ent.Render(shader, array);
         }
+        public int GetHighestSolidBlockY(int x, int z)
+        {
+            for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+            {
+                BlockType type = GetBlock(new Vector3(x, y, z));
+                if (type != BlockType.AIR && type != BlockType.WATER && type != BlockType.LAVA)
+                {
+                    if (BlocksManager.GetBlock(type).IsSolid) return y;
+                }
+            }
+            return 0;
+        }
     }
 }
 "
@@ -13302,28 +13598,33 @@ namespace EarthBound.World
 {
     public class WorldTime
     {
-        // Total cycle length in real seconds (20 minutes = 1200 seconds)
         public const float DAY_LENGTH_SECONDS = 1200.0f;
+        public float CurrentTime { get; private set; } = 300.0f;
 
-        // Current time in seconds (0 to 1200)
-        public float CurrentTime { get; private set; } = 300.0f; // Start at 5 mins (Day)
-
-        // Visual properties
         public Vector3 SkyColor { get; private set; }
         public Vector3 GlobalLight { get; private set; }
-        public float SunAngle { get; private set; } // Rotation in radians
+        public float SunAngle { get; private set; }
         public float StarAlpha { get; private set; }
 
-        // Cycle phases (in seconds)
-        // 0-120: Dawn
-        // 120-720: Day (10 mins)
-        // 720-840: Sunset
-        // 840-1200: Night (6 mins)
+        public float RainIntensity { get; private set; } = 0.0f;
+        private float rainTarget = 0.0f;
+        private float rainChangeTimer = 0.0f;
 
         public void Update(float dt)
         {
             CurrentTime += dt;
             if (CurrentTime >= DAY_LENGTH_SECONDS) CurrentTime -= DAY_LENGTH_SECONDS;
+
+            rainChangeTimer += dt;
+            if (rainChangeTimer > 60.0f)
+            {
+                rainChangeTimer = 0.0f;
+                if (new Random().NextDouble() < 0.2)
+                {
+                    rainTarget = rainTarget > 0.5f ? 0.0f : 1.0f;
+                }
+            }
+            RainIntensity = MathHelper.Lerp(RainIntensity, rainTarget, dt * 0.1f);
 
             CalculateVisuals();
         }
@@ -13336,58 +13637,62 @@ namespace EarthBound.World
 
         private void CalculateVisuals()
         {
-            // Вычисляем угол солнца
             float progress = CurrentTime / DAY_LENGTH_SECONDS;
             SunAngle = (progress * MathF.PI * 2.0f) - (MathF.PI / 2.0f);
 
-            // Базовые цвета неба
-            Vector3 colNight = new Vector3(0.05f, 0.05f, 0.12f); // Ночь
-            Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);     // Рассвет
-            Vector3 colDay = new Vector3(0.5f, 0.7f, 1.0f);      // День
-            Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);   // Закат
+            Vector3 colNight = new Vector3(0.05f, 0.05f, 0.12f);
+            Vector3 colDawn = new Vector3(0.9f, 0.4f, 0.2f);
+            Vector3 colDay = new Vector3(0.5f, 0.7f, 1.0f);
+            Vector3 colSunset = new Vector3(0.8f, 0.3f, 0.1f);
 
             float lightIntensity = 0.25f;
 
-            // --- ПЛАВНЫЕ ФАЗЫ ---
-            if (CurrentTime < 100) // 1. РАССВЕТ (Из ночи в утреннюю зарю)
+            if (CurrentTime < 100)
             {
                 float t = CurrentTime / 100.0f;
                 SkyColor = Vector3.Lerp(colNight, colDawn, t);
                 lightIntensity = MathHelper.Lerp(0.25f, 0.8f, t);
                 StarAlpha = MathHelper.Lerp(1.0f, 0.3f, t);
             }
-            else if (CurrentTime < 200) // 2. УТРО (От зари до ясного неба)
+            else if (CurrentTime < 200)
             {
                 float t = (CurrentTime - 100) / 100.0f;
                 SkyColor = Vector3.Lerp(colDawn, colDay, t);
                 lightIntensity = MathHelper.Lerp(0.8f, 1.0f, t);
                 StarAlpha = MathHelper.Lerp(0.3f, 0.0f, t);
             }
-            else if (CurrentTime < 600) // 3. ДЕНЬ (Солнце в зените)
+            else if (CurrentTime < 600)
             {
                 SkyColor = colDay;
                 lightIntensity = 1.0f;
                 StarAlpha = 0.0f;
             }
-            else if (CurrentTime < 700) // 4. ВЕЧЕР (Светлеет к закату)
+            else if (CurrentTime < 700)
             {
                 float t = (CurrentTime - 600) / 100.0f;
                 SkyColor = Vector3.Lerp(colDay, colSunset, t);
                 lightIntensity = MathHelper.Lerp(1.0f, 0.8f, t);
                 StarAlpha = MathHelper.Lerp(0.0f, 0.3f, t);
             }
-            else if (CurrentTime < 800) // 5. СУМЕРКИ (От заката до ночи)
+            else if (CurrentTime < 800)
             {
                 float t = (CurrentTime - 700) / 100.0f;
                 SkyColor = Vector3.Lerp(colSunset, colNight, t);
                 lightIntensity = MathHelper.Lerp(0.8f, 0.25f, t);
                 StarAlpha = MathHelper.Lerp(0.3f, 1.0f, t);
-            } 
-            else // 6. НОЧЬ
+            }
+            else
             {
                 SkyColor = colNight;
                 lightIntensity = 0.25f;
                 StarAlpha = 1.0f;
+            }
+
+            if (RainIntensity > 0.01f)
+            {
+                Vector3 rainCloudColor = new Vector3(0.4f, 0.45f, 0.5f);
+                SkyColor = Vector3.Lerp(SkyColor, rainCloudColor, RainIntensity * 0.8f);
+                lightIntensity *= (1.0f - (RainIntensity * 0.4f));
             }
 
             GlobalLight = new Vector3(lightIntensity);

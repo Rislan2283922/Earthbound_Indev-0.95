@@ -48,6 +48,9 @@ namespace EarthBound
         // particles
         private ParticleEmitter particleEmitter;
         private bool wasInWater = false;
+        // WEATHER 
+        WeatherRenderer weatherRenderer;
+        ShaderProgram weatherShader;
 
         // --- AUDIO ---
         AudioSystem audio;
@@ -402,6 +405,8 @@ namespace EarthBound
 
         protected override void OnLoad()
         {
+            weatherShader = new ShaderProgram("Weather.vert", "Weather.frag");
+            weatherRenderer = new WeatherRenderer();
             uiEditor = new UIEditor(this);
             base.OnLoad();
             Settings.Load();
@@ -976,6 +981,18 @@ namespace EarthBound
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                         chunkUpdateTimer.Stop();
                         totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
+                        
+                        // --- RAIN AMBIENCE LOGIC ---
+                        if (worldTime.RainIntensity > 0.01f)
+                        {
+                            bool hasRoof = Physics.Raycast(camera.GetEyePosition(), Vector3.UnitY, 30.0f, world).Hit;
+                            float targetRainVol = hasRoof ? 0.2f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
+                            audio.UpdateRainAmbience(targetRainVol);
+                        }
+                        else
+                        {
+                            audio.UpdateRainAmbience(0.0f);
+                        }
                     }
 
 
@@ -1875,12 +1892,11 @@ namespace EarthBound
             tickCounter++;
             totalTicks++;
 
-            // Мир обновляется в игре И в инвентаре/верстаке (не пауза)
             if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && world != null)
             {
-                world.TickRandomBlocks((float)TIME_PER_TICK);
+                // Passing RainIntensity to allow snow accumulation
+                world.TickRandomBlocks((float)TIME_PER_TICK, worldTime.RainIntensity);
                 world.TickLiquids((float)TIME_PER_TICK, particleEmitter);
-                // Передаем камеру и аудио!
                 world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);
             }
         }
@@ -2000,7 +2016,12 @@ namespace EarthBound
             bool isUnderwater = world != null && world.IsWater(eyePos.X, eyePos.Y, eyePos.Z);
             Vector3 finalFogColor = isUnderwater ? new Vector3(0, 0.1f, 0.4f) : worldTime.SkyColor;
 
-            // Red tint if burning
+            if (worldTime.RainIntensity > 0.01f && !isUnderwater)
+            {
+                Vector3 rainFog = new Vector3(0.5f, 0.55f, 0.6f);
+                finalFogColor = Vector3.Lerp(finalFogColor, rainFog, worldTime.RainIntensity * 0.8f);
+            }
+
             if (isBurning) finalFogColor = Vector3.Lerp(finalFogColor, new Vector3(0.6f, 0.1f, 0.0f), 0.5f);
 
             GL.ClearColor(finalFogColor.X, finalFogColor.Y, finalFogColor.Z, 1.0f);
@@ -2013,7 +2034,13 @@ namespace EarthBound
             shader.Bind();
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), (float)TimeSinceStart());
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+
+            float baseFog = isUnderwater ? 0.15f : 0.007f;
+            if (!isUnderwater && worldTime.RainIntensity > 0.01f)
+            {
+                baseFog = MathHelper.Lerp(baseFog, 0.02f, worldTime.RainIntensity);
+            }
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), baseFog);
 
             Vector3 globalLight = isUnderwater ? worldTime.GlobalLight * 0.6f : worldTime.GlobalLight;
 

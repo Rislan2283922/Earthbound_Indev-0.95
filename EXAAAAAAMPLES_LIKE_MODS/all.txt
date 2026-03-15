@@ -1,0 +1,3009 @@
+.\.gitignore
+# gradle
+
+.gradle/
+build/
+out/
+classes/
+
+# eclipse
+
+*.launch
+
+# idea
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# fabric
+
+run/
+
+-
+.\build.gradle
+plugins {
+	id "fabric-loom" version "1.6.2"
+	id "babric-loom-extension" version "1.6.9"
+	id "maven-publish"
+}
+
+sourceCompatibility = JavaVersion.VERSION_17
+targetCompatibility = JavaVersion.VERSION_17
+
+archivesBaseName = project.archives_base_name
+version = project.mod_version
+group = project.maven_group
+
+loom {
+	mixin {
+		useLegacyMixinAp = true
+	}
+	customMinecraftManifest.set("https://babric.github.io/manifest-polyfill/${minecraft_version}.json")
+	intermediaryUrl.set("https://maven.glass-launcher.net/babric/babric/intermediary/%1\$s/intermediary-%1\$s-v2.jar")
+}
+
+repositories {
+	maven {
+		name = "Babric"
+		url = "https://maven.glass-launcher.net/babric"
+	}
+	maven {
+		name = "Glass Releases"
+		url = "https://maven.glass-launcher.net/releases"
+	}
+	maven {
+		name = "Glass Snapshots"
+		url = "https://maven.glass-launcher.net/snapshots"
+	}
+	maven {
+		name = "Froge"
+		url "https://maven.minecraftforge.net/"
+	}
+	maven {
+		name = "Jitpack"
+		url = "https://jitpack.io"
+	}
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
+	mavenCentral()
+	flatDir {
+		dirs "libs"
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings "com.github.paulevsGitch:BIN-Mappings-BH:${project.mappings}"
+	modImplementation "babric:fabric-loader:${project.loader_version}"
+
+	implementation "org.slf4j:slf4j-api:1.8.0-beta4"
+	implementation "org.apache.logging.log4j:log4j-slf4j18-impl:2.17.2"
+	implementation "blue.endless:jankson:1.2.1"
+
+	modImplementation "net.modificationstation:StationAPI:${project.stapi_version}"
+	
+	modImplementation("com.github.paulevsGitch:BHCreative:${project.bhcreative_version}") {
+		transitive false
+	}
+}
+
+processResources {
+	inputs.property "version", project.version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": project.version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 17
+}
+
+java {
+	withSourcesJar()
+}
+
+jar {
+	from("LICENSE") {
+		rename { "${it}_${project.archivesBaseName}"}
+	}
+}
+
+publishing {
+	publications {
+		mavenJava(MavenPublication) {
+			from components.java
+		}
+	}
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {}
+}
+-
+.\gradle.properties
+# Done to increase the memory available to gradle.
+org.gradle.jvmargs=-Xmx4G
+
+# Fabric Properties
+# check these on https://fabricmc.net/use
+minecraft_version=b1.7.3
+loader_version = 0.15.6-babric.1
+mappings = 0.1.1
+
+# Mod Properties
+mod_version = 0.3.1
+maven_group = paulevs.betterweather
+archives_base_name = better_weather
+
+# Dependencies
+stapi_version = 2.0-alpha.2
+bhcreative_version = 0.4.6
+
+-
+.\gradlew
+#!/usr/bin/env sh
+
+#
+# Copyright 2015 the original author or authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+##############################################################################
+##
+##  Gradle start up script for UN*X
+##
+##############################################################################
+
+# Attempt to set APP_HOME
+# Resolve links: $0 may be a link
+PRG="$0"
+# Need this for relative symlinks.
+while [ -h "$PRG" ] ; do
+    ls=`ls -ld "$PRG"`
+    link=`expr "$ls" : '.*-> \(.*\)$'`
+    if expr "$link" : '/.*' > /dev/null; then
+        PRG="$link"
+    else
+        PRG=`dirname "$PRG"`"/$link"
+    fi
+done
+SAVED="`pwd`"
+cd "`dirname \"$PRG\"`/" >/dev/null
+APP_HOME="`pwd -P`"
+cd "$SAVED" >/dev/null
+
+APP_NAME="Gradle"
+APP_BASE_NAME=`basename "$0"`
+
+# Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
+DEFAULT_JVM_OPTS='"-Xmx64m" "-Xms64m"'
+
+# Use the maximum available, or set MAX_FD != -1 to use that value.
+MAX_FD="maximum"
+
+warn () {
+    echo "$*"
+}
+
+die () {
+    echo
+    echo "$*"
+    echo
+    exit 1
+}
+
+# OS specific support (must be 'true' or 'false').
+cygwin=false
+msys=false
+darwin=false
+nonstop=false
+case "`uname`" in
+  CYGWIN* )
+    cygwin=true
+    ;;
+  Darwin* )
+    darwin=true
+    ;;
+  MINGW* )
+    msys=true
+    ;;
+  NONSTOP* )
+    nonstop=true
+    ;;
+esac
+
+CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
+
+# Determine the Java command to use to start the JVM.
+if [ -n "$JAVA_HOME" ] ; then
+    if [ -x "$JAVA_HOME/jre/sh/java" ] ; then
+        # IBM's JDK on AIX uses strange locations for the executables
+        JAVACMD="$JAVA_HOME/jre/sh/java"
+    else
+        JAVACMD="$JAVA_HOME/bin/java"
+    fi
+    if [ ! -x "$JAVACMD" ] ; then
+        die "ERROR: JAVA_HOME is set to an invalid directory: $JAVA_HOME
+
+Please set the JAVA_HOME variable in your environment to match the
+location of your Java installation."
+    fi
+else
+    JAVACMD="java"
+    which java >/dev/null 2>&1 || die "ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.
+
+Please set the JAVA_HOME variable in your environment to match the
+location of your Java installation."
+fi
+
+# Increase the maximum file descriptors if we can.
+if [ "$cygwin" = "false" -a "$darwin" = "false" -a "$nonstop" = "false" ] ; then
+    MAX_FD_LIMIT=`ulimit -H -n`
+    if [ $? -eq 0 ] ; then
+        if [ "$MAX_FD" = "maximum" -o "$MAX_FD" = "max" ] ; then
+            MAX_FD="$MAX_FD_LIMIT"
+        fi
+        ulimit -n $MAX_FD
+        if [ $? -ne 0 ] ; then
+            warn "Could not set maximum file descriptor limit: $MAX_FD"
+        fi
+    else
+        warn "Could not query maximum file descriptor limit: $MAX_FD_LIMIT"
+    fi
+fi
+
+# For Darwin, add options to specify how the application appears in the dock
+if $darwin; then
+    GRADLE_OPTS="$GRADLE_OPTS \"-Xdock:name=$APP_NAME\" \"-Xdock:icon=$APP_HOME/media/gradle.icns\""
+fi
+
+# For Cygwin or MSYS, switch paths to Windows format before running java
+if [ "$cygwin" = "true" -o "$msys" = "true" ] ; then
+    APP_HOME=`cygpath --path --mixed "$APP_HOME"`
+    CLASSPATH=`cygpath --path --mixed "$CLASSPATH"`
+    JAVACMD=`cygpath --unix "$JAVACMD"`
+
+    # We build the pattern for arguments to be converted via cygpath
+    ROOTDIRSRAW=`find -L / -maxdepth 1 -mindepth 1 -type d 2>/dev/null`
+    SEP=""
+    for dir in $ROOTDIRSRAW ; do
+        ROOTDIRS="$ROOTDIRS$SEP$dir"
+        SEP="|"
+    done
+    OURCYGPATTERN="(^($ROOTDIRS))"
+    # Add a user-defined pattern to the cygpath arguments
+    if [ "$GRADLE_CYGPATTERN" != "" ] ; then
+        OURCYGPATTERN="$OURCYGPATTERN|($GRADLE_CYGPATTERN)"
+    fi
+    # Now convert the arguments - kludge to limit ourselves to /bin/sh
+    i=0
+    for arg in "$@" ; do
+        CHECK=`echo "$arg"|egrep -c "$OURCYGPATTERN" -`
+        CHECK2=`echo "$arg"|egrep -c "^-"`                                 ### Determine if an option
+
+        if [ $CHECK -ne 0 ] && [ $CHECK2 -eq 0 ] ; then                    ### Added a condition
+            eval `echo args$i`=`cygpath --path --ignore --mixed "$arg"`
+        else
+            eval `echo args$i`="\"$arg\""
+        fi
+        i=`expr $i + 1`
+    done
+    case $i in
+        0) set -- ;;
+        1) set -- "$args0" ;;
+        2) set -- "$args0" "$args1" ;;
+        3) set -- "$args0" "$args1" "$args2" ;;
+        4) set -- "$args0" "$args1" "$args2" "$args3" ;;
+        5) set -- "$args0" "$args1" "$args2" "$args3" "$args4" ;;
+        6) set -- "$args0" "$args1" "$args2" "$args3" "$args4" "$args5" ;;
+        7) set -- "$args0" "$args1" "$args2" "$args3" "$args4" "$args5" "$args6" ;;
+        8) set -- "$args0" "$args1" "$args2" "$args3" "$args4" "$args5" "$args6" "$args7" ;;
+        9) set -- "$args0" "$args1" "$args2" "$args3" "$args4" "$args5" "$args6" "$args7" "$args8" ;;
+    esac
+fi
+
+# Escape application args
+save () {
+    for i do printf %s\\n "$i" | sed "s/'/'\\\\''/g;1s/^/'/;\$s/\$/' \\\\/" ; done
+    echo " "
+}
+APP_ARGS=`save "$@"`
+
+# Collect all arguments for the java command, following the shell quoting and substitution rules
+eval set -- $DEFAULT_JVM_OPTS $JAVA_OPTS $GRADLE_OPTS "\"-Dorg.gradle.appname=$APP_BASE_NAME\"" -classpath "\"$CLASSPATH\"" org.gradle.wrapper.GradleWrapperMain "$APP_ARGS"
+
+exec "$JAVACMD" "$@"
+
+-
+.\gradlew.bat
+@rem
+@rem Copyright 2015 the original author or authors.
+@rem
+@rem Licensed under the Apache License, Version 2.0 (the "License");
+@rem you may not use this file except in compliance with the License.
+@rem You may obtain a copy of the License at
+@rem
+@rem      https://www.apache.org/licenses/LICENSE-2.0
+@rem
+@rem Unless required by applicable law or agreed to in writing, software
+@rem distributed under the License is distributed on an "AS IS" BASIS,
+@rem WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+@rem See the License for the specific language governing permissions and
+@rem limitations under the License.
+@rem
+
+@if "%DEBUG%" == "" @echo off
+@rem ##########################################################################
+@rem
+@rem  Gradle startup script for Windows
+@rem
+@rem ##########################################################################
+
+@rem Set local scope for the variables with windows NT shell
+if "%OS%"=="Windows_NT" setlocal
+
+set DIRNAME=%~dp0
+if "%DIRNAME%" == "" set DIRNAME=.
+set APP_BASE_NAME=%~n0
+set APP_HOME=%DIRNAME%
+
+@rem Resolve any "." and ".." in APP_HOME to make it shorter.
+for %%i in ("%APP_HOME%") do set APP_HOME=%%~fi
+
+@rem Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
+set DEFAULT_JVM_OPTS="-Xmx64m" "-Xms64m"
+
+@rem Find java.exe
+if defined JAVA_HOME goto findJavaFromJavaHome
+
+set JAVA_EXE=java.exe
+%JAVA_EXE% -version >NUL 2>&1
+if "%ERRORLEVEL%" == "0" goto init
+
+echo.
+echo ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH.
+echo.
+echo Please set the JAVA_HOME variable in your environment to match the
+echo location of your Java installation.
+
+goto fail
+
+:findJavaFromJavaHome
+set JAVA_HOME=%JAVA_HOME:"=%
+set JAVA_EXE=%JAVA_HOME%/bin/java.exe
+
+if exist "%JAVA_EXE%" goto init
+
+echo.
+echo ERROR: JAVA_HOME is set to an invalid directory: %JAVA_HOME%
+echo.
+echo Please set the JAVA_HOME variable in your environment to match the
+echo location of your Java installation.
+
+goto fail
+
+:init
+@rem Get command-line arguments, handling Windows variants
+
+if not "%OS%" == "Windows_NT" goto win9xME_args
+
+:win9xME_args
+@rem Slurp the command line arguments.
+set CMD_LINE_ARGS=
+set _SKIP=2
+
+:win9xME_args_slurp
+if "x%~1" == "x" goto execute
+
+set CMD_LINE_ARGS=%*
+
+:execute
+@rem Setup the command line
+
+set CLASSPATH=%APP_HOME%\gradle\wrapper\gradle-wrapper.jar
+
+@rem Execute Gradle
+"%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -classpath "%CLASSPATH%" org.gradle.wrapper.GradleWrapperMain %CMD_LINE_ARGS%
+
+:end
+@rem End local scope for the variables with windows NT shell
+if "%ERRORLEVEL%"=="0" goto mainEnd
+
+:fail
+rem Set variable GRADLE_EXIT_CONSOLE if you need the _script_ return code instead of
+rem the _cmd.exe /c_ return code!
+if  not "" == "%GRADLE_EXIT_CONSOLE%" exit 1
+exit /b 1
+
+:mainEnd
+if "%OS%"=="Windows_NT" endlocal
+
+:omega
+
+-
+.\jitpack.yml
+# From https://github.com/jitpack/jitpack.io/issues/4506#issuecomment-864562270
+before_install:
+  - source "$HOME/.sdkman/bin/sdkman-init.sh"
+  - sdk update
+  - sdk install java 17.0.1-tem
+  - sdk use java 17.0.1-tem
+-
+.\LICENSE
+MIT License
+
+Copyright (c) 2023 paulevsGitch
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-
+.\README.md
+<table  align="center">
+	<tbody>
+		<tr>
+			<td width="280px" style="text-align: center;"><img src="https://github.com/paulevsGitch/BetterWeather/blob/main/src/main/resources/assets/better_weather/icon.png"/></td>		
+			<td>
+				<h2 align="left">Better Weather</h2>
+				<a href="https://jitpack.io/#paulevsGitch/BetterWeather"><img src="https://jitpack.io/v/paulevsGitch/BetterWeather.svg"></a>
+				<p>
+					This mod improves Minecraft weather by making clouds volumetric and weather effects local.
+				</p>
+				<p>
+					Dependencies:
+					<ul>
+						<li><a href="https://github.com/babric/prism-instance">Babric Instance (MultiMC/PolyMC/Prism)</a></li>
+						<li><a href="https://jenkins.glass-launcher.net/job/StationAPI">StationAPI</a></li>
+					</ul>
+				</p>
+			</td>		
+		</tr>
+	</tbody>
+</table>
+
+### Mod Content:
+- **Volumetric Clouds:** clouds now can be 32-64 blocks tall, they are fluffy and have better shading
+- **Local weather:** rain and snow are now local, they will move together with clouds inside rain fronts
+- **Better weather sounds:** better rain effect sounds
+- **Better rain/snow rendering:** snow and rain now have LOD and can render on larger distances
+-
+.\settings.gradle
+pluginManagement {
+    repositories {
+        maven {
+            name = 'Fabric'
+            url = 'https://maven.fabricmc.net/'
+        }
+        maven {
+            name = 'Babric'
+            url = 'https://maven.glass-launcher.net/babric'
+        }
+		maven {
+            name = "Jitpack"
+            url "https://jitpack.io/"
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+-
+.\src\main\java\paulevs\betterweather\api\WeatherAPI.java
+package paulevs.betterweather.api;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.level.Level;
+import net.minecraft.level.chunk.Chunk;
+import net.minecraft.level.dimension.Dimension;
+import net.minecraft.util.maths.MCMath;
+import net.minecraft.util.maths.Vec2I;
+import net.modificationstation.stationapi.api.block.BlockState;
+import net.modificationstation.stationapi.api.registry.DimensionContainer;
+import net.modificationstation.stationapi.api.registry.DimensionRegistry;
+import net.modificationstation.stationapi.api.registry.RegistryEntry;
+import net.modificationstation.stationapi.api.util.math.MathHelper;
+import paulevs.betterweather.config.CommonConfig;
+import paulevs.betterweather.util.ImageSampler;
+import paulevs.betterweather.util.WeatherTags;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+public class WeatherAPI {
+	private static final ImageSampler MAIN_SHAPE_SAMPLER = new ImageSampler("data/better_weather/clouds/main_shape.png");
+	private static final ImageSampler LARGE_DETAILS_SAMPLER = new ImageSampler("data/better_weather/clouds/large_details.png");
+	private static final ImageSampler VARIATION_SAMPLER = new ImageSampler("data/better_weather/clouds/variation.png");
+	private static final ImageSampler FRONTS_SAMPLER = new ImageSampler("data/better_weather/clouds/rain_fronts.png");
+	private static final ImageSampler RAIN_DENSITY = new ImageSampler("data/better_weather/clouds/rain_density.png");
+	private static final ImageSampler VANILLA_CLOUDS = new ImageSampler("data/better_weather/clouds/vanilla_clouds.png").setSmooth(true);
+	private static final ImageSampler THUNDERSTORMS = new ImageSampler("data/better_weather/clouds/thunderstorms.png");
+	private static final float[] CLOUD_SHAPE = new float[64];
+	private static final Vec2I[] OFFSETS;
+	
+	public static boolean isRaining(Level level, int x, int y, int z) {
+		if (level.dimension.evaporatesWater) return false;
+		
+		RegistryEntry<DimensionContainer<?>> dimension = getDimension(level);
+		if (dimension != null && dimension.isIn(WeatherTags.NO_RAIN)) return false;
+		
+		if (y > getCloudHeight(level.dimension) + 8) return false;
+		if (y < getRainHeight(level, x, z)) return false;
+		
+		z = (int) (z - level.getLevelTime() * CommonConfig.getCloudsSpeed() * 32);
+		if (CommonConfig.isEternalRain() || (dimension != null && dimension.isIn(WeatherTags.ETERNAL_RAIN))) {
+			return !CommonConfig.useVanillaClouds() || getCloudDensity(x, 2, z, 1F) > 0.5F;
+		}
+		
+		float rainFront = sampleFront(level, x, z, 0.1);
+		if (rainFront < 0.2F) return false;
+		
+		float coverage = getCoverage(rainFront);
+		int sampleHeight = CommonConfig.useVanillaClouds() ? 2 : 7;
+		return getCloudDensity(x, sampleHeight, z, rainFront) > coverage;
+	}
+	
+	public static boolean isThundering(Level level, int x, int y, int z) {
+		return isRaining(level, x, y, z) && sampleThunderstorm(level, x, z, 0.05) > 0.3F;
+	}
+	
+	public static float inCloud(Level level, double x, double y, double z) {
+		z -= level.getLevelTime() * CommonConfig.getCloudsSpeed() * 32;
+		int x1 = MCMath.floor(x / 2.0) << 1;
+		int y1 = MCMath.floor(y / 2.0) << 1;
+		int z1 = MCMath.floor(z / 2.0) << 1;
+		
+		int x2 = x1 + 2;
+		int y2 = y1 + 2;
+		int z2 = z1 + 2;
+		
+		float dx = (float) (x - x1) / 2F;
+		float dy = (float) (y - y1) / 2F;
+		float dz = (float) (z - z1) / 2F;
+		
+		float a = isInCloud(level, x1, y1, z1) ? 1F : 0F;
+		float b = isInCloud(level, x2, y1, z1) ? 1F : 0F;
+		float c = isInCloud(level, x1, y2, z1) ? 1F : 0F;
+		float d = isInCloud(level, x2, y2, z1) ? 1F : 0F;
+		float e = isInCloud(level, x1, y1, z2) ? 1F : 0F;
+		float f = isInCloud(level, x2, y1, z2) ? 1F : 0F;
+		float g = isInCloud(level, x1, y2, z2) ? 1F : 0F;
+		float h = isInCloud(level, x2, y2, z2) ? 1F : 0F;
+		
+		return MathHelper.interpolate3D(dx, dy, dz, a, b, c, d, e, f, g, h);
+	}
+	
+	private static boolean isInCloud(Level level, int x, int y, int z) {
+		if (level.dimension.evaporatesWater) return false;
+		int start = (int) getCloudHeight(level.dimension);
+		if (y < start || y > start + 64) return false;
+		float rainFront = sampleFront(level, x, z, 0.1);
+		float coverage = getCoverage(rainFront);
+		return getCloudDensity(x, y - start, z, rainFront) > coverage;
+	}
+	
+	public static float getCloudDensity(int x, int y, int z, float rainFront) {
+		if (CommonConfig.useVanillaClouds()) {
+			if (y > 6) return 0;
+			float shape = y == 0 || y == 5 ? 1 : 0;
+			return VANILLA_CLOUDS.sample(x / 16.0, z / 16.0) * 3 - shape;
+		}
+		
+		float density = MAIN_SHAPE_SAMPLER.sample(x * 0.75F, z * 0.75F);
+		density += LARGE_DETAILS_SAMPLER.sample(x * 2.5F, z * 2.5F);
+		
+		density -= VARIATION_SAMPLER.sample(y * 2.5F, x * 2.5F) * 0.05F;
+		density -= VARIATION_SAMPLER.sample(z * 2.5F, y * 2.5F) * 0.05F;
+		density -= VARIATION_SAMPLER.sample(z * 2.5F, x * 2.5F) * 0.05F;
+		
+		int value = (int) (MathHelper.hashCode(x, y, z) % 3);
+		density -= value * 0.01F;
+		
+		float density1 = density - CLOUD_SHAPE[MathHelper.clamp(y << 1, 0, 63)];
+		float density2 = density + MAIN_SHAPE_SAMPLER.sample(x * 1.5F, z * 1.5F) - CLOUD_SHAPE[MathHelper.clamp(y, 0, 63)] * 3F;
+		
+		return MathHelper.lerp(rainFront, density1, density2);
+	}
+	
+	public static float sampleFront(Level level, int x, int z, double scale) {
+		if (CommonConfig.isEternalRain()) return 1F;
+		
+		RegistryEntry<DimensionContainer<?>> dimension = getDimension(level);
+		if (dimension != null) {
+			if (dimension.isIn(WeatherTags.NO_RAIN)) return 0F;
+			if (dimension.isIn(WeatherTags.ETERNAL_RAIN)) return 1F;
+		}
+		
+		float front = FRONTS_SAMPLER.sample(x * scale, z * scale);
+		if (!CommonConfig.isFrequentRain()) {
+			scale *= 0.7;
+			front *= RAIN_DENSITY.sample(x * scale, z * scale);
+		}
+		return front;
+	}
+	
+	public static float sampleThunderstorm(Level level, int x, int z, double scale) {
+		if (CommonConfig.isEternalThunder()) return 1F;
+		
+		RegistryEntry<DimensionContainer<?>> dimension = getDimension(level);
+		if (dimension != null) {
+			if (dimension.isIn(WeatherTags.NO_THUNDER)) return 0F;
+			if (dimension.isIn(WeatherTags.ETERNAL_THUNDER)) return 1F;
+		}
+		
+		return THUNDERSTORMS.sample(x * scale, z * scale);
+	}
+	
+	public static float getCoverage(float rainFront) {
+		return MathHelper.lerp(rainFront, 1.3F, 0.5F);
+	}
+	
+	public static int getRainHeight(Level level, int x, int z) {
+		int max = (int) (getCloudHeight(level.dimension) + 4);
+		int height = level.getHeight(x, z);
+		if (height >= max) return max;
+		Chunk chunk = level.getChunkFromCache(x >> 4, z >> 4);
+		x &= 15;
+		z &= 15;
+		for (int y = max; y > height; y--) {
+			BlockState state = chunk.getBlockState(x, y, z);
+			if (state.isAir()) continue;
+			if (state.isOpaque() || state.getBlock().isFullCube() || state.getMaterial().isLiquid()) return y + 1;
+		}
+		return height;
+	}
+	
+	public static float getRainDensity(Level level, double x, double y, double z, boolean includeSnow) {
+		int x1 = MCMath.floor(x);
+		int y1 = MCMath.floor(y);
+		int z1 = MCMath.floor(z);
+		int x2 = x1 + 1;
+		int z2 = z1 + 1;
+		
+		float dx = (float) (x - x1);
+		float dz = (float) (z - z1);
+		dz -= (float) ((level.getLevelTime() * CommonConfig.getCloudsSpeed() * 32) % 1.0);
+		
+		float a = getRainDensity(level, x1, y1, z1, includeSnow);
+		float b = getRainDensity(level, x2, y1, z1, includeSnow);
+		float c = getRainDensity(level, x1, y1, z2, includeSnow);
+		float d = getRainDensity(level, x2, y1, z2, includeSnow);
+		
+		float value = MathHelper.interpolate2D(dx, dz, a, b, c, d);
+		return MathHelper.clamp(value, 0F, 1F);
+	}
+	
+	private static float getRainDensity(Level level, int x, int y, int z, boolean includeSnow) {
+		if (level.dimension.evaporatesWater) return 0;
+		
+		int count = 0;
+		for (Vec2I offset : OFFSETS) {
+			boolean snowCheck = includeSnow || !level.getBiomeSource().getBiome(x, z).canSnow();
+			if (snowCheck && isRaining(level, x + offset.x, y, z + offset.z)) {
+				count++;
+				if (count >= 64) return 1F;
+			}
+		}
+		
+		return count / 64F;
+	}
+	
+	static {
+		for (byte i = 0; i < 16; i++) {
+			CLOUD_SHAPE[i] = (16 - i) / 16F;
+			CLOUD_SHAPE[i] *= CLOUD_SHAPE[i];
+		}
+		for (byte i = 16; i < 64; i++) {
+			CLOUD_SHAPE[i] = (i - 16) / 48F;
+			CLOUD_SHAPE[i] *= CLOUD_SHAPE[i];
+		}
+		
+		int radius = 6;
+		int capacity = radius * 2 + 1;
+		capacity *= capacity;
+		
+		List<Vec2I> offsets = new ArrayList<>(capacity);
+		for (int x = -radius; x <= radius; x++) {
+			for (int z = -radius; z <= radius; z++) {
+				if (x * x + z * z <= radius * radius) {
+					offsets.add(new Vec2I(x, z));
+				}
+			}
+		}
+		offsets.sort((v1, v2) -> {
+			int d1 = v1.x * v1.x + v1.z * v1.z;
+			int d2 = v2.x * v2.x + v2.z * v2.z;
+			return Integer.compare(d1, d2);
+		});
+		OFFSETS = offsets.toArray(Vec2I[]::new);
+	}
+	
+	private static RegistryEntry<DimensionContainer<?>> getDimension(Level level) {
+		Optional<DimensionContainer<?>> optional = DimensionRegistry.INSTANCE.getByLegacyId(level.dimension.id);
+		return optional.map(DimensionRegistry.INSTANCE::getEntry).orElse(null);
+	}
+	
+	private static float getCloudHeight(Dimension dimension) {
+		if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) {
+			return dimension.getCloudHeight();
+		}
+		return 108F;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\rendering\BetterWeatherRenderer.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.block.material.Material;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.texture.TextureManager;
+import net.minecraft.util.maths.Vec3D;
+import net.modificationstation.stationapi.api.util.math.MathHelper;
+import org.lwjgl.opengl.GL11;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
+import paulevs.betterweather.api.WeatherAPI;
+
+@Environment(EnvType.CLIENT)
+public class BetterWeatherRenderer {
+	private static final CloudRenderer CLOUD_RENDERER = new CloudRenderer();
+	private static final WeatherRenderer WEATHER_RENDERER = new WeatherRenderer();
+	private static float fogDistance = 1F;
+	private static boolean isInWater;
+	public static float fogColorR;
+	public static float fogColorG;
+	public static float fogColorB;
+	
+	public static void update(TextureManager manager) {
+		CLOUD_RENDERER.update(manager);
+		WEATHER_RENDERER.update(manager);
+	}
+	
+	public static void renderBeforeWater(float delta, Minecraft minecraft) {
+		if (minecraft.level.dimension.evaporatesWater) return;
+		isInWater = minecraft.viewEntity.isInFluid(Material.WATER);
+		if (!isInWater) return;
+		render(delta, minecraft);
+	}
+	
+	public static void renderAfterWater(float delta, Minecraft minecraft) {
+		if (minecraft.level.dimension.evaporatesWater) return;
+		if (isInWater) return;
+		render(delta, minecraft);
+	}
+	
+	private static void render(float delta, Minecraft minecraft) {
+		CLOUD_RENDERER.render(delta, minecraft);
+		WEATHER_RENDERER.render(delta, minecraft);
+	}
+	
+	public static void changeFogDensity(Args args, Minecraft minecraft) {
+		float density = WeatherAPI.getRainDensity(
+			minecraft.level,
+			minecraft.viewEntity.x,
+			minecraft.viewEntity.y,
+			minecraft.viewEntity.z,
+			true
+		);
+		if (density == 0) return;
+		density = 1F - density * 0.75F;
+		args.set(0, (float) args.get(0) * density);
+		args.set(1, (float) args.get(1) * density);
+		args.set(2, (float) args.get(2) * density);
+	}
+	
+	public static void updateFogColor(Minecraft minecraft, float delta) {
+		fogDistance = 1F;
+		
+		fogDistance = WeatherAPI.getRainDensity(
+			minecraft.level,
+			minecraft.viewEntity.x,
+			minecraft.viewEntity.y,
+			minecraft.viewEntity.z,
+			true
+		);
+		fogDistance = 1F - fogDistance * 0.75F;
+		
+		fogColorR *= fogDistance;
+		fogColorG *= fogDistance;
+		fogColorB *= fogDistance;
+		
+		float inCloud = WeatherAPI.inCloud(
+			minecraft.level,
+			minecraft.viewEntity.x,
+			minecraft.viewEntity.y,
+			minecraft.viewEntity.z
+		);
+		
+		if (inCloud > 0) {
+			Vec3D fogColor = minecraft.level.getSkyColor(delta);
+			fogDistance = MathHelper.lerp(inCloud, fogDistance, 0.02F);
+			fogColorR = MathHelper.lerp(inCloud, fogColorR, (float) fogColor.x);
+			fogColorG = MathHelper.lerp(inCloud, fogColorG, (float) fogColor.y);
+			fogColorB = MathHelper.lerp(inCloud, fogColorB, (float) fogColor.z);
+		}
+	}
+	
+	public static void updateFogDepth(float defaultFogDistance) {
+		CloudRenderer.fogDistance = defaultFogDistance;
+		if (fogDistance == 1) return;
+		GL11.glFogf(GL11.GL_FOG_START, defaultFogDistance * fogDistance * 0.25F);
+		GL11.glFogf(GL11.GL_FOG_END, defaultFogDistance * fogDistance);
+	}
+	
+	public static void updateClouds() {
+		CLOUD_RENDERER.updateAll();
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\rendering\BWLightningRenderer.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.texture.TextureManager;
+import net.minecraft.entity.technical.LightningEntity;
+import net.minecraft.util.maths.MCMath;
+import org.lwjgl.opengl.GL11;
+import paulevs.betterweather.config.CommonConfig;
+
+import java.util.Random;
+
+@Environment(EnvType.CLIENT)
+public class BWLightningRenderer {
+	private static final Random RANDOM = new Random(0);
+	private static int texture = -1;
+	
+	public static void render(LightningEntity entity, float x, float y, float z, TextureManager manager) {
+		if (texture == -1) {
+			texture = manager.getTextureId("/assets/better_weather/textures/lightning.png");
+		}
+		
+		float y2 = CommonConfig.useVanillaClouds() ? 2.5F : 8.5F;
+		y2 += entity.level.dimension.getCloudHeight();
+		y2 = (float) (y2 - entity.y) + y;
+		
+		Tessellator tessellator = Tessellator.INSTANCE;
+		
+		float dx = x;
+		float dz = z;
+		float l = dx * dx + dz * dz;
+		if (l > 0) {
+			l = MCMath.sqrt(l) / 0.5F;
+			dx /= l;
+			dz /= l;
+			float v = dx;
+			dx = -dz;
+			dz = v;
+		}
+		else {
+			dx = 0.5F;
+			dz = 0;
+		}
+		
+		float x1 = x + 0.5F + dx;
+		float x2 = x + 0.5F - dx;
+		float z1 = z + 0.5F + dz;
+		float z2 = z + 0.5F - dz;
+		float x1_2 = x + 0.5F + dx * 0.5F;
+		float x2_2 = x + 0.5F - dx * 0.5F;
+		float z1_2 = z + 0.5F + dz * 0.5F;
+		float z2_2 = z + 0.5F - dz * 0.5F;
+		
+		int sectionCount = MCMath.floor((y2 - y) / 8F + 1);
+		float secDelta = (y2 - y) / sectionCount;
+		
+		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glDisable(GL11.GL_LIGHTING);
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+		GL11.glEnable(GL11.GL_BLEND);
+		GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+		GL11.glAlphaFunc(GL11.GL_GREATER, 0.01F);
+		
+		GL11.glColor4f(1F, 1F, 1F, 1F);
+		
+		tessellator.start();
+		tessellator.color(255, 255, 255, 255);
+		
+		float dx1 = 0;
+		float dz1 = 0;
+		float dx2 = 0;
+		float dz2 = 0;
+		
+		RANDOM.setSeed(entity.entityId);
+		
+		for (int i = 0; i < sectionCount; i++) {
+			y2 = y + secDelta;
+			
+			tessellator.vertex(x1 + dx1,  y, z1 + dz1, 0F, 0F);
+			tessellator.vertex(x1 + dx2, y2, z1 + dz2, 0F, 1F);
+			tessellator.vertex(x2 + dx2, y2, z2 + dz2, 1F, 1F);
+			tessellator.vertex(x2 + dx1,  y, z2 + dz1, 1F, 0F);
+			
+			if (i > 0 && RANDOM.nextInt(3) == 0) {
+				float dist = RANDOM.nextFloat() * 15;
+				float dx3 = dx * dist;
+				float dz3 = dz * dist;
+				
+				tessellator.vertex(x1_2 + dx3,  y, z1_2 + dz3, 0F, 0F);
+				tessellator.vertex(x1_2 + dx2, y2, z1_2 + dz2, 0F, 1F);
+				tessellator.vertex(x2_2 + dx2, y2, z2_2 + dz2, 1F, 1F);
+				tessellator.vertex(x2_2 + dx3,  y, z2_2 + dz3, 1F, 0F);
+				
+				if (RANDOM.nextBoolean()) {
+					dist = RANDOM.nextFloat() * 15;
+					float dx4 = dx * dist;
+					float dz4 = dz * dist;
+					float y3 = y - secDelta;
+					
+					tessellator.vertex(x1_2 + dx4, y3, z1_2 + dz4, 0F, 0F);
+					tessellator.vertex(x1_2 + dx3,  y, z1_2 + dz3, 0F, 1F);
+					tessellator.vertex(x2_2 + dx3,  y, z2_2 + dz3, 1F, 1F);
+					tessellator.vertex(x2_2 + dx4, y3, z2_2 + dz4, 1F, 0F);
+				}
+			}
+			
+			dx1 = dx2;
+			dz1 = dz2;
+			float dist = RANDOM.nextFloat() * 7;
+			dx2 = dx * dist;
+			dz2 = dz * dist;
+			
+			y = y2;
+		}
+		
+		tessellator.render();
+		
+		GL11.glEnable(GL11.GL_CULL_FACE);
+		GL11.glEnable(GL11.GL_LIGHTING);
+		GL11.glDisable(GL11.GL_BLEND);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\rendering\CloudChunk.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.render.Tessellator;
+import net.modificationstation.stationapi.api.util.math.MathHelper;
+import net.modificationstation.stationapi.api.util.math.Vec3f;
+import org.lwjgl.opengl.GL11;
+import paulevs.betterweather.config.ClientConfig;
+
+import java.util.Random;
+
+@Environment(EnvType.CLIENT)
+public class CloudChunk {
+	private static final float[] RAIN_COLOR = new float[] { 66F / 255F, 74F / 255F, 74F / 255F };
+	private static final float[] DARK_COLOR = new float[] { 150F / 255F, 176F / 255F, 211F / 255F };
+	private static final Random RANDOM = new Random(0);
+	private static final Vec3f POS = new Vec3f();
+	
+	private final int listID;
+	
+	private boolean needUpdate = true;
+	private boolean isEmpty = true;
+	private int chunkX = Integer.MIN_VALUE;
+	private int chunkZ = Integer.MIN_VALUE;
+	private int posX;
+	private int posZ;
+	
+	public CloudChunk() {
+		listID = GL11.glGenLists(1);
+	}
+	
+	public void checkIfNeedUpdate(int x, int z) {
+		needUpdate = chunkX != x || chunkZ != z;
+	}
+	
+	public void forceUpdate() {
+		chunkX = Integer.MIN_VALUE;
+		chunkZ = Integer.MIN_VALUE;
+		isEmpty = true;
+	}
+	
+	public boolean needUpdate() {
+		return needUpdate;
+	}
+	
+	public void setRenderPosition(int chunkX, int chunkZ) {
+		this.posX = chunkX << 5;
+		this.posZ = chunkZ << 5;
+	}
+	
+	public void update(int chunkX, int chunkZ, short[] data) {
+		this.chunkX = chunkX;
+		this.chunkZ = chunkZ;
+		isEmpty = true;
+		
+		Tessellator tessellator = Tessellator.INSTANCE;
+		GL11.glNewList(listID, GL11.GL_COMPILE);
+		tessellator.start();
+		
+		for (short i = 0; i < 8192; i++) {
+			if (data[i] == CloudRenderer.EMPTY_CLOUD) continue;
+			
+			byte x = (byte) (i & 15);
+			byte y = (byte) ((i >> 4) & 31);
+			byte z = (byte) (i >> 9);
+			
+			boolean canDraw = x == 0 || x == 15 || y == 0 || y == 31 || z == 0 || z == 15;
+			if (!canDraw) {
+				canDraw = data[i + 1] == CloudRenderer.EMPTY_CLOUD || data[i - 1] == CloudRenderer.EMPTY_CLOUD ||
+					data[i + 16] == CloudRenderer.EMPTY_CLOUD || data[i - 16] == CloudRenderer.EMPTY_CLOUD ||
+					data[i + 512] == CloudRenderer.EMPTY_CLOUD || data[i - 512] == CloudRenderer.EMPTY_CLOUD;
+			}
+			
+			if (!canDraw) continue;
+			
+			RANDOM.setSeed(MathHelper.hashCode(x, y, z));
+			float deltaBrightness = ((data[i] & 15) + RANDOM.nextFloat()) / 15F;
+			float deltaWetness = (((data[i] >> 4) & 15) + RANDOM.nextFloat()) / 15F;
+			float deltaThunder = ((data[i] >> 8) & 15) / 15F;
+			deltaBrightness *= (1 - deltaWetness) * 0.5F + 0.5F;
+			deltaThunder = MathHelper.lerp(deltaThunder, 1F, 0.5F);
+			
+			float r = MathHelper.lerp(deltaWetness, RAIN_COLOR[0], DARK_COLOR[0]);
+			float g = MathHelper.lerp(deltaWetness, RAIN_COLOR[1], DARK_COLOR[1]);
+			float b = MathHelper.lerp(deltaWetness, RAIN_COLOR[2], DARK_COLOR[2]);
+			r = MathHelper.lerp(deltaBrightness, r, 1F) * deltaThunder;
+			g = MathHelper.lerp(deltaBrightness, g, 1F) * deltaThunder;
+			b = MathHelper.lerp(deltaBrightness, b, 1F) * deltaThunder;
+			
+			tessellator.color(r, g, b);
+			if (ClientConfig.renderFluffy()) {
+				makeFluffyCloudBlock(tessellator, x, y, z);
+			}
+			else {
+				makeNormalCloudBlock(tessellator, x, y, z, data, i);
+			}
+			isEmpty = false;
+		}
+		
+		tessellator.render();
+		GL11.glEndList();
+	}
+	
+	public void render(double entityX, double entityZ, float height, FrustumCulling culling, float distanceSqr) {
+		if (isEmpty) return;
+		float dx = (float) (posX - entityX);
+		float dz = (float) (posZ - entityZ);
+		POS.set(dx + 16, height + 16, dz + 16);
+		if (POS.getX() * POS.getX() + POS.getZ() * POS.getZ() > distanceSqr) return;
+		if (culling.isOutside(POS, 24)) return;
+		GL11.glPushMatrix();
+		GL11.glTranslatef(dx, height, dz);
+		GL11.glScalef(2, 2, 2);
+		GL11.glCallList(listID);
+		GL11.glPopMatrix();
+	}
+	
+	private void makeFluffyCloudBlock(Tessellator tessellator, int x, int y, int z) {
+		float px = x + RANDOM.nextFloat() * 0.1F - 0.05F;
+		float py = y + RANDOM.nextFloat() * 0.1F - 0.05F;
+		float pz = z + RANDOM.nextFloat() * 0.1F - 0.05F;
+		
+		tessellator.vertex(px - 0.207107F, py + 1.207107F, pz + 0.5F, 0.0F, 0.0F);
+		tessellator.vertex(px + 1.207107F, py - 0.207107F, pz + 0.5F, 1.0F, 0.0F);
+		tessellator.vertex(px + 1.207107F, py - 0.207107F, pz - 1.5F, 1.0F, 1.0F);
+		tessellator.vertex(px - 0.207107F, py + 1.207107F, pz - 1.5F, 0.0F, 1.0F);
+		
+		tessellator.vertex(px + 1.207107F, py + 1.207107F, pz + 0.5F, 0.0F, 0.0F);
+		tessellator.vertex(px - 0.207107F, py - 0.207107F, pz + 0.5F, 1.0F, 0.0F);
+		tessellator.vertex(px - 0.207107F, py - 0.207107F, pz - 1.5F, 1.0F, 1.0F);
+		tessellator.vertex(px + 1.207107F, py + 1.207107F, pz - 1.5F, 0.0F, 1.0F);
+		
+		tessellator.vertex(px + 1.5F, py + 1.207107F, pz + 0.207107F, 0.0F, 0.0F);
+		tessellator.vertex(px + 1.5F, py - 0.207107F, pz - 1.207107F, 1.0F, 0.0F);
+		tessellator.vertex(px - 0.5F, py - 0.207107F, pz - 1.207107F, 1.0F, 1.0F);
+		tessellator.vertex(px - 0.5F, py + 1.207107F, pz + 0.207107F, 0.0F, 1.0F);
+		
+		tessellator.vertex(px + 1.5F, py + 1.207107F, pz - 1.207107, 0.0F, 0.0F);
+		tessellator.vertex(px + 1.5F, py - 0.207107F, pz + 0.207107, 1.0F, 0.0F);
+		tessellator.vertex(px - 0.5F, py - 0.207107F, pz + 0.207107, 1.0F, 1.0F);
+		tessellator.vertex(px - 0.5F, py + 1.207107F, pz - 1.207107, 0.0F, 1.0F);
+		
+		tessellator.vertex(px + 1.207107F, py - 0.5F, pz + 0.207107, 0.0F, 0.0F);
+		tessellator.vertex(px - 0.207107F, py - 0.5F, pz - 1.207107, 1.0F, 0.0F);
+		tessellator.vertex(px - 0.207107F, py + 1.5F, pz - 1.207107, 1.0F, 1.0F);
+		tessellator.vertex(px + 1.207107F, py + 1.5F, pz + 0.207107, 0.0F, 1.0F);
+		
+		tessellator.vertex(px + 1.207107F, py - 0.5F, pz - 1.207107F, 0.0F, 0.0F);
+		tessellator.vertex(px - 0.207107F, py - 0.5F, pz + 0.207107F, 1.0F, 0.0F);
+		tessellator.vertex(px - 0.207107F, py + 1.5F, pz + 0.207107F, 1.0F, 1.0F);
+		tessellator.vertex(px + 1.207107F, py + 1.5F, pz - 1.207107F, 0.0F, 1.0F);
+	}
+	
+	private void makeNormalCloudBlock(Tessellator tessellator, int x, int y, int z, short[] data, int index) {
+		if (x == 0 || data[index - 1] == CloudRenderer.EMPTY_CLOUD) {
+			tessellator.vertex(x, y, z, 0.5F, 0.5F);
+			tessellator.vertex(x, y + 1, z, 0.5F, 0.5F);
+			tessellator.vertex(x, y + 1, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x, y, z + 1, 0.5F, 0.5F);
+		}
+		if (x == 15 || data[index + 1] == CloudRenderer.EMPTY_CLOUD) {
+			tessellator.vertex(x + 1, y, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y + 1, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y + 1, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y, z + 1, 0.5F, 0.5F);
+		}
+		
+		if (y == 0 || data[index - 16] == CloudRenderer.EMPTY_CLOUD) {
+			tessellator.vertex(x, y, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x, y, z + 1, 0.5F, 0.5F);
+		}
+		if (y == 31 || data[index + 16] == CloudRenderer.EMPTY_CLOUD) {
+			tessellator.vertex(x, y + 1, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y + 1, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y + 1, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x, y + 1, z + 1, 0.5F, 0.5F);
+		}
+		
+		if (z == 0 || data[index - 512] == CloudRenderer.EMPTY_CLOUD) {
+			tessellator.vertex(x, y, z, 0.5F, 0.5F);
+			tessellator.vertex(x, y + 1, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y + 1, z, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y, z, 0.5F, 0.5F);
+		}
+		if (z == 15 || data[index + 512] == CloudRenderer.EMPTY_CLOUD) {
+			tessellator.vertex(x, y, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x, y + 1, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y + 1, z + 1, 0.5F, 0.5F);
+			tessellator.vertex(x + 1, y, z + 1, 0.5F, 0.5F);
+		}
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\rendering\CloudRenderer.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.texture.TextureManager;
+import net.minecraft.entity.living.LivingEntity;
+import net.minecraft.level.Level;
+import net.minecraft.util.maths.MCMath;
+import net.minecraft.util.maths.Vec2I;
+import net.minecraft.util.noise.PerlinNoise;
+import net.modificationstation.stationapi.api.util.math.MathHelper;
+import org.lwjgl.opengl.GL11;
+import paulevs.betterweather.api.WeatherAPI;
+import paulevs.betterweather.config.CommonConfig;
+import paulevs.betterweather.util.MathUtil;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Random;
+import java.util.stream.IntStream;
+
+@Environment(EnvType.CLIENT)
+public class CloudRenderer {
+	public static final short EMPTY_CLOUD = (short) 0xF000;
+	
+	private static final PerlinNoise NOISE = new PerlinNoise(new Random(0));
+	private static final short[] CLOUD_DATA = new short[8192];
+	
+	private static final int RADIUS = 9;
+	private static final int SIDE = RADIUS * 2 + 1;
+	private static final int CAPACITY = SIDE * SIDE;
+	public static float fogDistance;
+	
+	private final CloudChunk[] chunks = new CloudChunk[CAPACITY];
+	private final FrustumCulling culling = new FrustumCulling();
+	private final Vec2I[] offsets;
+	
+	private CloudTexture cloudTexture;
+	
+	public CloudRenderer() {
+		for (short i = 0; i < chunks.length; i++) {
+			chunks[i] = new CloudChunk();
+		}
+		
+		List<Vec2I> offsets = new ArrayList<>(CAPACITY);
+		for (byte x = -RADIUS; x <= RADIUS; x++) {
+			for (byte z = -RADIUS; z <= RADIUS; z++) {
+				offsets.add(new Vec2I(x, z));
+			}
+		}
+		offsets.sort((v1, v2) -> {
+			int d1 = v1.x * v1.x + v1.z * v1.z;
+			int d2 = v2.x * v2.x + v2.z * v2.z;
+			return Integer.compare(d1, d2);
+		});
+		this.offsets = offsets.toArray(Vec2I[]::new);
+		culling.setFOV((float) Math.toRadians(60F));
+	}
+	
+	public void update(TextureManager manager) {
+		if (cloudTexture == null) {
+			cloudTexture = new CloudTexture(manager);
+		}
+	}
+	
+	private int getIndex(int x, int y) {
+		return MathUtil.wrap(x, SIDE) * SIDE + MathUtil.wrap(y, SIDE);
+	}
+	
+	public void render(float delta, Minecraft minecraft) {
+		LivingEntity entity = minecraft.viewEntity;
+		double entityX = MathHelper.lerp(delta, entity.prevRenderX, entity.x);
+		double entityY = MathHelper.lerp(delta, entity.prevRenderY, entity.y);
+		double entityZ = MathHelper.lerp(delta, entity.prevRenderZ, entity.z);
+		float height = (float) (minecraft.level.dimension.getCloudHeight() - entityY);
+		
+		int centerX = MCMath.floor(entityX / 32);
+		int centerZ = MCMath.floor(entityZ / 32);
+		
+		double moveDelta = ((double) minecraft.level.getLevelTime() + delta) * CommonConfig.getCloudsSpeed();
+		int worldOffset = (int) Math.floor(moveDelta);
+		entityZ -= (moveDelta - worldOffset) * 32;
+		
+		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glDisable(GL11.GL_BLEND);
+		GL11.glEnable(GL11.GL_TEXTURE_2D);
+		
+		cloudTexture.bindAndUpdate(minecraft.level.getSkyColor(delta));
+		culling.rotate(entity.yaw, entity.pitch);
+		
+		boolean canUpdate = true;
+		float distance = fogDistance * 1.5F;
+		distance *= distance;
+		
+		for (Vec2I offset : offsets) {
+			int cx = centerX + offset.x;
+			int cz = centerZ + offset.z;
+			int movedZ = cz - worldOffset;
+			CloudChunk chunk = chunks[getIndex(cx, movedZ)];
+			chunk.setRenderPosition(cx, cz);
+			chunk.checkIfNeedUpdate(cx, movedZ);
+			if (canUpdate && chunk.needUpdate()) {
+				updateData(minecraft.level, cx, movedZ);
+				chunk.update(cx, movedZ, CLOUD_DATA);
+				canUpdate = false;
+			}
+			if (!chunk.needUpdate()) {
+				chunk.render(entityX, entityZ, height, culling, distance);
+			}
+		}
+		
+		GL11.glEnable(GL11.GL_CULL_FACE);
+		GL11.glEnable(GL11.GL_BLEND);
+	}
+	
+	public void updateAll() {
+		Arrays.stream(chunks).forEach(CloudChunk::forceUpdate);
+	}
+	
+	private void updateData(Level level, int cx, int cz) {
+		final int posX = cx << 4;
+		final int posZ = cz << 4;
+		
+		IntStream.range(0, 8192).parallel().forEach(index -> {
+			int x = index & 15;
+			int y = (index >> 4) & 31;
+			int z = index >> 9;
+			
+			x |= posX;
+			z |= posZ;
+			
+			float rainFront = WeatherAPI.sampleFront(level, x, z, 0.2);
+			float density = WeatherAPI.getCloudDensity(x << 1, y << 1, z << 1, rainFront);
+			float coverage = WeatherAPI.getCoverage(rainFront);
+			
+			if (density < coverage) {
+				CLOUD_DATA[index] = EMPTY_CLOUD;
+			}
+			else {
+				CLOUD_DATA[index] = (short) ((byte) (rainFront * 15) << 4);
+				byte thunder = (byte) (WeatherAPI.sampleThunderstorm(level, x, z, 0.1) * rainFront * 15);
+				CLOUD_DATA[index] |= (short) (thunder << 8);
+			}
+		});
+		
+		IntStream.range(0, 8192).parallel().forEach(index -> {
+			if (CLOUD_DATA[index] == EMPTY_CLOUD) return;
+			
+			int x = index & 15;
+			int y = (index >> 4) & 31;
+			int z = index >> 9;
+			
+			x |= cx;
+			z |= cz;
+			
+			byte light = 15;
+			for (byte i = 1; i < 15; i++) {
+				if (y + i > 31) break;
+				int index2 = index + (i << 4);
+				if (CLOUD_DATA[index2] != EMPTY_CLOUD) light--;
+			}
+			
+			if (light > 0) {
+				light = (byte) (light - NOISE.sample(x * 0.3, y * 0.3, z * 0.3));
+			}
+			
+			CLOUD_DATA[index] |= light;
+		});
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\rendering\CloudTexture.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.texture.TextureManager;
+import net.minecraft.util.maths.Vec3D;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
+
+@Environment(EnvType.CLIENT)
+public class CloudTexture {
+	private final IntBuffer pixels;
+	private final int textureID;
+	private final int capacity;
+	private final int width;
+	private final int height;
+	
+	public CloudTexture(TextureManager manager) {
+		textureID = manager.getTextureId("/assets/better_weather/textures/cloud.png");
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureID);
+		width = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+		height = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+		capacity = width * height;
+		pixels = ByteBuffer.allocateDirect(capacity << 2).asIntBuffer();
+		GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, pixels);
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
+		pixels.position(0);
+	}
+	
+	public void bindAndUpdate(Vec3D color) {
+		update(color);
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, textureID);
+		GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, width, height, 0, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, pixels);
+	}
+	
+	private void update(Vec3D color) {
+		int rgb = (int) (color.x * 255) << 24 | (int) (color.y * 255) << 16 | (int) (color.z * 255) << 8;
+		for (int i = 0; i < capacity; i++) {
+			int alpha = pixels.get(i) & 255;
+			pixels.put(i, rgb | alpha);
+		}
+		pixels.position(0);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\rendering\FrustumCulling.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.util.maths.MCMath;
+import net.modificationstation.stationapi.api.util.math.Quaternion;
+import net.modificationstation.stationapi.api.util.math.Vec3f;
+
+@Environment(EnvType.CLIENT)
+public class FrustumCulling {
+	private static final float TO_RADIANS = (float) (Math.PI / 180);
+	private static final Vec3f[] NORMALS;
+	private final Quaternion rotation = new Quaternion(0, 0, 0, 0);
+	private final Quaternion rotation2 = new Quaternion(0, 0, 0, 0);
+	private final Vec3f[] defaultNormals;
+	private final Vec3f[] planes;
+	
+	public FrustumCulling() {
+		defaultNormals = new Vec3f[4];
+		planes = new Vec3f[4];
+		for (byte i = 0; i < 4; i++) {
+			defaultNormals[i] = NORMALS[i].copy();
+			planes[i] = NORMALS[i].copy();
+		}
+	}
+	
+	public void setFOV(float angle) {
+		for (byte i = 0; i < 4; i++) {
+			Vec3f original = NORMALS[i];
+			Vec3f normal = defaultNormals[i];
+			normal.set(original.getX(), original.getY(), original.getZ());
+			if (normal.getX() != 0) setRotation(rotation, Vec3f.POSITIVE_Y, normal.getX() > 0 ? angle : -angle);
+			else setRotation(rotation, Vec3f.POSITIVE_X, normal.getY() > 0 ? -angle : angle);
+			normal.rotate(rotation);
+		}
+	}
+	
+	public void rotate(float yaw, float pitch) {
+		setRotation(rotation2, Vec3f.POSITIVE_X, pitch * TO_RADIANS);
+		setRotation(rotation, Vec3f.POSITIVE_Y, -yaw * TO_RADIANS);
+		rotation.hamiltonProduct(rotation2);
+		for (byte i = 0; i < 4; i++) {
+			Vec3f normal = defaultNormals[i];
+			planes[i].set(normal.getX(), normal.getY(), normal.getZ());
+			planes[i].rotate(rotation);
+		}
+	}
+	
+	public boolean isOutside(Vec3f pos, float distance) {
+		for (byte i = 0; i < 4; i++) {
+			if (planes[i].dot(pos) > distance) return true;
+		}
+		return false;
+	}
+	
+	private void setRotation(Quaternion rotation, Vec3f axis, float angle) {
+		angle *= 0.5F;
+		float sin = MCMath.sin(angle);
+		rotation.set(
+			axis.getX() * sin,
+			axis.getY() * sin,
+			axis.getZ() * sin,
+			MCMath.cos(angle)
+		);
+	}
+	
+	static {
+		NORMALS = new Vec3f[] {
+			new Vec3f( 1, 0, 0),
+			new Vec3f(-1, 0, 0),
+			new Vec3f(0,  1, 0),
+			new Vec3f(0, -1, 0)
+		};
+	}
+}
+-
+.\src\main\java\paulevs\betterweather\client\rendering\WeatherRenderer.java
+package paulevs.betterweather.client.rendering;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.texture.TextureManager;
+import net.minecraft.entity.living.LivingEntity;
+import net.minecraft.level.Level;
+import net.minecraft.util.maths.MCMath;
+import net.minecraft.util.maths.Vec3D;
+import org.lwjgl.opengl.GL11;
+import paulevs.betterweather.api.WeatherAPI;
+import paulevs.betterweather.config.CommonConfig;
+
+import java.util.Random;
+
+@Environment(EnvType.CLIENT)
+public class WeatherRenderer {
+	private static final float TO_RADIANS = (float) (Math.PI / 180);
+	private final float[] randomOffset;
+	private final byte[] randomIndex;
+	private int rainTexture;
+	private int snowTexture;
+	private int waterCircles;
+	
+	public WeatherRenderer() {
+		randomOffset = new float[256];
+		randomIndex = new byte[256];
+		Random random = new Random(0);
+		for (short i = 0; i < 256; i++) {
+			randomOffset[i] = random.nextFloat();
+			randomIndex[i] = (byte) random.nextInt(4);
+		}
+	}
+	
+	public void update(TextureManager manager) {
+		this.rainTexture = manager.getTextureId("/environment/rain.png");
+		this.snowTexture = manager.getTextureId("/environment/snow.png");
+		this.waterCircles = manager.getTextureId("/assets/better_weather/textures/water_circles.png");
+	}
+	
+	public void render(float delta, Minecraft minecraft) {
+		LivingEntity entity = minecraft.viewEntity;
+		double x = net.modificationstation.stationapi.api.util.math.MathHelper.lerp(delta, entity.prevRenderX, entity.x);
+		double y = net.modificationstation.stationapi.api.util.math.MathHelper.lerp(delta, entity.prevRenderY, entity.y);
+		double z = net.modificationstation.stationapi.api.util.math.MathHelper.lerp(delta, entity.prevRenderZ, entity.z);
+		
+		int ix = MCMath.floor(entity.x);
+		int iy = MCMath.floor(entity.y);
+		int iz = MCMath.floor(entity.z);
+		
+		int radius = minecraft.options.fancyGraphics ? 10 : 5;
+		int radiusCenter = radius / 2 - 1;
+		float sampleHeight = CommonConfig.useVanillaClouds() ? 2.5F : 8.5F;
+		Level level = minecraft.level;
+		int rainTop = (int) (level.dimension.getCloudHeight() + sampleHeight);
+		
+		if (iy - rainTop > 40) return;
+		
+		float vOffset = (float) (((double) level.getLevelTime() + delta) * 0.05 % 1.0);
+		Vec3D pos = getPosition(entity);
+		Vec3D dir = getViewDirection(entity);
+		
+		Tessellator tessellator = Tessellator.INSTANCE;
+		
+		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glNormal3f(0.0F, 1.0F, 0.0F);
+		GL11.glEnable(GL11.GL_BLEND);
+		GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+		GL11.glAlphaFunc(GL11.GL_GREATER, 0.01F);
+		GL11.glColor4f(1F, 1F, 1F, 1F);
+		
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, rainTexture);
+		
+		tessellator.start();
+		tessellator.setOffset(-x, -y, -z);
+		
+		for (byte dx = (byte) -radius; dx <= radius; dx++) {
+			int wx = (ix & -4) + (dx << 2);
+			for (byte dz = (byte) -radius; dz <= radius; dz++) {
+				if (Math.abs(dx) < radiusCenter && Math.abs(dz) < radiusCenter) continue;
+				int wz = (iz & -4) + (dz << 2);
+				renderLargeSection(level, wx, iy, wz, pos, dir, rainTop, tessellator, vOffset, false);
+			}
+		}
+		
+		for (byte dx = (byte) -radius; dx <= radius; dx++) {
+			int wx = ix + dx;
+			for (byte dz = (byte) -radius; dz <= radius; dz++) {
+				int wz = iz + dz;
+				renderNormalSection(level, wx, iy, wz, pos, dir, rainTop, tessellator, vOffset, false);
+			}
+		}
+		
+		tessellator.render();
+		
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, waterCircles);
+		vOffset = (float) (((double) level.getLevelTime() + delta) * 0.07 % 1.0);
+		
+		tessellator.start();
+		
+		for (byte dx = (byte) -radius; dx <= radius; dx++) {
+			int wx = ix + dx;
+			for (byte dz = (byte) -radius; dz <= radius; dz++) {
+				int wz = iz + dz;
+				renderWaterCircles(level, wx, iy, wz, pos, dir, tessellator, vOffset, radius);
+			}
+		}
+		
+		tessellator.render();
+		
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, snowTexture);
+		vOffset = (float) (((double) level.getLevelTime() + delta) * 0.002 % 1.0);
+		
+		tessellator.start();
+		
+		for (byte dx = (byte) -radius; dx <= radius; dx++) {
+			int wx = (ix & -4) + (dx << 2);
+			for (byte dz = (byte) -radius; dz <= radius; dz++) {
+				if (Math.abs(dx) < radiusCenter && Math.abs(dz) < radiusCenter) continue;
+				int wz = (iz & -4) + (dz << 2);
+				renderLargeSection(level, wx, iy, wz, pos, dir, rainTop, tessellator, vOffset, true);
+			}
+		}
+		
+		for (byte dx = (byte) -radius; dx <= radius; dx++) {
+			int wx = ix + dx;
+			for (byte dz = (byte) -radius; dz <= radius; dz++) {
+				int wz = iz + dz;
+				renderNormalSection(level, wx, iy, wz, pos, dir, rainTop, tessellator, vOffset, true);
+			}
+		}
+		
+		tessellator.setOffset(0.0, 0.0, 0.0);
+		tessellator.render();
+		
+		GL11.glEnable(GL11.GL_CULL_FACE);
+		GL11.glDisable(GL11.GL_BLEND);
+		GL11.glAlphaFunc(GL11.GL_GREATER, 0.1f);
+	}
+	
+	private void renderLargeSection(Level level, int x, int y, int z, Vec3D pos, Vec3D dir, int rainTop, Tessellator tessellator, float vOffset, boolean snow) {
+		int terrain = WeatherAPI.getRainHeight(level, x, z);
+		if (terrain - y > 40) return;
+		
+		boolean visible = pointIsVisible(pos, dir, x + 0.5, terrain, z + 0.5);
+		visible |= pointIsVisible(pos, dir, x + 0.5, y, z + 0.5);
+		visible |= pointIsVisible(pos, dir, x + 0.5, rainTop, z + 0.5);
+		if (!visible) return;
+		
+		if (!WeatherAPI.isRaining(level, x, terrain, z)) return;
+		if (level.getBiomeSource().getBiome(x, z).canSnow() != snow) return;
+		
+		float v1 = randomOffset[(x & 15) << 4 | (z & 15)] + vOffset;
+		float v2 = ((rainTop - terrain) * 0.0625F + v1);
+		
+		float light = level.getBrightness(x, terrain, z);
+		float alpha = WeatherAPI.sampleFront(level, x, z, 0.1F);
+		alpha = net.modificationstation.stationapi.api.util.math.MathHelper.clamp((alpha - 0.2F) * 2, 0.5F, 1F);
+		tessellator.color(light, light, light, alpha);
+		
+		float u1 = ((x + z) & 3) * 0.25F;
+		float u2 = u1 + 0.25F;
+		
+		float dx = (float) (pos.x - (x + 0.5));
+		float dz = (float) (pos.z - (z + 0.5));
+		float l = dx * dx + dz * dz;
+		if (l > 0) {
+			l = MCMath.sqrt(l) / 0.5F;
+			dx /= l;
+			dz /= l;
+			float v = dx;
+			dx = -dz;
+			dz = v;
+		}
+		else {
+			dx = 0.5F;
+			dz = 0;
+		}
+		
+		double x1 = x + 0.5 + dx;
+		double x2 = x + 0.5 - dx;
+		double z1 = z + 0.5 + dz;
+		double z2 = z + 0.5 - dz;
+		
+		tessellator.vertex(x1, terrain, z1, u1, v1);
+		tessellator.vertex(x1, rainTop, z1, u1, v2);
+		tessellator.vertex(x2, rainTop, z2, u2, v2);
+		tessellator.vertex(x2, terrain, z2, u2, v1);
+	}
+	
+	private void renderNormalSection(Level level, int x, int y, int z, Vec3D pos, Vec3D dir, int rainTop, Tessellator tessellator, float vOffset, boolean snow) {
+		int terrain = WeatherAPI.getRainHeight(level, x, z);
+		if (terrain - y > 40) return;
+		
+		boolean visible = pointIsVisible(pos, dir, x + 0.5, terrain, z + 0.5);
+		visible |= pointIsVisible(pos, dir, x + 0.5, y, z + 0.5);
+		visible |= pointIsVisible(pos, dir, x + 0.5, rainTop, z + 0.5);
+		if (!visible) return;
+		
+		if (!WeatherAPI.isRaining(level, x, terrain, z)) return;
+		if (level.getBiomeSource().getBiome(x, z).canSnow() != snow) return;
+		
+		float v1 = randomOffset[(x & 15) << 4 | (z & 15)] + vOffset;
+		float v2 = (rainTop - terrain) * 0.0625F + v1;
+		
+		float light = level.getBrightness(x, terrain, z);
+		float alpha = WeatherAPI.sampleFront(level, x, z, 0.1F);
+		alpha = net.modificationstation.stationapi.api.util.math.MathHelper.clamp((alpha - 0.2F) * 2, 0.5F, 1F);
+		tessellator.color(light, light, light, alpha);
+		
+		float u1 = ((x + z) & 3) * 0.25F;
+		float u2 = u1 + 0.25F;
+		
+		float dx = (float) (pos.x - (x + 0.5));
+		float dz = (float) (pos.z - (z + 0.5));
+		float l = dx * dx + dz * dz;
+		if (l > 0) {
+			l = MCMath.sqrt(l) / 0.5F;
+			dx /= l;
+			dz /= l;
+			float v = dx;
+			dx = -dz;
+			dz = v;
+		}
+		else {
+			dx = 0.5F;
+			dz = 0;
+		}
+		
+		double x1 = x + 0.5 + dx;
+		double x2 = x + 0.5 - dx;
+		double z1 = z + 0.5 + dz;
+		double z2 = z + 0.5 - dz;
+		
+		tessellator.vertex(x1, terrain, z1, u1, v1);
+		tessellator.vertex(x1, rainTop, z1, u1, v2);
+		tessellator.vertex(x2, rainTop, z2, u2, v2);
+		tessellator.vertex(x2, terrain, z2, u2, v1);
+	}
+	
+	private void renderWaterCircles(Level level, int x, int y, int z, Vec3D pos, Vec3D dir, Tessellator tessellator, float vOffset, float radius) {
+		int height = level.getHeight(x, z);
+		if (height - y > 40 || y - height > 40) return;
+		if (!pointIsVisible(pos, dir, x + 0.5, height, z + 0.5)) return;
+		if (!level.getBlockState(x, height - 1, z).isOf(Block.STILL_WATER)) return;
+		if (!WeatherAPI.isRaining(level, x, height, z)) return;
+		
+		float dx = (float) (x - pos.x);
+		float dy = (float) (y - pos.y);
+		float dz = (float) (z - pos.z);
+		float alpha = 1F - MCMath.sqrt(dx * dx + dy * dy + dz * dz) / radius;
+		alpha = alpha * 4F;
+		if (alpha <= 0.01F) return;
+		if (alpha > 1F) alpha = 1F;
+		
+		float light = level.getBrightness(x, height, z);
+		
+		float u1 = 0;
+		float u2 = 1;
+		vOffset += randomOffset[(x & 15) << 4 | (z & 15)];
+		float v1 = MCMath.floor(vOffset * 6F) / 6F;
+		float v2 = v1 + 1F / 6F;
+		
+		byte index = randomIndex[(x & 15) << 4 | (z & 15)];
+		if ((index & 1) == 0) {
+			u2 = 0;
+			u1 = 1;
+		}
+		if (index > 1) {
+			float value = v1;
+			v1 = v2;
+			v2 = value;
+		}
+		
+		tessellator.color(light, light, light, alpha);
+		tessellator.vertex(x, height, z, u1, v1);
+		tessellator.vertex(x, height, z + 1, u1, v2);
+		tessellator.vertex(x + 1, height, z + 1, u2, v2);
+		tessellator.vertex(x + 1, height, z, u2, v1);
+	}
+	
+	private Vec3D getPosition(LivingEntity entity) {
+		return Vec3D.getFromCacheAndSet(entity.x, entity.y, entity.z);
+	}
+	
+	private Vec3D getViewDirection(LivingEntity entity) {
+		float yaw = entity.prevYaw + (entity.yaw - entity.prevYaw);
+		float pitch = entity.prevPitch + (entity.pitch - entity.prevPitch);
+		
+		yaw = -yaw * TO_RADIANS - (float) Math.PI;
+		float cosYaw = MCMath.cos(yaw);
+		float sinYaw = MCMath.sin(yaw);
+		float cosPitch = -MCMath.cos(-pitch * TO_RADIANS);
+		
+		return Vec3D.getFromCacheAndSet(
+			sinYaw * cosPitch,
+			(MCMath.sin(-pitch * ((float) Math.PI / 180))),
+			cosYaw * cosPitch
+		);
+	}
+	
+	private boolean pointIsVisible(Vec3D position, Vec3D normal, double x, double y, double z) {
+		return normal.x * (x - position.x) + normal.y * (y - position.y) + normal.z * (z - position.z) > 0;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\client\sound\WeatherSounds.java
+package paulevs.betterweather.client.sound;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.sound.SoundEntry;
+import net.minecraft.entity.living.LivingEntity;
+import net.minecraft.level.Level;
+import net.minecraft.util.maths.MCMath;
+import paulevs.betterweather.api.WeatherAPI;
+import paulscode.sound.SoundSystem;
+
+import java.net.URL;
+
+@Environment(EnvType.CLIENT)
+public class WeatherSounds {
+	public static final SoundEntry RAIN = getSound("ambient/rain");
+	private static final String RAIN_KEY = "ambient.weather.rain";
+	
+	private static boolean underRoof = false;
+	private static SoundSystem soundSystem;
+	
+	public static void init(SoundSystem soundSystem) {
+		WeatherSounds.soundSystem = soundSystem;
+	}
+	
+	public static SoundEntry getSound(String name) {
+		name = "assets/better_weather/stationapi/sounds/" + name + ".ogg";
+		URL url = Thread.currentThread().getContextClassLoader().getResource(name);
+		return new SoundEntry(name, url);
+	}
+	
+	public static void stop() {
+		if (soundSystem == null) return;
+		if (soundSystem.playing(RAIN_KEY)) soundSystem.stop(RAIN_KEY);
+	}
+	
+	public static void updateSound(Level level, LivingEntity entity, SoundSystem soundSystem, float volume) {
+		if (level == null || entity == null) {
+			stop();
+			return;
+		}
+		
+		volume *= WeatherAPI.getRainDensity(level, entity.x, entity.y, entity.z, false) * 0.5F;
+		if (volume == 0) {
+			stop();
+			return;
+		}
+		else if (!soundSystem.playing(RAIN_KEY)) {
+			soundSystem.backgroundMusic(RAIN_KEY, RAIN.soundUrl, RAIN.soundName, true);
+			soundSystem.play(RAIN_KEY);
+		}
+		
+		boolean newRoof = entity.y < WeatherAPI.getRainHeight(level, MCMath.floor(entity.x), MCMath.floor(entity.z));
+		if (newRoof != underRoof) {
+			soundSystem.setPitch(RAIN_KEY, newRoof ? 0.25F : 1.0F);
+			underRoof = newRoof;
+		}
+		
+		soundSystem.setVolume(RAIN_KEY, volume);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\config\ClientConfig.java
+package paulevs.betterweather.config;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.options.GameOptions;
+
+import java.io.File;
+
+@Environment(EnvType.CLIENT)
+public class ClientConfig {
+	private static final Config CONFIG = new Config(new File("config/better_weather/client.cfg"));
+	private static boolean fluffyClouds;
+	private static GameOptions options;
+	private static int owerworldCloudHeight;
+	
+	public static void init() {
+		CONFIG.addEntry("fluffyClouds", true,
+			"Render clouds fluffy, if false clouds will use block-like rendering",
+			"Default value is true"
+		);
+		CONFIG.addEntry("owerworldCloudHeight", 108,
+			"Height of clouds in the Owerworld",
+			"Default value is 108"
+		);
+		CONFIG.save();
+		
+		fluffyClouds = CONFIG.getBool("fluffyClouds");
+		owerworldCloudHeight = CONFIG.getInt("owerworldCloudHeight");
+	}
+	
+	@SuppressWarnings("deprecation")
+	public static boolean renderFluffy() {
+		if (options == null) {
+			options = ((Minecraft) FabricLoader.getInstance().getGameInstance()).options;
+		}
+		return fluffyClouds && options.fancyGraphics;
+	}
+	
+	public static int getOwerworldCloudHeight() {
+		return owerworldCloudHeight;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\config\CommonConfig.java
+package paulevs.betterweather.config;
+
+import java.io.File;
+
+public class CommonConfig {
+	private static final Config CONFIG = new Config(new File("config/better_weather/common.cfg"));
+	private static boolean useVanillaClouds;
+	private static double cloudsSpeed;
+	private static boolean eternalRain;
+	private static boolean eternalThunder;
+	private static boolean frequentRain;
+	private static int rodCheckSide;
+	private static int lightningChance;
+	
+	public static void init() {
+		CONFIG.addEntry("useVanillaClouds", false,
+			"Use vanilla clouds texture as a base map for clouds",
+			"Default value is false"
+		);
+		CONFIG.addEntry("cloudsSpeed", 0.001F,
+			"Clouds speed in ticks per chunk, larger values will cause clouds move faster",
+			"Default value is 0.001"
+		);
+		CONFIG.addEntry("eternalRain", false,
+			"Makes weather in the whole world rain only",
+			"Default value is false"
+		);
+		CONFIG.addEntry("eternalThunder", false,
+			"Makes weather in the whole world thunderstorm",
+			"Default value is false"
+		);
+		CONFIG.addEntry("frequentRain", false,
+			"Makes rain more frequent instead of vanilla behaviour",
+			"Default value is false"
+		);
+		CONFIG.addEntry("rodCheckSide", 32,
+			"Distance in blocks (from the rod block) that will be protected from lightnings",
+			"The area is square with center on rod block and radius equal to this number",
+			"Max value is " + Short.MAX_VALUE + " and min is 0",
+			"Default value is 32"
+		);
+		CONFIG.addEntry("lightningChance", 300,
+			"Chance that lighting will happen in this chunk (during thunderstorm)",
+			"The actual chance is calculated as 1/lightningChance",
+			"Smaller values will result with more lighting and visa versa",
+			"Max value is " + Short.MAX_VALUE + " and min is 1",
+			"Default value is 300"
+		);
+		CONFIG.save();
+		
+		useVanillaClouds = CONFIG.getBool("useVanillaClouds");
+		cloudsSpeed = CONFIG.getFloat("cloudsSpeed");
+		eternalRain = CONFIG.getBool("eternalRain");
+		eternalThunder = CONFIG.getBool("eternalThunder");
+		frequentRain = CONFIG.getBool("frequentRain");
+		rodCheckSide = CONFIG.getInt("rodCheckSide");
+		lightningChance = CONFIG.getInt("lightningChance");
+		
+		if (rodCheckSide > Short.MAX_VALUE) rodCheckSide = Short.MAX_VALUE;
+		if (rodCheckSide < 0) rodCheckSide = 0;
+		
+		if (lightningChance > Short.MAX_VALUE) lightningChance = Short.MAX_VALUE;
+		if (lightningChance < 1) rodCheckSide = 1;
+	}
+	
+	public static boolean useVanillaClouds() {
+		return useVanillaClouds;
+	}
+	
+	public static double getCloudsSpeed() {
+		return cloudsSpeed;
+	}
+	
+	public static boolean isEternalRain() {
+		return eternalRain;
+	}
+	
+	public static boolean isEternalThunder() {
+		return eternalThunder;
+	}
+	
+	public static boolean isFrequentRain() {
+		return frequentRain;
+	}
+	
+	public static short getRodCheckSide() {
+		return (short) rodCheckSide;
+	}
+	
+	public static int getLightningChance() {
+		return lightningChance;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\config\Config.java
+package paulevs.betterweather.config;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Config holder class, can save/load config data and provide stored values.
+ * Values will be updated if necessary when "addEntry" method is called
+ */
+public class Config {
+	private final Map<String, ConfigEntry<?>> entries = new HashMap<>();
+	private final Map<String, String> preEntries = new HashMap<>();
+	private final List<String> order = new ArrayList<>();
+	private final File file;
+	
+	public Config(File file) {
+		this.file = file;
+		if (file.exists()) load();
+	}
+	
+	/**
+	 * Saves config file if necessary (there are changes that require saving)
+	 */
+	public void save() {
+		if (!file.exists()) writeFile();
+		else if (entries.size() != preEntries.size()) writeFile();
+	}
+	
+	/**
+	 * Add boolean entry to the config.
+	 * If there is stored value in File it will use it instead
+	 * @param name {@link String} entry name
+	 * @param value {@code boolean} value
+	 * @param comments Array of strings, comments will be added before entry. It is recommended to mention default value
+	 */
+	public void addEntry(String name, boolean value, String... comments) {
+		String stored = preEntries.get(name);
+		if (stored != null) value = Boolean.parseBoolean(stored);
+		entries.put(name, new ConfigEntry<>(name, value, List.of(comments)));
+		order.add(name);
+	}
+	
+	/**
+	 * Add float entry to the config.
+	 * If there is stored value in File it will use it instead
+	 * @param name {@link String} entry name
+	 * @param value {@code float} value
+	 * @param comments Array of strings, comments will be added before entry. It is recommended to mention default value
+	 */
+	public void addEntry(String name, float value, String... comments) {
+		String stored = preEntries.get(name);
+		if (stored != null) value = Float.parseFloat(stored);
+		entries.put(name, new ConfigEntry<>(name, value, List.of(comments)));
+		order.add(name);
+	}
+	
+	/**
+	 * Add int entry to the config.
+	 * If there is stored value in File it will use it instead
+	 * @param name {@link String} entry name
+	 * @param value {@code int} value
+	 * @param comments Array of strings, comments will be added before entry. It is recommended to mention default value
+	 */
+	public void addEntry(String name, int value, String... comments) {
+		String stored = preEntries.get(name);
+		if (stored != null) value = Integer.parseInt(stored);
+		entries.put(name, new ConfigEntry<>(name, value, List.of(comments)));
+		order.add(name);
+	}
+	
+	/**
+	 * Add {@link String} entry to the config.
+	 * If there is stored value in File it will use it instead
+	 * @param name {@link String} entry name
+	 * @param value {@link String} value
+	 * @param comments Array of strings, comments will be added before entry. It is recommended to mention default value
+	 */
+	public void addEntry(String name, String value, String... comments) {
+		String stored = preEntries.get(name);
+		if (stored != null) value = stored;
+		entries.put(name, new ConfigEntry<>(name, value, List.of(comments)));
+		order.add(name);
+	}
+	
+	/**
+	 * Get boolean value from the config
+	 * @param name {@link String} entry name
+	 * @return {@code boolean}
+	 */
+	public boolean getBool(String name) {
+		return (Boolean) entries.get(name).value;
+	}
+	
+	/**
+	 * Get float value from the config
+	 * @param name {@link String} entry name
+	 * @return {@code float}
+	 */
+	public float getFloat(String name) {
+		return (Float) entries.get(name).value;
+	}
+	
+	/**
+	 * Get int value from the config
+	 * @param name {@link String} entry name
+	 * @return {@code int}
+	 */
+	public int getInt(String name) {
+		return (Integer) entries.get(name).value;
+	}
+	
+	/**
+	 * Get {@link String} value from the config
+	 * @param name {@link String} entry name
+	 * @return {@link String}
+	 */
+	public String getString(String name) {
+		return (String) entries.get(name).value;
+	}
+	
+	private void writeFile() {
+		file.getParentFile().mkdirs();
+		int max = entries.size() - 1;
+		try {
+			FileWriter writer = new FileWriter(file);
+			for (int i = 0; i < order.size(); i++) {
+				entries.get(order.get(i)).append(writer);
+				if (i < max) writer.append('\n');
+			}
+			writer.flush();
+			writer.close();
+		}
+		catch (IOException e) {
+			e.printStackTrace();
+		}
+	}
+	
+	private void load() {
+		List<String> lines = null;
+		try {
+			lines = Files.readAllLines(file.toPath());
+		}
+		catch (IOException e) {
+			e.printStackTrace();
+		}
+		if (lines == null) return;
+		lines.stream().filter(line -> line.length() > 2 && line.charAt(0) != '#').forEach(line -> {
+			int split = line.indexOf('=');
+			String name = line.substring(0, split).trim();
+			String value = line.substring(split + 1).trim();
+			preEntries.put(name, value);
+		});
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\config\ConfigEntry.java
+package paulevs.betterweather.config;
+
+import java.io.FileWriter;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Class represents config entry
+ * @param <T> stored data type
+ */
+public class ConfigEntry <T> {
+	private final List<String> comments = new ArrayList<>();
+	private final String name;
+	protected final T value;
+	
+	protected ConfigEntry(String name, T value, List<String> comments) {
+		this.comments.addAll(comments);
+		this.value = value;
+		this.name = name;
+	}
+	
+	protected void append(FileWriter writer) throws IOException {
+		for (String comment : comments) {
+			writer.append("# ");
+			writer.append(comment);
+			writer.append('\n');
+		}
+		writer.append(name);
+		writer.append(" = ");
+		writer.append(value.toString());
+		writer.append('\n');
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\listeners\ClientListener.java
+package paulevs.betterweather.listeners;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.mine_diver.unsafeevents.listener.EventListener;
+import net.modificationstation.stationapi.api.event.mod.InitEvent;
+import paulevs.betterweather.config.ClientConfig;
+
+@Environment(EnvType.CLIENT)
+public class ClientListener {
+	@EventListener
+	public void onInit(InitEvent event) {
+		ClientConfig.init();
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\listeners\CommonListener.java
+package paulevs.betterweather.listeners;
+
+import net.mine_diver.unsafeevents.listener.EventListener;
+import net.minecraft.block.Block;
+import net.modificationstation.stationapi.api.event.mod.InitEvent;
+import net.modificationstation.stationapi.api.event.registry.BlockRegistryEvent;
+import net.modificationstation.stationapi.api.util.Namespace;
+import paulevs.betterweather.config.CommonConfig;
+import paulevs.betterweather.util.LightningLightBlock;
+
+public class CommonListener {
+	public static Block lightningLight;
+	
+	@EventListener
+	public void onInit(InitEvent event) {
+		CommonConfig.init();
+	}
+	
+	@EventListener
+	public void onBlockRegister(BlockRegistryEvent event) {
+		Namespace modID = Namespace.of("better_weather");
+		lightningLight = new LightningLightBlock(modID.id("lightning_light"));
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\DimensionMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.entity.living.LivingEntity;
+import net.minecraft.level.dimension.Dimension;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import paulevs.betterweather.api.WeatherAPI;
+import paulevs.betterweather.config.ClientConfig;
+
+@Mixin(Dimension.class)
+public class DimensionMixin {
+	@Shadow public int id;
+	
+	@Inject(method = "getSunsetDawnColor", at = @At("RETURN"))
+	private void betterweather_getSunsetDawnColor(float f, float g, CallbackInfoReturnable<float[]> info) {
+		float[] data = info.getReturnValue();
+		if (data == null) return;
+		@SuppressWarnings("deprecation")
+		Minecraft minecraft = (Minecraft) FabricLoader.getInstance().getGameInstance();
+		LivingEntity entity = minecraft.viewEntity;
+		data[3] *= 1F - WeatherAPI.getRainDensity(minecraft.level, entity.x, entity.y, entity.z, true);
+	}
+	
+	@Inject(method = "getCloudHeight", at = @At("HEAD"), cancellable = true)
+	private void betterweather_changeOverworldHeight(CallbackInfoReturnable<Float> info) {
+		if (id != 0) return;
+		info.setReturnValue((float) ClientConfig.getOwerworldCloudHeight());
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\FogRendererImplMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.minecraft.client.Minecraft;
+import net.modificationstation.stationapi.impl.worldgen.FogRendererImpl;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.client.rendering.BetterWeatherRenderer;
+
+@Mixin(value = FogRendererImpl.class, remap = false)
+public class FogRendererImplMixin {
+	@Shadow @Final private static float[] FOG_COLOR;
+	
+	@Inject(method = "setupFog", at = @At("TAIL"))
+	private static void betterweather_changeFogColor(Minecraft minecraft, float delta, CallbackInfo info) {
+		BetterWeatherRenderer.fogColorR = FOG_COLOR[0];
+		BetterWeatherRenderer.fogColorG = FOG_COLOR[1];
+		BetterWeatherRenderer.fogColorB = FOG_COLOR[2];
+		BetterWeatherRenderer.updateFogColor(minecraft, delta);
+		FOG_COLOR[0] = BetterWeatherRenderer.fogColorR;
+		FOG_COLOR[1] = BetterWeatherRenderer.fogColorG;
+		FOG_COLOR[2] = BetterWeatherRenderer.fogColorB;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\GameOptionsMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.minecraft.client.options.GameOptions;
+import net.minecraft.client.options.Option;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.client.rendering.BetterWeatherRenderer;
+
+@Mixin(GameOptions.class)
+public class GameOptionsMixin {
+	@Inject(method = "changeOption", at = @At(
+		value = "INVOKE",
+		target = "Lnet/minecraft/client/render/LevelRenderer;updateFromOptions()V",
+		ordinal = 1
+	))
+	private void betterweather_changeOption(Option option, int value, CallbackInfo info) {
+		BetterWeatherRenderer.updateClouds();
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\GameRendererMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.render.GameRenderer;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.At.Shift;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.client.rendering.BetterWeatherRenderer;
+
+@Mixin(GameRenderer.class)
+public class GameRendererMixin {
+	@Shadow private int ambientSoundTick;
+	@Shadow private Minecraft minecraft;
+	@Shadow private float fogDistance;
+	
+	@Inject(method = "renderWeather", at = @At("HEAD"), cancellable = true)
+	private void betterweather_renderWeather(float delta, CallbackInfo info) {
+		info.cancel();
+	}
+	
+	@Inject(method = "weatherEffects", at = @At("HEAD"))
+	private void betterweather_resetSounds(CallbackInfo info) {
+		this.ambientSoundTick = -10;
+	}
+	
+	@Inject(method = "setupFog", at = @At(
+		value = "INVOKE",
+		target = "Lorg/lwjgl/opengl/GL11;glFogf(IF)V",
+		ordinal = 4,
+		shift = Shift.AFTER,
+		remap = false
+	))
+	private void betterweather_changeFogDepth(int f, float par2, CallbackInfo ci) {
+		BetterWeatherRenderer.updateFogDepth(fogDistance);
+	}
+	
+	@Inject(method = "delta", at = @At(
+		value = "INVOKE",
+		target = "Lnet/minecraft/client/particle/ParticleManager;renderAll(Lnet/minecraft/entity/Entity;F)V",
+		shift = Shift.AFTER
+	))
+	private void betterweather_renderBeforeWater(float delta, long time, CallbackInfo info) {
+		BetterWeatherRenderer.renderBeforeWater(delta, minecraft);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\LevelRendererMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.render.LevelRenderer;
+import net.minecraft.client.texture.TextureManager;
+import org.lwjgl.opengl.GL11;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArgs;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
+import paulevs.betterweather.client.rendering.BetterWeatherRenderer;
+
+@Mixin(LevelRenderer.class)
+public class LevelRendererMixin {
+	@Shadow private Minecraft minecraft;
+	@Shadow private int glEndList;
+	
+	@Inject(method = "<init>", at = @At("TAIL"))
+	private void betterweather_onInit(Minecraft minecraft, TextureManager manager, CallbackInfo info) {
+		BetterWeatherRenderer.update(manager);
+		GL11.glNewList(this.glEndList, GL11.GL_COMPILE);
+		GL11.glEndList();
+	}
+	
+	@Inject(method = "renderEnvironment", at = @At("HEAD"), cancellable = true)
+	private void betterweather_renderAfterWater(float delta, CallbackInfo info) {
+		BetterWeatherRenderer.renderAfterWater(delta, minecraft);
+		info.cancel();
+	}
+	
+	@ModifyArgs(method = "renderSky", at = @At(
+		value = "INVOKE",
+		target = "Lorg/lwjgl/opengl/GL11;glColor3f(FFF)V",
+		remap = false
+	))
+	private void betterweather_changeFogDensity(Args args) {
+		BetterWeatherRenderer.changeFogDensity(args, minecraft);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\LightningRendererMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.minecraft.client.render.entity.EntityRenderer;
+import net.minecraft.client.render.entity.LightningRenderer;
+import net.minecraft.entity.technical.LightningEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.client.rendering.BWLightningRenderer;
+
+@Mixin(LightningRenderer.class)
+public abstract class LightningRendererMixin extends EntityRenderer {
+	@Inject(method = "method_1793", at = @At("HEAD"), cancellable = true)
+	private void betterweather_render(LightningEntity entity, double dx, double dy, double dz, float delta, float h, CallbackInfo info) {
+		BWLightningRenderer.render(entity, (float) dx, (float) dy, (float) dz, dispatcher.textureManager);
+		info.cancel();
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\MainMenuMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.minecraft.client.gui.screen.menu.MainMenuScreen;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.client.sound.WeatherSounds;
+
+@Mixin(MainMenuScreen.class)
+public class MainMenuMixin {
+	@Inject(method = "<init>", at = @At("TAIL"))
+	private void betterweather_onInit(CallbackInfo info) {
+		WeatherSounds.stop();
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\client\SoundHelperMixin.java
+package paulevs.betterweather.mixin.client;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.options.GameOptions;
+import net.minecraft.client.sound.SoundHelper;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.client.sound.WeatherSounds;
+import paulscode.sound.SoundSystem;
+
+@Mixin(SoundHelper.class)
+public class SoundHelperMixin {
+	@Shadow private static boolean initialized;
+	@Shadow private static SoundSystem soundSystem;
+	@Shadow private GameOptions gameOptions;
+	
+	@Inject(method = "setLibsAndCodecs", at = @At("TAIL"))
+	private void betterweather_setLibsAndCodecs(CallbackInfo info) {
+		WeatherSounds.init(soundSystem);
+	}
+	
+	@Inject(method = "handleBackgroundMusic", at = @At("HEAD"))
+	private void betterweather_handleBackgroundMusic(CallbackInfo info) {
+		if (!initialized) return;
+		@SuppressWarnings({"deprecated", "deprecation"})
+		Minecraft minecraft = (Minecraft) FabricLoader.getInstance().getGameInstance();
+		WeatherSounds.updateSound(minecraft.level, minecraft.viewEntity, soundSystem, gameOptions.sound);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\common\FireBlockMixin.java
+package paulevs.betterweather.mixin.common;
+
+import net.minecraft.block.FireBlock;
+import net.minecraft.level.Level;
+import net.modificationstation.stationapi.api.block.States;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.api.WeatherAPI;
+
+import java.util.Random;
+
+@Mixin(FireBlock.class)
+public class FireBlockMixin {
+	@Inject(method = "onScheduledTick", at = @At("HEAD"), cancellable = true)
+	private void betterweather_onScheduledTick(Level level, int x, int y, int z, Random random, CallbackInfo info) {
+		if (WeatherAPI.isRaining(level, x, y + 1, z)) {
+			level.setBlockState(x, y, z, States.AIR.get());
+			info.cancel();
+		}
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\common\LevelMixin.java
+package paulevs.betterweather.mixin.common;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.living.LivingEntity;
+import net.minecraft.level.Level;
+import net.minecraft.util.maths.Vec2I;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.At.Shift;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
+import paulevs.betterweather.api.WeatherAPI;
+import paulevs.betterweather.util.LightningUtil;
+
+import java.util.Iterator;
+import java.util.Random;
+
+@Mixin(Level.class)
+public abstract class LevelMixin {
+	@Unique private boolean betterweather_flag;
+	
+	@Shadow public Random random;
+	
+	@Shadow public abstract boolean addEntity(Entity arg);
+	
+	@Inject(method = "isRaining", at = @At("HEAD"), cancellable = true)
+	private void betterweather_isRaining(CallbackInfoReturnable<Boolean> info)  {
+		info.setReturnValue(false);
+	}
+	
+	@Inject(method = "isThundering", at = @At("HEAD"), cancellable = true)
+	private void betterweather_isThundering(CallbackInfoReturnable<Boolean> info)  {
+		info.setReturnValue(false);
+	}
+	
+	@Inject(method = "canRainAt", at = @At("HEAD"), cancellable = true)
+	private void betterweather_isRainingAt(int x, int y, int z, CallbackInfoReturnable<Boolean> info)  {
+		info.setReturnValue(WeatherAPI.isRaining(Level.class.cast(this), x, y, z));
+	}
+	
+	@SuppressWarnings("rawtypes")
+	@Inject(method = "processLoadedChunks", at = @At(
+		value = "INVOKE",
+		target = "Lnet/minecraft/level/Level;getChunkFromCache(II)Lnet/minecraft/level/chunk/Chunk;",
+		shift = Shift.AFTER
+	), locals = LocalCapture.CAPTURE_FAILSOFT)
+	private void betterweather_processLoadedChunks(CallbackInfo info, Iterator iterator, Vec2I pos) {
+		LightningUtil.processChunk(Level.class.cast(this), pos.x, pos.z);
+	}
+	
+	@Inject(method = "processLoadedChunks", at = @At("HEAD"))
+	private void betterweather_tick(CallbackInfo info) {
+		LightningUtil.tick();
+	}
+	
+	@Environment(EnvType.CLIENT)
+	@Inject(method = "getRainGradient", at = @At("HEAD"), cancellable = true)
+	private void betterweather_getRainGradient(float delta, CallbackInfoReturnable<Float> info) {
+		if (betterweather_flag) {
+			betterweather_flag = false;
+			info.setReturnValue(0F);
+			return;
+		}
+		
+		@SuppressWarnings("deprecation")
+		Minecraft minecraft = (Minecraft) FabricLoader.getInstance().getGameInstance();
+		LivingEntity entity = minecraft.viewEntity;
+		if (entity == null || minecraft.level == null) return;
+		info.setReturnValue(WeatherAPI.getRainDensity(minecraft.level, entity.x, entity.y, entity.z, true));
+	}
+	
+	@Inject(method = "getEnvironmentLight", at = @At("HEAD"))
+	private void betterweather_getEnvironmentLight(float delta, CallbackInfoReturnable<Integer> info) {
+		betterweather_flag = true;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\common\LevelPropertiesMixin.java
+package paulevs.betterweather.mixin.common;
+
+import net.minecraft.level.LevelProperties;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+@Mixin(LevelProperties.class)
+public class LevelPropertiesMixin {
+	@Inject(method = "isRaining", at = @At("HEAD"), cancellable = true)
+	private void betterweather_isRaining(CallbackInfoReturnable<Boolean> info) {
+		info.setReturnValue(false);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\mixin\common\LightningEntityMixin.java
+package paulevs.betterweather.mixin.common;
+
+import net.minecraft.entity.technical.AbstractLightning;
+import net.minecraft.entity.technical.LightningEntity;
+import net.minecraft.level.Level;
+import net.minecraft.util.maths.MCMath;
+import net.modificationstation.stationapi.api.block.States;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
+import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import paulevs.betterweather.api.WeatherAPI;
+import paulevs.betterweather.listeners.CommonListener;
+import paulevs.betterweather.util.WeatherTags;
+
+@Mixin(LightningEntity.class)
+public abstract class LightningEntityMixin extends AbstractLightning {
+	@Unique private boolean betterweather_isOnRod;
+	
+	public LightningEntityMixin(Level arg) {
+		super(arg);
+	}
+	
+	@ModifyConstant(method = "<init>", constant = @Constant(intValue = 2, ordinal = 1))
+	private int betterweather_disableFireInInit(int constant) {
+		int px = MCMath.floor(this.x);
+		int pz = MCMath.floor(this.z);
+		int py = WeatherAPI.getRainHeight(level, px, pz) - 1;
+		betterweather_isOnRod = level.getBlockState(px, py, pz).isIn(WeatherTags.LIGHTNING_ROD);
+		return betterweather_isOnRod ? 200 : constant;
+	}
+	
+	@Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/level/Level;isAreaLoaded(IIII)Z"))
+	private boolean betterweather_disableFireonTick(Level level, int x, int y, int z, int side) {
+		return !betterweather_isOnRod && level.isAreaLoaded(x, y, z, side);
+	}
+	
+	@Inject(method = "<init>", at = @At("TAIL"))
+	private void betterweather_onInit(Level level, double x, double y, double z, CallbackInfo info) {
+		int px = MCMath.floor(this.x);
+		int py = MCMath.floor(this.y);
+		int pz = MCMath.floor(this.z);
+		if (level.getBlockState(px, py, pz).isAir()) {
+			level.setBlockState(px, py, pz, CommonListener.lightningLight.getDefaultState());
+			level.updateArea(px - 15, py - 15, pz - 15, px + 15, py + 15, pz + 15);
+		}
+	}
+	
+	@Inject(method = "tick", at = @At(
+		value = "INVOKE",
+		target = "Lnet/minecraft/entity/technical/LightningEntity;remove()V"
+	))
+	private void betterweather_onRemove(CallbackInfo info) {
+		int px = MCMath.floor(this.x);
+		int py = MCMath.floor(this.y);
+		int pz = MCMath.floor(this.z);
+		if (level.getBlockState(px, py, pz).isOf(CommonListener.lightningLight)) {
+			level.setBlockState(px, py, pz, States.AIR.get());
+			level.updateArea(px - 15, py - 15, pz - 15, px + 15, py + 15, pz + 15);
+		}
+	}
+	
+	@ModifyConstant(method = "tick", constant = @Constant(floatValue = 10000.0f))
+	private float betterweather_changeThunderDistance(float constant) {
+		return 200F;
+	}
+	
+	@Redirect(method = "tick", at = @At(
+		value = "INVOKE",
+		target = "Lnet/minecraft/level/Level;playSound(DDDLjava/lang/String;FF)V",
+		ordinal = 1
+	))
+	private void betterweather_disableExplosionSound(Level level, double e, double f, double string, String g, float h, float v) {}
+}
+
+-
+.\src\main\java\paulevs\betterweather\util\ImageSampler.java
+package paulevs.betterweather.util;
+
+import net.minecraft.util.maths.MCMath;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.net.URL;
+
+public class ImageSampler {
+	private final float[] data;
+	private final int width;
+	private final int height;
+	
+	private boolean smooth;
+	
+	public ImageSampler(String path) {
+		URL url = Thread.currentThread().getContextClassLoader().getResource(path);
+		BufferedImage image;
+		
+		try {
+			image = ImageIO.read(url);
+		}
+		catch (IOException e) {
+			e.printStackTrace();
+			image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+		}
+		
+		width = image.getWidth();
+		height = image.getWidth();
+		data = new float[width * height];
+		
+		int[] pixels = new int[data.length];
+		image.getRGB(0, 0, width, height, pixels, 0, width);
+		
+		for (int i = 0; i < data.length; i++) {
+			data[i] = (pixels[i] & 255) / 255F;
+		}
+	}
+	
+	public float sample(double x, double z) {
+		int x1 = MCMath.floor(x);
+		int z1 = MCMath.floor(z);
+		int x2 = MathUtil.wrap(x1 + 1, width);
+		int z2 = MathUtil.wrap(z1 + 1, height);
+		float dx = (float) (x - x1);
+		float dz = (float) (z - z1);
+		x1 = MathUtil.wrap(x1, width);
+		z1 = MathUtil.wrap(z1, height);
+		
+		float a = data[getIndex(x1, z1)];
+		float b = data[getIndex(x2, z1)];
+		float c = data[getIndex(x1, z2)];
+		float d = data[getIndex(x2, z2)];
+		
+		if (smooth) {
+			dx = smoothStep(dx);
+			dz = smoothStep(dz);
+		}
+		
+		return net.modificationstation.stationapi.api.util.math.MathHelper.interpolate2D(
+			dx, dz, a, b, c, d
+		);
+	}
+	
+	private int getIndex(int x, int z) {
+		return z * width + x;
+	}
+	
+	public ImageSampler setSmooth(boolean smooth) {
+		this.smooth = smooth;
+		return this;
+	}
+	
+	private float smoothStep(float x) {
+		return x * x * x * (x * (x * 6 - 15) + 10);
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\util\LightningLightBlock.java
+package paulevs.betterweather.util;
+
+import net.minecraft.block.material.Material;
+import net.minecraft.entity.technical.LightningEntity;
+import net.minecraft.level.BlockView;
+import net.minecraft.level.Level;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.maths.Box;
+import net.minecraft.util.maths.Vec3D;
+import net.modificationstation.stationapi.api.block.BlockState;
+import net.modificationstation.stationapi.api.block.States;
+import net.modificationstation.stationapi.api.item.ItemPlacementContext;
+import net.modificationstation.stationapi.api.template.block.TemplateBlock;
+import net.modificationstation.stationapi.api.util.Identifier;
+
+import java.util.Random;
+
+public class LightningLightBlock extends TemplateBlock {
+	public LightningLightBlock(Identifier id) {
+		super(id, Material.AIR);
+		setHardness(0);
+		setBlastResistance(0);
+		setTranslationKey("minecraft:air");
+		disableNotifyOnMetaDataChange();
+		disableStat();
+		setLightOpacity(0);
+		setLightEmittance(1);
+		setTicksRandomly(true);
+	}
+	
+	@Override
+	public boolean isFullCube() {
+		return false;
+	}
+	
+	@Override
+	public boolean isSideRendered(BlockView tileView, int x, int y, int z, int side) {
+		return false;
+	}
+	
+	@Override
+	public Box getOutlineShape(Level level, int x, int y, int z) {
+		return null;
+	}
+	
+	@Override
+	public Box getCollisionShape(Level level, int x, int y, int z) {
+		return null;
+	}
+	
+	@Override
+	public boolean isFullOpaque() {
+		return false;
+	}
+	
+	@Override
+	public boolean isSelectable(int meta, boolean flag) {
+		return false;
+	}
+	
+	@Override
+	public int getDropCount(Random rand) {
+		return 0;
+	}
+	
+	@Override
+	public HitResult getHitResult(Level level, int x, int y, int z, Vec3D arg1, Vec3D arg2) {
+		return null;
+	}
+	
+	@Override
+	public boolean canReplace(BlockState state, ItemPlacementContext context) {
+		return true;
+	}
+	
+	@Override
+	public void onScheduledTick(Level level, int x, int y, int z, Random random) {
+		if (level.getEntities(LightningEntity.class, Box.createAndCache(x, y, z, x, y, z)).isEmpty()) {
+			level.setBlockState(x, y, z, States.AIR.get());
+			level.updateArea(x - 15, y - 15, z - 15, x + 15, y + 15, z + 15);
+		}
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\util\LightningUtil.java
+package paulevs.betterweather.util;
+
+import net.minecraft.entity.technical.LightningEntity;
+import net.minecraft.level.Level;
+import paulevs.betterweather.api.WeatherAPI;
+import paulevs.betterweather.config.CommonConfig;
+
+public class LightningUtil {
+	private static int lightningTicks;
+	
+	public static void tick() {
+		lightningTicks = (lightningTicks + 1) & 31;
+	}
+	
+	public static void processChunk(Level level, int cx, int cz) {
+		if (lightningTicks > 0) return;
+		if (CommonConfig.getLightningChance() > 1 && level.random.nextInt(CommonConfig.getLightningChance()) > 0) return;
+		
+		int px, py, pz;
+		int lx = 0, ly = Integer.MIN_VALUE, lz = 0;
+		
+		short radius = CommonConfig.getRodCheckSide();
+		for (short dx = (short) -radius; dx <= radius; dx++) {
+			px = (cx << 4) + dx + 8;
+			for (short dz = (short) -radius; dz <= radius; dz++) {
+				pz = (cz << 4) + dz + 8;
+				py = WeatherAPI.getRainHeight(level, px, pz);
+				if (!WeatherAPI.isThundering(level, px, py, pz)) continue;
+				if (!level.getBlockState(px, py - 1, pz).isIn(WeatherTags.LIGHTNING_ROD)) continue;
+				lx = px;
+				ly = py;
+				lz = pz;
+				break;
+			}
+		}
+		
+		if (ly == Integer.MIN_VALUE) {
+			lx = (cx << 4) | level.random.nextInt(16);
+			lz = (cz << 4) | level.random.nextInt(16);
+			ly = WeatherAPI.getRainHeight(level, lx, lz);
+			if (!WeatherAPI.isThundering(level, lx, ly, lz)) return;
+		}
+		
+		level.addEntity(new LightningEntity(level, lx, ly, lz));
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\util\MathUtil.java
+package paulevs.betterweather.util;
+
+public class MathUtil {
+	public static int wrap(int value, int side) {
+		if (net.modificationstation.stationapi.api.util.math.MathHelper.isPowerOfTwo(side)) {
+			return value & (side - 1);
+		}
+		int result = (value - value / side * side);
+		return result < 0 ? result + side : result;
+	}
+}
+
+-
+.\src\main\java\paulevs\betterweather\util\WeatherTags.java
+package paulevs.betterweather.util;
+
+import net.minecraft.block.Block;
+import net.modificationstation.stationapi.api.registry.BlockRegistry;
+import net.modificationstation.stationapi.api.registry.DimensionContainer;
+import net.modificationstation.stationapi.api.registry.DimensionRegistry;
+import net.modificationstation.stationapi.api.tag.TagKey;
+import net.modificationstation.stationapi.api.util.Namespace;
+
+public class WeatherTags {
+	public static final TagKey<Block> LIGHTNING_ROD;
+	public static final TagKey<DimensionContainer<?>> NO_RAIN;
+	public static final TagKey<DimensionContainer<?>> NO_THUNDER;
+	public static final TagKey<DimensionContainer<?>> ETERNAL_RAIN;
+	public static final TagKey<DimensionContainer<?>> ETERNAL_THUNDER;
+	
+	static {
+		Namespace modID = Namespace.of("better_weather");
+		LIGHTNING_ROD = TagKey.of(BlockRegistry.KEY, modID.id("lightning_rod"));
+		NO_RAIN = TagKey.of(DimensionRegistry.KEY, modID.id("no_rain"));
+		NO_THUNDER = TagKey.of(DimensionRegistry.KEY, modID.id("no_thunder"));
+		ETERNAL_RAIN = TagKey.of(DimensionRegistry.KEY, modID.id("eternal_rain"));
+		ETERNAL_THUNDER = TagKey.of(DimensionRegistry.KEY, modID.id("eternal_thunder"));
+	}
+}
+
+-

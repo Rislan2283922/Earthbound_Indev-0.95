@@ -51,13 +51,11 @@ namespace EarthBound.UI
         public void Render(UIRenderer ui, TextRenderer tr, TextureArray texArray, float sw, float sh)
         {
             ui.Prepare();
-            // Полупрозрачный черный фон на весь экран (без текстуры, просто затемнение)
             ui.DrawRect(0, 0, sw, sh, new Vector3(0), 0.4f);
 
             tr.UpdateText("DEVELOPER MENU");
             tr.Render(20, 20, 0.7f, ui.GetProjection());
 
-            // --- ОТРИСОВКА ТАБОВ ---
             float tabX = 20;
             float tabY = 80;
             for (int i = 0; i < tabs.Length; i++)
@@ -65,20 +63,19 @@ namespace EarthBound.UI
                 if (DrawTransparentBtn(ui, tr, tabs[i], tabX, tabY, 150, 40, activeTab == i))
                 {
                     activeTab = i;
-                    focusedField = 0; // Сброс фокуса при смене вкладки
+                    focusedField = 0;
                 }
                 tabX += 160;
             }
 
-            ui.DrawRect(20, 125, sw - 40, 2, new Vector3(0.5f, 0.2f, 0.9f), 0.8f); // Линия
+            ui.DrawRect(20, 125, sw - 40, 2, new Vector3(0.5f, 0.2f, 0.9f), 0.8f);
 
-            // --- КОНТЕНТ ВКЛАДОК ---
             float contentY = 150;
             Camera cam = (Camera)gameInstance.GetType().GetField("camera", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
             WorldClass world = (WorldClass)gameInstance.GetType().GetField("world", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
             InventorySystem inv = (InventorySystem)gameInstance.GetType().GetField("inventory", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
 
-            if (activeTab == 0) // PLAYER
+            if (activeTab == 0)
             {
                 if (DrawTransparentBtn(ui, tr, Settings.NoClip ? "NoClip: ON" : "NoClip: OFF", 20, contentY, 250, 40, false))
                 {
@@ -100,7 +97,7 @@ namespace EarthBound.UI
                     gameInstance.notifSystem.Add("Dev", "Fire extinguished", NotifIcon.Success);
                 }
             }
-            else if (activeTab == 1) // WORLD
+            else if (activeTab == 1)
             {
                 if (DrawTransparentBtn(ui, tr, Settings.DisableLiquids ? "Liquids: FROZEN" : "Liquids: FLOWING", 20, contentY, 300, 40, false))
                     Settings.DisableLiquids = !Settings.DisableLiquids;
@@ -129,24 +126,35 @@ namespace EarthBound.UI
                 {
                     world.SetBlock((int)cam.position.X, (int)cam.position.Y, (int)cam.position.Z, BlockType.TNT);
                 }
+
+                // --- NEW WEATHER CYCLER ---
+                WorldTime wTime = (WorldTime)gameInstance.GetType().GetField("worldTime", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
+                string weatherText = "Weather: AUTO";
+                if (wTime.CurrentWeatherState == WeatherState.ForceClear) weatherText = "Weather: CLEAR";
+                else if (wTime.CurrentWeatherState == WeatherState.ForceRain) weatherText = "Weather: RAIN / SNOW";
+
+                if (DrawTransparentBtn(ui, tr, weatherText, 20, contentY + 200, 300, 40, false))
+                {
+                    if (wTime.CurrentWeatherState == WeatherState.Auto) wTime.CurrentWeatherState = WeatherState.ForceClear;
+                    else if (wTime.CurrentWeatherState == WeatherState.ForceClear) wTime.CurrentWeatherState = WeatherState.ForceRain;
+                    else wTime.CurrentWeatherState = WeatherState.Auto;
+
+                    gameInstance.notifSystem.Add("Dev", $"Weather set to: {wTime.CurrentWeatherState}", NotifIcon.Success);
+                }
             }
-            else if (activeTab == 2) // ITEMS
+            else if (activeTab == 2)
             {
-                // Search
                 DrawTextField(ui, tr, "Search:", strSearch, 20, contentY, 300, 40, 1);
 
-                // List Box
                 float listY = contentY + 50;
                 float listH = sh - listY - 80;
                 ui.DrawRect(20, listY, 300, listH, new Vector3(0.1f), 0.5f);
 
-                // Mouse Scroll
                 var mouse = gameInstance.MouseState;
                 if (mouse.Position.X > 20 && mouse.Position.X < 320 && mouse.Position.Y > listY && mouse.Position.Y < listY + listH)
                     listScroll -= mouse.ScrollDelta.Y * 20f;
                 if (listScroll < 0) listScroll = 0;
 
-                // Populate valid blocks
                 var allBlocks = Enum.GetValues(typeof(BlockType)).Cast<BlockType>()
                     .Where(b => b != BlockType.AIR && BlocksManager.GetBlock(b).DisplayName.ToLower().Contains(strSearch.ToLower()))
                     .ToList();
@@ -163,7 +171,6 @@ namespace EarthBound.UI
                     itemY += 30;
                 }
 
-                // Amount & Spawn
                 DrawTextField(ui, tr, "Amount:", strAmount, 340, contentY + 50, 150, 40, 2);
                 if (DrawTransparentBtn(ui, tr, "-> Drop Item <-", 340, contentY + 100, 200, 40, false))
                 {
@@ -175,7 +182,6 @@ namespace EarthBound.UI
                     }
                 }
 
-                // Modify Held
                 if (DrawTransparentBtn(ui, tr, "Make Held Unbreakable", 340, contentY + 200, 250, 40, false))
                 {
                     int selSlot = (int)gameInstance.GetType().GetField("selectedHotbarSlot", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(gameInstance);
@@ -188,7 +194,7 @@ namespace EarthBound.UI
                     }
                 }
             }
-            else if (activeTab == 3) // TELEPORT
+            else if (activeTab == 3)
             {
                 DrawTextField(ui, tr, "X:", strTpX, 20, contentY, 150, 40, 3);
                 DrawTextField(ui, tr, "Y:", strTpY, 20, contentY + 50, 150, 40, 4);
@@ -213,13 +219,6 @@ namespace EarthBound.UI
                     cam.ResetFallState();
                     gameInstance.notifSystem.Add("Teleport", "Sent to sky!", NotifIcon.Custom);
                 }
-            }
-
-            // Кликанье мимо полей снимает фокус
-            if (gameInstance.MouseState.IsButtonPressed(MouseButton.Left))
-            {
-                // Простая проверка (костыль, но рабочий), если клик не по текстовым полям - сбрасываем фокус
-                // Сами поля внутри DrawTextField устанавливают фокус.
             }
         }
 

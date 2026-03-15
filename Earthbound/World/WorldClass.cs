@@ -369,7 +369,7 @@ namespace EarthBound.World
         }
 
         // Бывший TickFire, теперь отвечает за все случайные события в мире (Рост, Высыхание, Огонь)
-        public void TickRandomBlocks(float dt)
+        public void TickRandomBlocks(float dt, float rainIntensity)
         {
             fireAnimTimer += dt;
             if (fireAnimTimer > 0.2f)
@@ -381,9 +381,6 @@ namespace EarthBound.World
             List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
             Random rnd = new Random();
 
-            // Так как теперь метод срабатывает каждый тик (20 раз в сек при 20 TPS),
-            // чтобы баланс на 20 TPS остался нормальным, уменьшаем кол-во блоков за раз.
-            // Берем 3 случайных чанка (вместо 5) и 30 блоков в них.
             for (int i = 0; i < 3; i++)
             {
                 if (keys.Count == 0) break;
@@ -397,16 +394,44 @@ namespace EarthBound.World
                     int z = rnd.Next(Chunk.SIZE);
 
                     BlockType type = c.GetBlockType(x, y, z);
-
-                    // БЫСТРАЯ ОТБРАКОВКА (не тратим процессор на воздух, камень и воду)
-                    if (type == BlockType.AIR || type == BlockType.STONE || type == BlockType.WATER || type == BlockType.DIRT) continue;
-
                     Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
 
-                    // --- ЛОГИКА ОГНЯ ---
+                    // --- NEW: SNOW ACCUMULATION LOGIC ---
+                    if (rainIntensity > 0.5f && (type == BlockType.AIR || type == BlockType.SNOW_LAYER))
+                    {
+                        // Fast check if exposed to sky
+                        if (GetSunLight(wp.X, wp.Y, wp.Z) == 15)
+                        {
+                            float temp = Generator.GetTemperature(wp.X, wp.Z);
+                            if (temp < 0.35f) // Cold biome check
+                            {
+                                if (type == BlockType.AIR && y > 0)
+                                {
+                                    BlockType below = c.GetBlockType(x, y - 1, z);
+                                    if (below != BlockType.AIR && below != BlockType.WATER && below != BlockType.LAVA && below != BlockType.SNOW_LAYER)
+                                    {
+                                        if (BlocksManager.GetBlock(below).IsSolid)
+                                        {
+                                            SetBlock(wp.X, wp.Y, wp.Z, BlockType.SNOW_LAYER, 0);
+                                            type = BlockType.SNOW_LAYER; // Update type for fast discard below
+                                        }
+                                    }
+                                }
+                                else if (type == BlockType.SNOW_LAYER && rnd.NextDouble() < 0.1) // 10% chance to grow to avoid instant massive piles
+                                {
+                                    byte sData = c.GetBlockData(x, y, z);
+                                    if (sData < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.SNOW_LAYER, (byte)(sData + 1));
+                                }
+                            }
+                        }
+                    }
+
+                    if (type == BlockType.AIR || type == BlockType.STONE || type == BlockType.WATER || type == BlockType.DIRT) continue;
+
+                    // --- FIRE LOGIC ---
                     if (type == BlockType.FIRE)
                     {
-                        if (rnd.NextDouble() < 0.005) // Потухание
+                        if (rnd.NextDouble() < 0.005)
                         {
                             c.SetBlock(x, y, z, BlockType.AIR);
                             QueueUpdate(key);
@@ -417,7 +442,7 @@ namespace EarthBound.World
                         TrySpreadFire(wp + Vector3i.UnitY, rnd);
                     }
 
-                    // --- ЛОГИКА ГРЯДОК (УВЛАЖНЕНИЕ / ВЫСЫХАНИЕ) ---
+                    // --- FARMLAND DRYING LOGIC ---
                     else if (type == BlockType.FARMLAND)
                     {
                         byte data = c.GetBlockData(x, y, z);
@@ -439,16 +464,15 @@ namespace EarthBound.World
                         }
                         else
                         {
-                            // Если воды нет, грядка сохнет (вероятность низкая, т.к. тикаем очень часто)
                             if (rnd.NextDouble() < 0.005)
                             {
                                 if (data > 1) SetBlock(wp.X, wp.Y, wp.Z, BlockType.FARMLAND, (byte)(data - 1));
-                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT); // Превращается в обычную землю
+                                else SetBlock(wp.X, wp.Y, wp.Z, BlockType.DIRT);
                             }
                         }
                     }
 
-                    // --- ЛОГИКА РОСТА И ПИТЬЯ ПШЕНИЦЫ ---
+                    // --- WHEAT GROWTH LOGIC ---
                     else if (type == BlockType.WHEAT_BLOCK)
                     {
                         byte wheatData = c.GetBlockData(x, y, z);
@@ -460,7 +484,6 @@ namespace EarthBound.World
 
                         if (soil != BlockType.FARMLAND)
                         {
-                            // Разрушение, если под ней не грядка (выпадут семена через CheckPlantDestruction)
                             SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
                             continue;
                         }
@@ -468,13 +491,9 @@ namespace EarthBound.World
                         byte farmData = GetBlockData(below);
                         int light = Math.Max(GetSunLight(wp.X, wp.Y, wp.Z), GetBlockLight(wp.X, wp.Y, wp.Z));
 
-                        // 1. РОСТ: Пшеница растет только если светло (свет >= 9)
                         if (light >= 9 && growth < 7)
                         {
                             float growthChance = CalculateCropGrowthChance(wp.X, wp.Y, wp.Z);
-
-                            // Формула баланса. Т.к. тики быстрые, мы сильно режем финальный шанс.
-                            // Растение будет расти плавно, а не за 2 секунды.
                             float finalChance = (growthChance / 25.0f) * 1.0f;
 
                             if (rnd.NextDouble() < finalChance)
@@ -485,13 +504,9 @@ namespace EarthBound.World
                             }
                         }
 
-                        // 2. ЖАЖДА И ЗДОРОВЬЕ
-                        if (farmData >= 2) // В грядке есть вода
+                        if (farmData >= 2)
                         {
-                            // Пьет воду: отбираем влагу у грядки
                             if (rnd.NextDouble() < 0.01) SetBlock(below.X, below.Y, below.Z, BlockType.FARMLAND, (byte)(farmData - 1));
-
-                            // Выздоравливает, если была сухой
                             if (health > 0 && rnd.NextDouble() < 0.05)
                             {
                                 health--;
@@ -499,12 +514,12 @@ namespace EarthBound.World
                                 SetBlock(wp.X, wp.Y, wp.Z, BlockType.WHEAT_BLOCK, newData);
                             }
                         }
-                        else // Воды нет! Засуха!
+                        else
                         {
-                            if (rnd.NextDouble() < 0.005) // Медленно сохнет
+                            if (rnd.NextDouble() < 0.005)
                             {
                                 health++;
-                                if (health > 3) // Умерла от жажды
+                                if (health > 3)
                                 {
                                     SetBlock(wp.X, wp.Y, wp.Z, BlockType.AIR);
                                     continue;
@@ -1181,6 +1196,18 @@ namespace EarthBound.World
 
             // Рендер мобов/живых сущностей
             foreach (var ent in Entities) ent.Render(shader, array);
+        }
+        public int GetHighestSolidBlockY(int x, int z)
+        {
+            for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+            {
+                BlockType type = GetBlock(new Vector3(x, y, z));
+                if (type != BlockType.AIR && type != BlockType.WATER && type != BlockType.LAVA)
+                {
+                    if (BlocksManager.GetBlock(type).IsSolid) return y;
+                }
+            }
+            return 0;
         }
     }
 }

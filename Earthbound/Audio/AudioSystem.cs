@@ -31,12 +31,15 @@ namespace EarthBound.Audio
         private float timeSinceLastMusic = 0.0f;
         private float currentMusicGain = 0.0f;
         private const float MUSIC_FADE_SPEED = 0.3f; // Скорость затухания/нарастания
+        // WEATHER VARS
+        private int rainSource = -1;
+        private int rainBuffer = 0;
 
         private int lavaSource = -1;
         private int lavaBuffer = 0;
         // Material sound mappings
         private Dictionary<string, List<string>> footstepLibrary = new Dictionary<string, List<string>>();
-        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg"; 
+        private string blockPlaceSound = "assets/audio/blocks/block_place.ogg";
 
         public AudioSystem()
         {
@@ -201,6 +204,7 @@ namespace EarthBound.Audio
                         foreach (var f in files) GetBuffer(f);
                         GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
                         lavaBuffer = GetBuffer("assets/audio/sfx/lava/lava_ambient.ogg");
+                        rainBuffer = GetBuffer("assets/audio/environment/rain.ogg");
                     }
                 }
             }
@@ -629,6 +633,36 @@ namespace EarthBound.Audio
                 ALC.CloseDevice(device);
             }
         }
-    }
+    public void UpdateRainAmbience(float volumeTarget)
+        {
+            if (rainBuffer == 0) return;
+            if (rainSource == -1)
+            {
+                rainSource = AL.GenSource();
+                AL.Source(rainSource, ALSourceb.Looping, true);
+                AL.Source(rainSource, ALSourceb.SourceRelative, true);
+            }
 
+            float finalVolume = volumeTarget * Settings.SoundVolume;
+            if (finalVolume > 0.01f)
+            {
+                if (AL.GetSource(rainSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)
+                {
+                    AL.Source(rainSource, ALSourcei.Buffer, rainBuffer);
+                    AL.SourcePlay(rainSource);
+                }
+
+                AL.GetSource(rainSource, ALSourcef.Gain, out float currentVol);
+                AL.Source(rainSource, ALSourcef.Gain, MathHelper.Lerp(currentVol, finalVolume, 0.1f));
+            }
+            else
+            {
+                AL.GetSource(rainSource, ALSourcef.Gain, out float currentVol);
+                if (currentVol > 0.05f)
+                    AL.Source(rainSource, ALSourcef.Gain, currentVol * 0.8f);
+                else
+                    AL.SourceStop(rainSource);
+            }
+        }
+    }
 }
