@@ -981,624 +981,638 @@ namespace EarthBound
                         world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
                         chunkUpdateTimer.Stop();
                         totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
-                        
+
                         // --- RAIN AMBIENCE LOGIC ---
                         if (worldTime.RainIntensity > 0.01f)
                         {
-                            bool hasRoof = Physics.Raycast(camera.GetEyePosition(), Vector3.UnitY, 30.0f, world).Hit;
-                            float targetRainVol = hasRoof ? 0.2f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
-                            audio.UpdateRainAmbience(targetRainVol);
+                            // Find the nearest surface block exposed to rain for realistic 3D sound positioning
+                            int px = (int)MathF.Floor(camera.position.X);
+                            int pz = (int)MathF.Floor(camera.position.Z);
+                            int py = (int)MathF.Floor(camera.position.Y);
+
+                            int groundY = world.GetHighestSolidBlockY(px, pz);
+                            bool hasRoof = groundY > py + 1; // Basic roof detection
+
+                            // If player is under roof, make sound originate from above. Otherwise, from the surface block.
+                            Vector3 soundPos = hasRoof ? camera.position + new Vector3(0, 8.0f, 0) : new Vector3(px, groundY, pz);
+
+                            float targetRainVol = hasRoof ? 0.15f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
+
+                            audio.UpdateRainAmbience(targetRainVol, soundPos);
                         }
                         else
                         {
-                            audio.UpdateRainAmbience(0.0f);
-                        }
-                    }
-
-
-                    // Время обновляем плавно для неба
-                    worldTime.Update(dt);
-
-                    // --- ТАЙМЕР ГОРЯЩЕГО ВЕДРА В ИНВЕНТАРЕ ---
-                    for (int i = 0; i < 9; i++)
-                    {
-                        ItemStack st = inventory.GetStack(i);
-                        if (st != null && st.Type == BlockType.BURNING_WOODEN_BUCKET)
-                        {
-                            st.CurrentDurability -= (int)(dt * 1000); // Используем durability как таймер (1-2 сек)
-                            if (st.CurrentDurability <= 0)
-                            {
-                                inventory.ConsumeItem(i, 1); // Ведро сгорело
-                                audio.PlaySteamSound(camera.position);
-                            }
-                        }
-                    }
-
-                    if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
-                    if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
-                    if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
-                    if (selectedHotbarSlot > 8) selectedHotbarSlot = 0;
-
-                    for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
-
-                    if (KeyboardState.IsKeyPressed(Keys.G))
-                    {
-                        ItemStack current = inventory.GetStack(selectedHotbarSlot);
-                        if (current != null)
-                        {
-                            inventory.ConsumeItem(selectedHotbarSlot, 1);
-                            world.SpawnItem(camera.position + camera.GetViewMatrix().Inverted().Row2.Xyz * -1.0f, current.Type);
-                        }
-                    }
-
-                    if (KeyboardState.IsKeyPressed(Keys.E))
-                    {
-                        CurrentState = GameState.InventoryOpen;
-                        CursorState = CursorState.Normal;
-                    }
-
-                    if (KeyboardState.IsKeyPressed(Keys.Escape))
-                    {
-                        CurrentState = GameState.Paused;
-                        CursorState = CursorState.Normal;
-                    }
-
-                    RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
-
-                    if (MouseState.IsButtonDown(MouseButton.Left))
-                    {
-                        if (handSwing == 0) handSwing = 1.0f;
-
-                        // Логика зажигалки
-                        ItemStack held = inventory.GetStack(selectedHotbarSlot);
-                        if (MouseState.IsButtonPressed(MouseButton.Left))
-                        {
-                            if (held != null)
-                            {
-                                if (held.Type == BlockType.LIGHTER) { held.Type = BlockType.LIGHTER_ON; audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); return; }
-                                else if (held.Type == BlockType.LIGHTER_ON) { held.Type = BlockType.LIGHTER; audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); return; }
-                            }
+                            audio.UpdateRainAmbience(0.0f, camera.position);
                         }
 
-                        if (hit.Hit)
+
+                        // Время обновляем плавно для неба
+                        worldTime.Update(dt);
+
+                        // --- ТАЙМЕР ГОРЯЩЕГО ВЕДРА В ИНВЕНТАРЕ ---
+                        for (int i = 0; i < 9; i++)
                         {
-                            BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-
-                            // Тушим огонь сразу
-                            if (targetType == BlockType.FIRE)
+                            ItemStack st = inventory.GetStack(i);
+                            if (st != null && st.Type == BlockType.BURNING_WOODEN_BUCKET)
                             {
-                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
-                                audio.PlayFootstep("grass", camera.position);
-                                isBreaking = false;
-                            }
-                            else
-                            {
-                                // Обычное ломание
-                                if (!isBreaking || breakingTarget != hit.BlockPos)
+                                st.CurrentDurability -= (int)(dt * 1000); // Используем durability как таймер (1-2 сек)
+                                if (st.CurrentDurability <= 0)
                                 {
-                                    isBreaking = true;
-                                    breakingTarget = hit.BlockPos;
-                                    breakingTimer = 0;
-                                    hitSoundTimer = 0;
-                                }
-
-                                // ИСПОЛЬЗУЕМ НОВЫЙ МЕНЕДЖЕР
-                                float hardness = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).Hardness;
-                                ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
-                                BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
-
-                                // Используем локальный метод (мы его добавили скриптом)
-                                float speedMultiplier = GetMiningSpeed(toolType, targetType);
-
-                                breakingTimer += dt * speedMultiplier;
-                                // --- ЧАСТИЦЫ ПРЯМО ВО ВРЕМЯ ЛОМАНИЯ БЛОКА ---
-                                if (new Random().NextDouble() < 0.35) // Шанс увеличен с 12% до 35%
-                                {
-                                    int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
-                                    Vector3 blockColor = Vector3.One;
-
-                                    if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
-
-                                    // Снижен отступ с 0.55f до 0.3f, чтобы партиклы липли к блоку
-                                    Vector3 spawnPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f)
-                                                       + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.3f;
-
-                                    particleEmitter.EmitDebris(spawnPos, layer, blockColor, 3); // Выпускаем 3 частицы за раз вместо 1
-                                }
-
-                                hitSoundTimer -= dt;
-                                if (hitSoundTimer <= 0)
-                                {
-                                    string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
-                                    audio.PlayHitSound(mat, camera.position);
-                                    hitSoundTimer = 0.25f;
-                                }
-
-                                if (breakingTimer >= hardness)
-                                {
-                                    // --- ЛОГИКА МУЛЬТИ-БЛОКОВ (ЕЛКА) ---
-                                    if (targetType == BlockType.CHRISTMAS_TREE)
-                                    {
-                                        byte data = world.GetBlockData(hit.BlockPos);
-                                        if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
-                                        else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
-                                    }
-                                    // Читаем стадию роста ДО удаления блока!
-                                    byte wData = 0;
-                                    if (targetType == BlockType.WHEAT_BLOCK)
-                                    {
-                                        wData = world.GetBlockData(hit.BlockPos);
-                                    }
-
-                                    // --- BLOCK BREAK PARTICLES ---
-                                    int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
-                                    Vector3 blockColor = Vector3.One;
-                                    if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
-
-                                    particleEmitter.EmitBlockBreak(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z), layer, blockColor);
-
-                                    // ТЕПЕРЬ УДАЛЯЕМ БЛОК
-                                    world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
-
-                                    // --- NEW DROP LOGIC ---
-                                    BlockType dropType = targetType;
-                                    int dropCount = 1;
-
-                                    if (targetType == BlockType.COAL_ORE) dropType = BlockType.COAL;
-                                    else if (targetType == BlockType.DIAMOND_ORE) dropType = BlockType.DIAMOND;
-                                    else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
-                                    else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
-                                    else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
-                                    else if (targetType == BlockType.GRASS || targetType == BlockType.FARMLAND)
-                                    {
-                                        dropType = BlockType.DIRT;
-                                        // 10% chance to drop a wheat seed from grass
-                                        if (new Random().NextDouble() < 0.1)
-                                        {
-                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
-                                        }
-                                    }
-                                    else if (targetType == BlockType.LEAVES)
-                                    {
-                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
-                                        else dropType = BlockType.AIR;
-                                    }
-                                    else if (targetType == BlockType.GLASS) dropType = BlockType.AIR;
-                                    else if (targetType == BlockType.GRAVEL)
-                                    {
-                                        if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
-                                    }
-                                    // --- HARVESTING WHEAT ---
-                                    else if (targetType == BlockType.WHEAT_BLOCK)
-                                    {
-                                        int growth = wData & 0x07;
-                                        int visualGrowth = Math.Min(growth, 4);
-
-                                        if (visualGrowth == 4)
-                                        {
-                                            // 4-я стадия (Максимальная)
-                                            dropType = BlockType.WHEAT_EAR;
-                                            dropCount = new Random().Next(6, 13); // 6-12 шт (13 не включается)
-                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
-                                        }
-                                        else if (visualGrowth == 3)
-                                        {
-                                            // 3-я стадия
-                                            dropType = BlockType.WHEAT_EAR;
-                                            dropCount = new Random().Next(4, 8); // 4-7 шт
-                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
-                                        }
-                                        else
-                                        {
-                                            // Не доросла
-                                            dropType = BlockType.WHEAT_SEED;
-                                            dropCount = 1;
-                                        }
-                                    }
-
-                                    if (dropType != BlockType.AIR)
-                                    {
-                                        world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
-                                    }
-
-                                    string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
-                                    audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-
-                                    isBreaking = false;
-                                    breakingTimer = 0;
+                                    inventory.ConsumeItem(i, 1); // Ведро сгорело
+                                    audio.PlaySteamSound(camera.position);
                                 }
                             }
                         }
-                        else { isBreaking = false; breakingTimer = 0; }
-                    }
-                    else { isBreaking = false; breakingTimer = 0; }
 
+                        if (MouseState.ScrollDelta.Y > 0) selectedHotbarSlot--;
+                        if (MouseState.ScrollDelta.Y < 0) selectedHotbarSlot++;
+                        if (selectedHotbarSlot < 0) selectedHotbarSlot = 8;
+                        if (selectedHotbarSlot > 8) selectedHotbarSlot = 0;
 
-                    if (MouseState.IsButtonPressed(MouseButton.Right))
-                    {
-                        if (handSwing == 0) handSwing = 1.0f;
-                        if (hit.Hit)
+                        for (int i = 0; i < 9; i++) if (KeyboardState.IsKeyPressed(Keys.D1 + i)) selectedHotbarSlot = i;
+
+                        if (KeyboardState.IsKeyPressed(Keys.G))
                         {
-                            BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-
-                            // === INTERACTION ===
-                            if (targetType == BlockType.WORKBENCH && !KeyboardState.IsKeyDown(Keys.LeftControl)) // Sprinting (Shift) ignores interaction to place blocks
-                            {
-                                CurrentState = GameState.WorkbenchOpen;
-                                CursorState = CursorState.Normal;
-                                // Очищаем крафт сетку при открытии (или оставляем, если хочешь сохранять)
-                                inventory.ClearCrafting();
-                                return; // Выход, чтобы не поставить блок
-                            }
-                            if (targetType == BlockType.TOMOLKA && !KeyboardState.IsKeyDown(Keys.LeftControl))
-                            {
-                                t_millRotation = 0f; t_millVelocity = 0f;
-                                t_seedsInside = 0f; t_flourInside = 0f;
-                                t_flourFraction = 0f; t_draggingHandle = false;
-                                t_splats.Clear();
-
-                                // Берем текстуру блока, на котором стоят жернова
-                                BlockType belowType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z));
-                                activeTomolkaBaseBlock = (belowType != BlockType.AIR) ? belowType : BlockType.PLANKS;
-
-                                // Open the UI menu
-                                CurrentState = GameState.TomolkaOpen;
-                                CursorState = CursorState.Normal;
-                                return;
-                            }
                             ItemStack current = inventory.GetStack(selectedHotbarSlot);
                             if (current != null)
                             {
-                                // --- ЛОГИКА ВЕДЕР ---
-                                if (current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET || current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET)
+                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                world.SpawnItem(camera.position + camera.GetViewMatrix().Inverted().Row2.Xyz * -1.0f, current.Type);
+                            }
+                        }
+
+                        if (KeyboardState.IsKeyPressed(Keys.E))
+                        {
+                            CurrentState = GameState.InventoryOpen;
+                            CursorState = CursorState.Normal;
+                        }
+
+                        if (KeyboardState.IsKeyPressed(Keys.Escape))
+                        {
+                            CurrentState = GameState.Paused;
+                            CursorState = CursorState.Normal;
+                        }
+
+                        RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
+
+                        if (MouseState.IsButtonDown(MouseButton.Left))
+                        {
+                            if (handSwing == 0) handSwing = 1.0f;
+
+                            // Логика зажигалки
+                            ItemStack held = inventory.GetStack(selectedHotbarSlot);
+                            if (MouseState.IsButtonPressed(MouseButton.Left))
+                            {
+                                if (held != null)
                                 {
-                                    Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                    if (held.Type == BlockType.LIGHTER) { held.Type = BlockType.LIGHTER_ON; audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); return; }
+                                    else if (held.Type == BlockType.LIGHTER_ON) { held.Type = BlockType.LIGHTER; audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); return; }
+                                }
+                            }
 
-                                    BlockType hitTarget = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                    BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+                            if (hit.Hit)
+                            {
+                                BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    Vector3i targetPos = hit.BlockPos;
-                                    BlockType targetFluid = hitTarget;
-
-                                    if ((hitTarget != BlockType.WATER && hitTarget != BlockType.LAVA) &&
-                                        (placeTarget == BlockType.WATER || placeTarget == BlockType.LAVA))
+                                // Тушим огонь сразу
+                                if (targetType == BlockType.FIRE)
+                                {
+                                    world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+                                    audio.PlayFootstep("grass", camera.position);
+                                    isBreaking = false;
+                                }
+                                else
+                                {
+                                    // Обычное ломание
+                                    if (!isBreaking || breakingTarget != hit.BlockPos)
                                     {
-                                        targetPos = placePos;
-                                        targetFluid = placeTarget;
+                                        isBreaking = true;
+                                        breakingTarget = hit.BlockPos;
+                                        breakingTimer = 0;
+                                        hitSoundTimer = 0;
                                     }
 
-                                    // 1. Pickup fluid
-                                    if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (targetFluid == BlockType.WATER || targetFluid == BlockType.LAVA))
+                                    // ИСПОЛЬЗУЕМ НОВЫЙ МЕНЕДЖЕР
+                                    float hardness = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).Hardness;
+                                    ItemStack heldItem = inventory.GetStack(selectedHotbarSlot);
+                                    BlockType toolType = (heldItem != null) ? heldItem.Type : BlockType.AIR;
+
+                                    // Используем локальный метод (мы его добавили скриптом)
+                                    float speedMultiplier = GetMiningSpeed(toolType, targetType);
+
+                                    breakingTimer += dt * speedMultiplier;
+                                    // --- ЧАСТИЦЫ ПРЯМО ВО ВРЕМЯ ЛОМАНИЯ БЛОКА ---
+                                    if (new Random().NextDouble() < 0.35) // Шанс увеличен с 12% до 35%
                                     {
-                                        byte fluidData = world.GetBlockData(targetPos);
+                                        int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
+                                        Vector3 blockColor = Vector3.One;
 
-                                        // Convert partial source markers back to real levels
-                                        byte actualLevel = fluidData;
-                                        if (fluidData == 0 || fluidData == 8) actualLevel = 8;
-                                        else if (fluidData > 8) actualLevel = (byte)(fluidData - 8);
+                                        if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
 
-                                        int volumeLiters = (actualLevel >= 8) ? 1000 : actualLevel * 125;
+                                        // Снижен отступ с 0.55f до 0.3f, чтобы партиклы липли к блоку
+                                        Vector3 spawnPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f)
+                                                           + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.3f;
 
-                                        if (targetFluid == BlockType.WATER)
+                                        particleEmitter.EmitDebris(spawnPos, layer, blockColor, 3); // Выпускаем 3 частицы за раз вместо 1
+                                    }
+
+                                    hitSoundTimer -= dt;
+                                    if (hitSoundTimer <= 0)
+                                    {
+                                        string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
+                                        audio.PlayHitSound(mat, camera.position);
+                                        hitSoundTimer = 0.25f;
+                                    }
+
+                                    if (breakingTimer >= hardness)
+                                    {
+                                        // --- ЛОГИКА МУЛЬТИ-БЛОКОВ (ЕЛКА) ---
+                                        if (targetType == BlockType.CHRISTMAS_TREE)
                                         {
-                                            world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
-                                            current.Type = current.Type == BlockType.WOODEN_BUCKET ? BlockType.WATER_WOODEN_BUCKET : BlockType.WATER_METAL_BUCKET;
-                                            current.Volume = volumeLiters;
-                                            audio.PlayBucketSound(true, camera.position);
+                                            byte data = world.GetBlockData(hit.BlockPos);
+                                            if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
+                                            else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
                                         }
-                                        else if (targetFluid == BlockType.LAVA)
+                                        // Читаем стадию роста ДО удаления блока!
+                                        byte wData = 0;
+                                        if (targetType == BlockType.WHEAT_BLOCK)
                                         {
-                                            if (current.Type == BlockType.WOODEN_BUCKET)
-                                            {
-                                                if (actualLevel >= 8) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, 15);
-                                                else if (fluidData > 1) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, (byte)(fluidData - 1));
-                                                else world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
+                                            wData = world.GetBlockData(hit.BlockPos);
+                                        }
 
-                                                current.Type = BlockType.BURNING_WOODEN_BUCKET;
-                                                current.CurrentDurability = 1500;
-                                                audio.PlaySteamSound(camera.position);
+                                        // --- BLOCK BREAK PARTICLES ---
+                                        int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
+                                        Vector3 blockColor = Vector3.One;
+                                        if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
+
+                                        particleEmitter.EmitBlockBreak(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z), layer, blockColor);
+
+                                        // ТЕПЕРЬ УДАЛЯЕМ БЛОК
+                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+
+                                        // --- NEW DROP LOGIC ---
+                                        BlockType dropType = targetType;
+                                        int dropCount = 1;
+
+                                        if (targetType == BlockType.COAL_ORE) dropType = BlockType.COAL;
+                                        else if (targetType == BlockType.DIAMOND_ORE) dropType = BlockType.DIAMOND;
+                                        else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
+                                        else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
+                                        else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
+                                        else if (targetType == BlockType.GRASS || targetType == BlockType.FARMLAND)
+                                        {
+                                            dropType = BlockType.DIRT;
+                                            // 10% chance to drop a wheat seed from grass
+                                            if (new Random().NextDouble() < 0.1)
+                                            {
+                                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
+                                            }
+                                        }
+                                        else if (targetType == BlockType.LEAVES)
+                                        {
+                                            if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
+                                            else dropType = BlockType.AIR;
+                                        }
+                                        else if (targetType == BlockType.GLASS) dropType = BlockType.AIR;
+                                        else if (targetType == BlockType.GRAVEL)
+                                        {
+                                            if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
+                                        }
+                                        // --- HARVESTING WHEAT ---
+                                        else if (targetType == BlockType.WHEAT_BLOCK)
+                                        {
+                                            int growth = wData & 0x07;
+                                            int visualGrowth = Math.Min(growth, 4);
+
+                                            if (visualGrowth == 4)
+                                            {
+                                                // 4-я стадия (Максимальная)
+                                                dropType = BlockType.WHEAT_EAR;
+                                                dropCount = new Random().Next(6, 13); // 6-12 шт (13 не включается)
+                                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                                            }
+                                            else if (visualGrowth == 3)
+                                            {
+                                                // 3-я стадия
+                                                dropType = BlockType.WHEAT_EAR;
+                                                dropCount = new Random().Next(4, 8); // 4-7 шт
+                                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
                                             }
                                             else
                                             {
+                                                // Не доросла
+                                                dropType = BlockType.WHEAT_SEED;
+                                                dropCount = 1;
+                                            }
+                                        }
+
+                                        if (dropType != BlockType.AIR)
+                                        {
+                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
+                                        }
+
+                                        string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
+                                        audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                        isBreaking = false;
+                                        breakingTimer = 0;
+                                    }
+                                }
+                            }
+                            else { isBreaking = false; breakingTimer = 0; }
+                        }
+                        else { isBreaking = false; breakingTimer = 0; }
+
+
+                        if (MouseState.IsButtonPressed(MouseButton.Right))
+                        {
+                            if (handSwing == 0) handSwing = 1.0f;
+                            if (hit.Hit)
+                            {
+                                BlockType targetType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                // === INTERACTION ===
+                                if (targetType == BlockType.WORKBENCH && !KeyboardState.IsKeyDown(Keys.LeftControl)) // Sprinting (Shift) ignores interaction to place blocks
+                                {
+                                    CurrentState = GameState.WorkbenchOpen;
+                                    CursorState = CursorState.Normal;
+                                    // Очищаем крафт сетку при открытии (или оставляем, если хочешь сохранять)
+                                    inventory.ClearCrafting();
+                                    return; // Выход, чтобы не поставить блок
+                                }
+                                if (targetType == BlockType.TOMOLKA && !KeyboardState.IsKeyDown(Keys.LeftControl))
+                                {
+                                    t_millRotation = 0f; t_millVelocity = 0f;
+                                    t_seedsInside = 0f; t_flourInside = 0f;
+                                    t_flourFraction = 0f; t_draggingHandle = false;
+                                    t_splats.Clear();
+
+                                    // Берем текстуру блока, на котором стоят жернова
+                                    BlockType belowType = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z));
+                                    activeTomolkaBaseBlock = (belowType != BlockType.AIR) ? belowType : BlockType.PLANKS;
+
+                                    // Open the UI menu
+                                    CurrentState = GameState.TomolkaOpen;
+                                    CursorState = CursorState.Normal;
+                                    return;
+                                }
+                                ItemStack current = inventory.GetStack(selectedHotbarSlot);
+                                if (current != null)
+                                {
+                                    // --- ЛОГИКА ВЕДЕР ---
+                                    if (current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET || current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET)
+                                    {
+                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+
+                                        BlockType hitTarget = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                        BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+
+                                        Vector3i targetPos = hit.BlockPos;
+                                        BlockType targetFluid = hitTarget;
+
+                                        if ((hitTarget != BlockType.WATER && hitTarget != BlockType.LAVA) &&
+                                            (placeTarget == BlockType.WATER || placeTarget == BlockType.LAVA))
+                                        {
+                                            targetPos = placePos;
+                                            targetFluid = placeTarget;
+                                        }
+
+                                        // 1. Pickup fluid
+                                        if ((current.Type == BlockType.WOODEN_BUCKET || current.Type == BlockType.METAL_BUCKET) && (targetFluid == BlockType.WATER || targetFluid == BlockType.LAVA))
+                                        {
+                                            byte fluidData = world.GetBlockData(targetPos);
+
+                                            // Convert partial source markers back to real levels
+                                            byte actualLevel = fluidData;
+                                            if (fluidData == 0 || fluidData == 8) actualLevel = 8;
+                                            else if (fluidData > 8) actualLevel = (byte)(fluidData - 8);
+
+                                            int volumeLiters = (actualLevel >= 8) ? 1000 : actualLevel * 125;
+
+                                            if (targetFluid == BlockType.WATER)
+                                            {
                                                 world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
-                                                current.Type = BlockType.LAVA_METAL_BUCKET;
+                                                current.Type = current.Type == BlockType.WOODEN_BUCKET ? BlockType.WATER_WOODEN_BUCKET : BlockType.WATER_METAL_BUCKET;
                                                 current.Volume = volumeLiters;
                                                 audio.PlayBucketSound(true, camera.position);
                                             }
-                                        }
-                                        handSwing = 1.0f; return;
-                                    }
-
-                                    // 2. Place fluid
-                                    if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET))
-                                    {
-                                        BlockType pt = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                        if (pt == BlockType.AIR || pt == BlockType.FIRE || pt == BlockType.DEAD_BUSH || pt == BlockType.FLOWER_RED || pt == BlockType.FLOWER_YELLOW || pt == BlockType.SNOW_LAYER)
-                                        {
-                                            BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
-
-                                            byte dataToPlace = (byte)(current.Volume / 125);
-                                            if (dataToPlace >= 8) dataToPlace = 8;
-                                            if (dataToPlace <= 0) dataToPlace = 1;
-
-                                            // MARK AS MINI-SOURCE (+8 offset)
-                                            if (dataToPlace < 8) dataToPlace += 8;
-
-                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, dataToPlace);
-
-                                            current.CurrentDurability--;
-                                            if (current.CurrentDurability <= 0)
+                                            else if (targetFluid == BlockType.LAVA)
                                             {
-                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
-                                            }
-                                            else
-                                            {
-                                                current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
-                                                current.Volume = 0;
-                                            }
-
-                                            audio.PlayBucketSound(false, camera.position);
-                                            handSwing = 1.0f; return;
-                                        }
-                                    }
-                                }
-
-                                // --- IGNITE LOGIC ---
-                                if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
-                                {
-                                    if (current.Type == BlockType.LIGHTER) { current.Type = BlockType.LIGHTER_ON; return; }
-
-                                    BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                    if (hitBlock == BlockType.TNT)
-                                    {
-                                        // Удаляем TNT из мира
-                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
-
-                                        // Добавляем +0.5f только к Y, чтобы блок стоял ровно на земле, а не наполовину в ней
-                                        world.Entities.Add(new TntEntity(
-                                            new Vector3(hit.BlockPos.X, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z),
-                                            audio, camera, globalTextureArray));
-
-                                        return; // Выходим, чтобы не поджечь что-то еще
-                                    }
-                                    else
-                                    {
-                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                                        if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
-                                        {
-                                            // ... (старая логика огня без изменений) ...
-                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE);
-                                            audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                        }
-                                    }
-                                }
-
-                                // --- ЛОГИКА ВСПАХИВАНИЯ (МОТЫГА) ---
-                                else if (current.Type == BlockType.IRON_HOE)
-                                {
-                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-
-                                    if ((target == BlockType.GRASS || target == BlockType.DIRT || target == BlockType.FARMLAND) && hit.FaceNormal.Y == 1)
-                                    {
-                                        byte data = world.GetBlockData(hit.BlockPos);
-
-                                        if (target != BlockType.FARMLAND)
-                                        {
-                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, 1);
-                                            audio.PlayHoeSound(camera.position, false);
-                                        }
-                                        else
-                                        {
-                                            if (data < 5)
-                                            {
-                                                // ФИКС: Прибавляем строго +1 за клик, чтобы видеть плавное изменение
-                                                data += 1;
-                                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, data);
-
-                                                bool isFinished = (data >= 5);
-                                                audio.PlayHoeSound(camera.position, isFinished);
-
-                                                if (isFinished)
+                                                if (current.Type == BlockType.WOODEN_BUCKET)
                                                 {
-                                                    Vector3 particlePos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
-                                                    particleEmitter.EmitDebris(particlePos, TextureData.BlockLayerIndices[BlockType.DIRT][Faces.TOP], Vector3.One, 15);
+                                                    if (actualLevel >= 8) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, 15);
+                                                    else if (fluidData > 1) world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.LAVA, (byte)(fluidData - 1));
+                                                    else world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
+
+                                                    current.Type = BlockType.BURNING_WOODEN_BUCKET;
+                                                    current.CurrentDurability = 1500;
+                                                    audio.PlaySteamSound(camera.position);
+                                                }
+                                                else
+                                                {
+                                                    world.SetBlock(targetPos.X, targetPos.Y, targetPos.Z, BlockType.AIR);
+                                                    current.Type = BlockType.LAVA_METAL_BUCKET;
+                                                    current.Volume = volumeLiters;
+                                                    audio.PlayBucketSound(true, camera.position);
                                                 }
                                             }
+                                            handSwing = 1.0f; return;
                                         }
-                                        return;
+
+                                        // 2. Place fluid
+                                        if ((current.Type == BlockType.WATER_WOODEN_BUCKET || current.Type == BlockType.WATER_METAL_BUCKET || current.Type == BlockType.LAVA_METAL_BUCKET))
+                                        {
+                                            BlockType pt = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                            if (pt == BlockType.AIR || pt == BlockType.FIRE || pt == BlockType.DEAD_BUSH || pt == BlockType.FLOWER_RED || pt == BlockType.FLOWER_YELLOW || pt == BlockType.SNOW_LAYER)
+                                            {
+                                                BlockType fluidToPlace = current.Type == BlockType.LAVA_METAL_BUCKET ? BlockType.LAVA : BlockType.WATER;
+
+                                                byte dataToPlace = (byte)(current.Volume / 125);
+                                                if (dataToPlace >= 8) dataToPlace = 8;
+                                                if (dataToPlace <= 0) dataToPlace = 1;
+
+                                                // MARK AS MINI-SOURCE (+8 offset)
+                                                if (dataToPlace < 8) dataToPlace += 8;
+
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, fluidToPlace, dataToPlace);
+
+                                                current.CurrentDurability--;
+                                                if (current.CurrentDurability <= 0)
+                                                {
+                                                    inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                                }
+                                                else
+                                                {
+                                                    current.Type = current.Type == BlockType.WATER_WOODEN_BUCKET ? BlockType.WOODEN_BUCKET : BlockType.METAL_BUCKET;
+                                                    current.Volume = 0;
+                                                }
+
+                                                audio.PlayBucketSound(false, camera.position);
+                                                handSwing = 1.0f; return;
+                                            }
+                                        }
                                     }
-                                }
-                                // --- ПОСАДКА СЕМЯН ПШЕНИЦЫ ---
-                                else if (current.Type == BlockType.WHEAT_SEED)
-                                {
-                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    if (target == BlockType.FARMLAND && hit.FaceNormal.Y == 1)
+                                    // --- IGNITE LOGIC ---
+                                    if (current.Type == BlockType.LIGHTER_ON || current.Type == BlockType.LIGHTER)
                                     {
-                                        byte farmData = world.GetBlockData(hit.BlockPos);
+                                        if (current.Type == BlockType.LIGHTER) { current.Type = BlockType.LIGHTER_ON; return; }
 
-                                        // ФИКС: Сажать можно ТОЛЬКО на готовую грядку (стадия 5 и выше)
-                                        if (farmData >= 5)
+                                        BlockType hitBlock = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                        if (hitBlock == BlockType.TNT)
+                                        {
+                                            // Удаляем TNT из мира
+                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
+
+                                            // Добавляем +0.5f только к Y, чтобы блок стоял ровно на земле, а не наполовину в ней
+                                            world.Entities.Add(new TntEntity(
+                                                new Vector3(hit.BlockPos.X, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z),
+                                                audio, camera, globalTextureArray));
+
+                                            return; // Выходим, чтобы не поджечь что-то еще
+                                        }
+                                        else
                                         {
                                             Vector3i placePos = hit.BlockPos + hit.FaceNormal;
                                             if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
                                             {
-                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.WHEAT_BLOCK, 0);
+                                                // ... (старая логика огня без изменений) ...
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.FIRE);
                                                 audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
                                             }
                                         }
                                     }
-                                }
 
-                                // --- SNOW LAYER STACKING LOGIC ---
-                                else if (current.Type == BlockType.SNOW_LAYER)
-                                {
-                                    BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                    byte data = world.GetBlockData(hit.BlockPos);
+                                    // --- ЛОГИКА ВСПАХИВАНИЯ (МОТЫГА) ---
+                                    else if (current.Type == BlockType.IRON_HOE)
+                                    {
+                                        BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
 
-                                    // Если кликнули по слою снега тем же снегом -> увеличиваем слой
-                                    if (target == BlockType.SNOW_LAYER && data < 7 && hit.FaceNormal.Y == 1)
-                                    {
-                                        world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.SNOW_LAYER, (byte)(data + 1));
-                                        audio.PlayPlaceSound(BlockType.SNOW, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
-                                        inventory.ConsumeItem(selectedHotbarSlot, 1);
-                                    }
-                                    else
-                                    {
-                                        // Обычная установка
-                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                                        // Проверяем, не пытаемся ли мы заменить слой снега на тот же слой (если кликнули сбоку)
-                                        BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                        if (placeTarget == BlockType.SNOW_LAYER)
+                                        if ((target == BlockType.GRASS || target == BlockType.DIRT || target == BlockType.FARMLAND) && hit.FaceNormal.Y == 1)
                                         {
-                                            byte placeData = world.GetBlockData(placePos);
-                                            if (placeData < 7)
+                                            byte data = world.GetBlockData(hit.BlockPos);
+
+                                            if (target != BlockType.FARMLAND)
                                             {
-                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.SNOW_LAYER, (byte)(placeData + 1));
-                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                                world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, 1);
+                                                audio.PlayHoeSound(camera.position, false);
+                                            }
+                                            else
+                                            {
+                                                if (data < 5)
+                                                {
+                                                    // ФИКС: Прибавляем строго +1 за клик, чтобы видеть плавное изменение
+                                                    data += 1;
+                                                    world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.FARMLAND, data);
+
+                                                    bool isFinished = (data >= 5);
+                                                    audio.PlayHoeSound(camera.position, isFinished);
+
+                                                    if (isFinished)
+                                                    {
+                                                        Vector3 particlePos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
+                                                        particleEmitter.EmitDebris(particlePos, TextureData.BlockLayerIndices[BlockType.DIRT][Faces.TOP], Vector3.One, 15);
+                                                    }
+                                                }
+                                            }
+                                            return;
+                                        }
+                                    }
+                                    // --- ПОСАДКА СЕМЯН ПШЕНИЦЫ ---
+                                    else if (current.Type == BlockType.WHEAT_SEED)
+                                    {
+                                        BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+
+                                        if (target == BlockType.FARMLAND && hit.FaceNormal.Y == 1)
+                                        {
+                                            byte farmData = world.GetBlockData(hit.BlockPos);
+
+                                            // ФИКС: Сажать можно ТОЛЬКО на готовую грядку (стадия 5 и выше)
+                                            if (farmData >= 5)
+                                            {
+                                                Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                                if (world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z)) == BlockType.AIR)
+                                                {
+                                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.WHEAT_BLOCK, 0);
+                                                    audio.PlayPlaceSound(BlockType.GRASS, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                    inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                                }
                                             }
                                         }
-                                        else if (!EarthBound.World.Blocks.BlocksManager.GetBlock(current.Type).IsItem)
+                                    }
 
+                                    // --- SNOW LAYER STACKING LOGIC ---
+                                    else if (current.Type == BlockType.SNOW_LAYER)
+                                    {
+                                        BlockType target = world.GetBlock(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                        byte data = world.GetBlockData(hit.BlockPos);
+
+                                        // Если кликнули по слою снега тем же снегом -> увеличиваем слой
+                                        if (target == BlockType.SNOW_LAYER && data < 7 && hit.FaceNormal.Y == 1)
                                         {
-                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-                                            audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                            world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.SNOW_LAYER, (byte)(data + 1));
+                                            audio.PlayPlaceSound(BlockType.SNOW, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
                                             inventory.ConsumeItem(selectedHotbarSlot, 1);
                                         }
-                                    }
-                                }
-                                // --- BLOCK PLACEMENT ---
-                                else if (!BlocksManager.GetBlock(current.Type).IsItem)
-                                {
-                                    Vector3i placePos = hit.BlockPos + hit.FaceNormal;
-                                    Block blockToPlace = BlocksManager.GetBlock(current.Type);
-                                    bool canPlace = true;
-
-                                    // Если блок твердый, проверяем, не ставим ли мы его в себя
-                                    if (blockToPlace.IsSolid)
-                                    {
-                                        float px = camera.position.X;
-                                        float py = camera.position.Y;
-                                        float pz = camera.position.Z;
-                                        float pr = 0.3f; // радиус игрока
-                                        float ph = 1.9f; // высота игрока
-
-                                        float bx = placePos.X;
-                                        float by = placePos.Y;
-                                        float bz = placePos.Z;
-
-                                        // Пересекается ли игрок с блоком? (Блоки от -0.5 до +0.5 от центра)
-                                        if (px + pr > bx - 0.5f && px - pr < bx + 0.5f &&
-                                            py + ph > by - 0.5f && py < by + 0.5f &&
-                                            pz + pr > bz - 0.5f && pz - pr < bz + 0.5f)
+                                        else
                                         {
-                                            canPlace = false; // Запрещаем установку!
-                                        }
-                                    }
-
-                                    if (canPlace)
-                                    {
-                                        // --- ЛОГИКА ЕЛКИ (ВЫСОТА 2 БЛОКА) ---
-                                        if (current.Type == BlockType.CHRISTMAS_TREE)
-                                        {
-                                            Vector3i topPos = placePos + new Vector3i(0, 1, 0);
-                                            BlockType above = world.GetBlock(new Vector3(topPos.X, topPos.Y, topPos.Z));
-                                            bool canPlaceTop = (above == BlockType.AIR || above == BlockType.WATER || !BlocksManager.GetBlock(above).IsSolid);
-
-                                            if (canPlaceTop)
+                                            // Обычная установка
+                                            Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                            // Проверяем, не пытаемся ли мы заменить слой снега на тот же слой (если кликнули сбоку)
+                                            BlockType placeTarget = world.GetBlock(new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                            if (placeTarget == BlockType.SNOW_LAYER)
                                             {
-                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type, 0);
-                                                world.SetBlock(topPos.X, topPos.Y, topPos.Z, current.Type, 1);
+                                                byte placeData = world.GetBlockData(placePos);
+                                                if (placeData < 7)
+                                                {
+                                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, BlockType.SNOW_LAYER, (byte)(placeData + 1));
+                                                    inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                                }
+                                            }
+                                            else if (!EarthBound.World.Blocks.BlocksManager.GetBlock(current.Type).IsItem)
+
+                                            {
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
                                                 audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
                                                 inventory.ConsumeItem(selectedHotbarSlot, 1);
                                             }
                                         }
-                                        else
+                                    }
+                                    // --- BLOCK PLACEMENT ---
+                                    else if (!BlocksManager.GetBlock(current.Type).IsItem)
+                                    {
+                                        Vector3i placePos = hit.BlockPos + hit.FaceNormal;
+                                        Block blockToPlace = BlocksManager.GetBlock(current.Type);
+                                        bool canPlace = true;
+
+                                        // Если блок твердый, проверяем, не ставим ли мы его в себя
+                                        if (blockToPlace.IsSolid)
                                         {
-                                            // ОБЫЧНАЯ УСТАНОВКА (1 БЛОК)
-                                            world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
-                                            audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
-                                            inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            float px = camera.position.X;
+                                            float py = camera.position.Y;
+                                            float pz = camera.position.Z;
+                                            float pr = 0.3f; // радиус игрока
+                                            float ph = 1.9f; // высота игрока
+
+                                            float bx = placePos.X;
+                                            float by = placePos.Y;
+                                            float bz = placePos.Z;
+
+                                            // Пересекается ли игрок с блоком? (Блоки от -0.5 до +0.5 от центра)
+                                            if (px + pr > bx - 0.5f && px - pr < bx + 0.5f &&
+                                                py + ph > by - 0.5f && py < by + 0.5f &&
+                                                pz + pr > bz - 0.5f && pz - pr < bz + 0.5f)
+                                            {
+                                                canPlace = false; // Запрещаем установку!
+                                            }
+                                        }
+
+                                        if (canPlace)
+                                        {
+                                            // --- ЛОГИКА ЕЛКИ (ВЫСОТА 2 БЛОКА) ---
+                                            if (current.Type == BlockType.CHRISTMAS_TREE)
+                                            {
+                                                Vector3i topPos = placePos + new Vector3i(0, 1, 0);
+                                                BlockType above = world.GetBlock(new Vector3(topPos.X, topPos.Y, topPos.Z));
+                                                bool canPlaceTop = (above == BlockType.AIR || above == BlockType.WATER || !BlocksManager.GetBlock(above).IsSolid);
+
+                                                if (canPlaceTop)
+                                                {
+                                                    world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type, 0);
+                                                    world.SetBlock(topPos.X, topPos.Y, topPos.Z, current.Type, 1);
+                                                    audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                    inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                                }
+                                            }
+                                            else
+                                            {
+                                                // ОБЫЧНАЯ УСТАНОВКА (1 БЛОК)
+                                                world.SetBlock(placePos.X, placePos.Y, placePos.Z, current.Type);
+                                                audio.PlayPlaceSound(current.Type, new Vector3(placePos.X, placePos.Y, placePos.Z));
+                                                inventory.ConsumeItem(selectedHotbarSlot, 1);
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
+                    
 
                     break;
 
                 case GameState.WorkbenchOpen:
                     HandleInventoryInput();
-                    if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
-                    {
-                        // Выкинуть предметы из крафт сетки в инвентарь или на пол (пока просто в инвентарь)
-                        for (int i = 0; i < 9; i++)
-                        {
-                            if (inventory.CraftingGrid[i] != null)
+                            if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
                             {
-                                inventory.AddItem(inventory.CraftingGrid[i].Type, inventory.CraftingGrid[i].Count);
-                                inventory.CraftingGrid[i] = null;
+                                // Выкинуть предметы из крафт сетки в инвентарь или на пол (пока просто в инвентарь)
+                                for (int i = 0; i < 9; i++)
+                                {
+                                    if (inventory.CraftingGrid[i] != null)
+                                    {
+                                        inventory.AddItem(inventory.CraftingGrid[i].Type, inventory.CraftingGrid[i].Count);
+                                        inventory.CraftingGrid[i] = null;
 
+                                    }
+                                }
+                                inventory.CraftResult = null;
+
+                                // Вернуть курсор
+                                if (inventory.DragStack != null)
+                                {
+                                    inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
+                                    inventory.DragStack = null;
+                                }
+                                CurrentState = GameState.Playing;
+                                CursorState = CursorState.Grabbed;
+                                camera.ResetMouse();
                             }
+                            if (inventory.DragStack != null)
+                            {
+                                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                            }
+                            break;
+
+                        case GameState.Dead:
+                            // Camera updates in Dead mode (Orbiting)
+                            camera.Update(KeyboardState, MouseState, args, world, true);
+                            break;
+
+                        case GameState.InventoryOpen:
+                            if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
+                            {
+                                if (inventory.DragStack != null)
+                                {
+                                    inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
+                                    inventory.DragStack = null;
+                                }
+                                CurrentState = GameState.Playing;
+                                CursorState = CursorState.Grabbed;
+                                camera.ResetMouse();
+                            }
+                            // Render dragged item on top
+                            if (inventory.DragStack != null)
+                            {
+                                uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
+                            }
+                            break;
+
+
+                        case GameState.Paused:
+                            if (KeyboardState.IsKeyPressed(Keys.Escape))
+                            {
+                                CurrentState = GameState.Playing;
+                                CursorState = CursorState.Grabbed;
+                                camera.ResetMouse();
+                            }
+                            break;
                         }
-                        inventory.CraftResult = null;
 
-                        // Вернуть курсор
-                        if (inventory.DragStack != null)
-                        {
-                            inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
-                            inventory.DragStack = null;
-                        }
-                        CurrentState = GameState.Playing;
-                        CursorState = CursorState.Grabbed;
-                        camera.ResetMouse();
+                        frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
+                        totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
                     }
-                    if (inventory.DragStack != null)
-                    {
-                        uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
-                    }
-                    break;
-
-                case GameState.Dead:
-                    // Camera updates in Dead mode (Orbiting)
-                    camera.Update(KeyboardState, MouseState, args, world, true);
-                    break;
-
-                case GameState.InventoryOpen:
-                    if (KeyboardState.IsKeyPressed(Keys.E) || KeyboardState.IsKeyPressed(Keys.Escape))
-                    {
-                        if (inventory.DragStack != null)
-                        {
-                            inventory.AddItem(inventory.DragStack.Type, inventory.DragStack.Count);
-                            inventory.DragStack = null;
-                        }
-                        CurrentState = GameState.Playing;
-                        CursorState = CursorState.Grabbed;
-                        camera.ResetMouse();
-                    }
-                    // Render dragged item on top
-                    if (inventory.DragStack != null)
-                    {
-                        uiRenderer.RenderDraggedItem(inventory.DragStack, MouseState.Position.X, MouseState.Position.Y, textRenderer, globalTextureArray);
-                    }
-                    break;
-
-
-                case GameState.Paused:
-                    if (KeyboardState.IsKeyPressed(Keys.Escape))
-                    {
-                        CurrentState = GameState.Playing;
-                        CursorState = CursorState.Grabbed;
-                        camera.ResetMouse();
-                    }
-                    break;
             }
-
-            frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
-            totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
         }
+
         private void ApplyDamage(float dmg)
         {
             if (playerHealth <= 0) return;
@@ -1894,7 +1908,6 @@ namespace EarthBound
 
             if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen || CurrentState == GameState.WorkbenchOpen) && world != null)
             {
-                // Passing RainIntensity to allow snow accumulation
                 world.TickRandomBlocks((float)TIME_PER_TICK, worldTime.RainIntensity);
                 world.TickLiquids((float)TIME_PER_TICK, particleEmitter);
                 world.UpdateEntities((float)TIME_PER_TICK, camera, inventory, audio);

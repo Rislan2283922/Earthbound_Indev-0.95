@@ -3,7 +3,7 @@ using System;
 
 namespace EarthBound.World
 {
-    // Added weather state enum for dev control
+    // Weather states for Dev Menu control
     public enum WeatherState { Auto, ForceClear, ForceRain }
 
     public class WorldTime
@@ -18,6 +18,8 @@ namespace EarthBound.World
 
         public float RainIntensity { get; private set; } = 0.0f;
         private float rainTarget = 0.0f;
+
+        // Timers for realistic auto weather
         private float weatherTimer = 0.0f;
         private float nextWeatherTarget = 600.0f; // Initial clear weather duration
 
@@ -38,22 +40,22 @@ namespace EarthBound.World
                     Random rnd = new Random();
                     if (rainTarget > 0.5f)
                     {
-                        // Stop rain, set clear weather for 10 to 20 minutes
+                        // Stop rain, set clear weather for 10 to 20 minutes (real time)
                         rainTarget = 0.0f;
                         nextWeatherTarget = rnd.Next(600, 1200);
                     }
                     else
                     {
-                        // Start rain, set rain duration for 3 to 6 minutes
+                        // Start rain, set rain duration for 2 to 6 minutes (real time)
                         rainTarget = 1.0f;
-                        nextWeatherTarget = rnd.Next(180, 360);
+                        nextWeatherTarget = rnd.Next(120, 360);
                     }
                 }
             }
             else if (CurrentWeatherState == WeatherState.ForceClear) rainTarget = 0.0f;
             else if (CurrentWeatherState == WeatherState.ForceRain) rainTarget = 1.0f;
 
-            // Smoothly transition weather intensity
+            // Smoothly transition weather intensity (visuals and sound depend on this)
             RainIntensity = MathHelper.Lerp(RainIntensity, rainTarget, dt * 0.05f);
 
             CalculateVisuals();

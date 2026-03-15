@@ -633,17 +633,28 @@ namespace EarthBound.Audio
                 ALC.CloseDevice(device);
             }
         }
-    public void UpdateRainAmbience(float volumeTarget)
+        public void UpdateRainAmbience(float volumeTarget, Vector3 position)
         {
             if (rainBuffer == 0) return;
             if (rainSource == -1)
             {
                 rainSource = AL.GenSource();
                 AL.Source(rainSource, ALSourceb.Looping, true);
-                AL.Source(rainSource, ALSourceb.SourceRelative, true);
+
+                // IMPORTANT: Set to false to make the sound 3D positional
+                AL.Source(rainSource, ALSourceb.SourceRelative, false);
+
+                // Audio distance properties
+                AL.Source(rainSource, ALSourcef.ReferenceDistance, 4.0f);
+                AL.Source(rainSource, ALSourcef.MaxDistance, 32.0f);
+                AL.Source(rainSource, ALSourcef.RolloffFactor, 1.0f);
             }
 
             float finalVolume = volumeTarget * Settings.SoundVolume;
+
+            // Update sound source position to the nearest exposed block
+            AL.Source(rainSource, ALSource3f.Position, position.X, position.Y, position.Z);
+
             if (finalVolume > 0.01f)
             {
                 if (AL.GetSource(rainSource, ALGetSourcei.SourceState) != (int)ALSourceState.Playing)

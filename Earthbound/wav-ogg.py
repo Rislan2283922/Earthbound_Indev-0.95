@@ -74,4 +74,4 @@ for root, _, files in os.walk(ROOT_DIR):
             force_convert_to_vorbis(full_path)
             count += 1
 
-print(f"DONE. Processed {count} files.")НЕЕЕЕЕЕЕЕЕЕЕЕЕЕТ БЛЯТЬ НЕ ТРОЖ СУЧОНОК
+print(f"DONE. Processed {count} files.")

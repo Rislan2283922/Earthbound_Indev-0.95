@@ -369,6 +369,7 @@ namespace EarthBound.World
         }
 
         // Бывший TickFire, теперь отвечает за все случайные события в мире (Рост, Высыхание, Огонь)
+        // Now accepts rainIntensity for snow accumulation
         public void TickRandomBlocks(float dt, float rainIntensity)
         {
             fireAnimTimer += dt;
@@ -396,28 +397,28 @@ namespace EarthBound.World
                     BlockType type = c.GetBlockType(x, y, z);
                     Vector3i wp = new Vector3i((int)c.Position.X + x, y, (int)c.Position.Z + z);
 
-                    // --- NEW: SNOW ACCUMULATION LOGIC ---
+                    // --- SNOW ACCUMULATION LOGIC ---
                     if (rainIntensity > 0.5f && (type == BlockType.AIR || type == BlockType.SNOW_LAYER))
                     {
-                        // Fast check if exposed to sky
+                        // Check if exposed to sky light
                         if (GetSunLight(wp.X, wp.Y, wp.Z) == 15)
                         {
                             float temp = Generator.GetTemperature(wp.X, wp.Z);
-                            if (temp < 0.35f) // Cold biome check
+                            if (temp < 0.35f) // Cold biome
                             {
                                 if (type == BlockType.AIR && y > 0)
                                 {
                                     BlockType below = c.GetBlockType(x, y - 1, z);
-                                    if (below != BlockType.AIR && below != BlockType.WATER && below != BlockType.LAVA && below != BlockType.SNOW_LAYER)
+                                    if (below != BlockType.AIR && below != BlockType.WATER && below != BlockType.LAVA && below != BlockType.SNOW_LAYER && below != BlockType.FIRE)
                                     {
                                         if (BlocksManager.GetBlock(below).IsSolid)
                                         {
                                             SetBlock(wp.X, wp.Y, wp.Z, BlockType.SNOW_LAYER, 0);
-                                            type = BlockType.SNOW_LAYER; // Update type for fast discard below
+                                            type = BlockType.SNOW_LAYER; // Update reference for fast discard
                                         }
                                     }
                                 }
-                                else if (type == BlockType.SNOW_LAYER && rnd.NextDouble() < 0.1) // 10% chance to grow to avoid instant massive piles
+                                else if (type == BlockType.SNOW_LAYER && rnd.NextDouble() < 0.05) // 5% chance to grow thicker
                                 {
                                     byte sData = c.GetBlockData(x, y, z);
                                     if (sData < 7) SetBlock(wp.X, wp.Y, wp.Z, BlockType.SNOW_LAYER, (byte)(sData + 1));
@@ -426,7 +427,8 @@ namespace EarthBound.World
                         }
                     }
 
-                    if (type == BlockType.AIR || type == BlockType.STONE || type == BlockType.WATER || type == BlockType.DIRT) continue;
+                    // FAST DISCARD
+                    if (type == BlockType.AIR || type == BlockType.STONE || type == BlockType.WATER || type == BlockType.DIRT || type == BlockType.SNOW_LAYER) continue;
 
                     // --- FIRE LOGIC ---
                     if (type == BlockType.FIRE)
