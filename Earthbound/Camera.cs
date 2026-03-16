@@ -316,24 +316,26 @@ namespace EarthBound
 
             if (onGround && !wasGrounded && !isInLiquid)
             {
-                // Приземлились на твердое (не вода)
                 float fallDistance = airPeakY - position.Y;
 
-                // Звук приземления
-                if (fallDistance > 0.2f)
-                {
-                    JustLanded = true;
-                }
+                // Защита от ложного урона при скольжении по краям:
+                // если скорость падения была маленькой — не считаем это падением
+                float impactSpeed = -velocity.Y; // положительное = летели вниз
+                if (impactSpeed < 3.0f) fallDistance = Math.Min(fallDistance, 3.5f);
 
-                // Урон (только если упали сильно)
+                if (fallDistance > 0.3f) { JustLanded = true; }
                 if (fallDistance > 4.0f)
                 {
                     int dmg = (int)(fallDistance - 3.0f);
                     if (dmg > 0) PendingDamage += dmg;
                 }
-
-                // Сброс высоты после приземления
                 airPeakY = position.Y;
+            }
+
+            // Если на земле — постоянно обновляем airPeakY чтобы не копился ложный перепад
+            if (onGround && !isInLiquid)
+            {
+                airPeakY = Math.Max(airPeakY, position.Y);
             }
 
             wasGrounded = onGround || isInLiquid; // В воде мы как бы "на земле" для логики состояний

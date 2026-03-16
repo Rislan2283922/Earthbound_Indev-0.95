@@ -75,6 +75,7 @@ namespace EarthBound.World
         public bool HasFire = false;
         public bool HasSolidMesh = false;
         public bool HasWaterMesh = false;
+        public bool HasTransparentMesh => HasWaterMesh; // алиас — оба теперь одно поле
 
         public bool IsQueuedForRemesh = false; // Protection against infinite updates
         private readonly object meshLock = new object(); // Lock for threads
@@ -461,6 +462,8 @@ namespace EarthBound.World
             lock (meshLock)
             {
                 HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
+                // Помечаем чанк как имеющий прозрачный меш если есть ЛЮБЫЕ прозрачные блоки
+                // (вода, лёд, стекло, лава)
                 HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
 
                 // Empty VAO is required by OpenGL for SSBO

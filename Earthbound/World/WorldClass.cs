@@ -966,7 +966,7 @@ namespace EarthBound.World
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasWaterMesh) continue;
+                if (!c.HasTransparentMesh) continue;
 
                 float centerX = c.Position.X + 8f;
                 float centerZ = c.Position.Z + 8f;

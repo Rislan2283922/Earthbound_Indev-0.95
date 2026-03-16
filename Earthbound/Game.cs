@@ -74,6 +74,7 @@ namespace EarthBound
         //нев хуета
         float currentStreamVol = 0f;
         private bool showDebugInfo = false; // Переключатель F3
+        private float rainSoundAccumulator = 0f; // Накопитель "мощности" дождя
         // глаза
         private float eyeAdaptation = 1.0f;
         // --- PERFORMANCE PROFILING --- НАДО УДАЛИТЬ !!!! ток вопрос схуяли  
@@ -1000,32 +1001,59 @@ namespace EarthBound
                         totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
 
                         // --- RAIN AMBIENCE LOGIC ---
-                        if (worldTime.RainIntensity > 0.01f)
+                        if ((CurrentState == GameState.Playing || CurrentState == GameState.InventoryOpen ||
+                             CurrentState == GameState.WorkbenchOpen || CurrentState == GameState.DevMenu ||
+                             CurrentState == GameState.TomolkaOpen) && world != null)
                         {
-                            int px = (int)MathF.Floor(camera.position.X);
-                            int pz = (int)MathF.Floor(camera.position.Z);
-                            int py = (int)MathF.Floor(camera.position.Y);
-
-                            float temp = world.Generator.GetTemperature(px, pz);
-
-                            // Если температура выше 0.35, значит идет дождь (он шумит). Снег падает тихо.
-                            if (temp >= 0.35f)
+                            if (worldTime.RainIntensity > 0.01f)
                             {
-                                int groundY = world.GetHighestSolidBlockY(px, pz);
-                                bool hasRoof = groundY > py + 1;
+                                int px = (int)MathF.Floor(camera.position.X);
+                                int pz = (int)MathF.Floor(camera.position.Z);
+                                int py = (int)MathF.Floor(camera.position.Y);
+                                float temp = world.Generator.GetTemperature(px, pz);
 
-                                Vector3 soundPos = hasRoof ? camera.position + new Vector3(0, 8.0f, 0) : new Vector3(px, groundY, pz);
-                                float targetRainVol = hasRoof ? 0.15f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
+                                if (temp >= 0.35f)
+                                {
+                                    // Накапливаем "интенсивность" по числу брызг из WeatherRenderer
+                                    // Каждый кадр добавляем немного если дождь идёт, убавляем если нет
+                                    float splashSignal = worldTime.RainIntensity * dt * 2.5f;
+                                    rainSoundAccumulator = Math.Clamp(rainSoundAccumulator + splashSignal, 0f, 1f);
 
-                                audio.UpdateRainAmbience(targetRainVol, soundPos);
+                                    int groundY = world.GetHighestSolidBlockY(px, pz);
+                                    bool hasRoof = groundY > py + 1;
+
+                                    // Позиция звука — фиксированная точка над землёй, не двигается с игроком каждый кадр
+                                    // Lerp к новой позиции медленно — убирает "бегающий звук"
+                                    Vector3 targetSoundPos = hasRoof
+                                        ? new Vector3(px, py + 8f, pz)
+                                        : new Vector3(px, groundY + 0.5f, pz);
+
+                                    float targetVol = hasRoof
+                                        ? 0.15f * rainSoundAccumulator
+                                        : rainSoundAccumulator;
+
+                                    audio.UpdateRainAmbience(targetVol, targetSoundPos);
+                                }
+                                else
+                                {
+                                    // Снег — плавно сбрасываем аккумулятор
+                                    rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.5f, 0f);
+                                    audio.UpdateRainAmbience(0.0f, camera.position);
+                                }
                             }
                             else
                             {
-                                audio.UpdateRainAmbience(0.0f, camera.position); // Снег беззвучный
+                                // Дождь кончился — плавно сбрасываем
+                                rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.3f, 0f);
+                                if (rainSoundAccumulator > 0.01f)
+                                    audio.UpdateRainAmbience(rainSoundAccumulator * 0.5f, camera.position);
+                                else
+                                    audio.UpdateRainAmbience(0.0f, camera.position);
                             }
                         }
                         else
                         {
+                            // Пауза или меню — глушим
                             audio.UpdateRainAmbience(0.0f, camera.position);
                         }
 
@@ -3053,6 +3081,8 @@ namespace EarthBound
                 SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed, worldTime.CurrentTime, worldTime);
             }
 
+            // Глушим дождь при выходе
+            audio.UpdateRainAmbience(0.0f, camera.position);
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();

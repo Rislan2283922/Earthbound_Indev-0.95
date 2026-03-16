@@ -704,20 +704,13 @@ namespace EarthBound.Audio
             {
                 rainSource = AL.GenSource();
                 AL.Source(rainSource, ALSourceb.Looping, true);
-
-                // IMPORTANT: Set to false to make the sound 3D positional
-                AL.Source(rainSource, ALSourceb.SourceRelative, false);
-
-                // Audio distance properties
-                AL.Source(rainSource, ALSourcef.ReferenceDistance, 4.0f);
-                AL.Source(rainSource, ALSourcef.MaxDistance, 32.0f);
-                AL.Source(rainSource, ALSourcef.RolloffFactor, 1.0f);
+                // Делаем звук НЕ позиционным (ambient) — он одинаков со всех сторон
+                // Это убирает эффект "бегающего звука" при движении
+                AL.Source(rainSource, ALSourceb.SourceRelative, true);
+                AL.Source(rainSource, ALSource3f.Position, 0f, 0f, 0f);
             }
 
             float finalVolume = volumeTarget * Settings.SoundVolume;
-
-            // Update sound source position to the nearest exposed block
-            AL.Source(rainSource, ALSource3f.Position, position.X, position.Y, position.Z);
 
             if (finalVolume > 0.01f)
             {
@@ -726,15 +719,16 @@ namespace EarthBound.Audio
                     AL.Source(rainSource, ALSourcei.Buffer, rainBuffer);
                     AL.SourcePlay(rainSource);
                 }
-
                 AL.GetSource(rainSource, ALSourcef.Gain, out float currentVol);
-                AL.Source(rainSource, ALSourcef.Gain, MathHelper.Lerp(currentVol, finalVolume, 0.1f));
+                // Медленный lerp — плавное нарастание/убывание
+                float lerpSpeed = currentVol < finalVolume ? 0.03f : 0.06f;
+                AL.Source(rainSource, ALSourcef.Gain, MathHelper.Lerp(currentVol, finalVolume, lerpSpeed));
             }
             else
             {
                 AL.GetSource(rainSource, ALSourcef.Gain, out float currentVol);
-                if (currentVol > 0.05f)
-                    AL.Source(rainSource, ALSourcef.Gain, currentVol * 0.8f);
+                if (currentVol > 0.01f)
+                    AL.Source(rainSource, ALSourcef.Gain, currentVol * 0.92f);
                 else
                     AL.SourceStop(rainSource);
             }
