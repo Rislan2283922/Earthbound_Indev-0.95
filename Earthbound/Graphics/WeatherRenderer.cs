@@ -2,72 +2,82 @@
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
-using System.Collections.Generic;
 
 namespace EarthBound.Graphics
 {
+    /// <summary>
+    /// Дождь и снег через фиксированный пул частиц.
+    /// Каждая частица — мировая XZ позиция + высота спауна + seed.
+    /// Y считается в шейдере: Y = spawnY - (time * fallSpeed + seed*cycleH) % cycleH
+    /// Никакого Age/Lifetime — частица бесконечная, мгновенно "телепортируется" вверх.
+    /// При движении игрока — частицы за радиусом мгновенно переназначаются.
+    /// </summary>
     internal class WeatherRenderer
     {
-        // ---- GPU буфер (7 float/vertex: pos xyz, uv xy, alpha, seed) ----
-        private int vaoId, vboId;
+        // GPU объекты
+        private int vaoId, vboId, iboId;
 
         public Texture TexRain;
         public Texture TexSnow;
 
         private Random rnd = new Random();
 
-        // ---- Партикл-данные (CPU) ----
-        private struct WParticle
+        // ---- Пул частиц (CPU side: только позиция и seed) ----
+        private struct Drop
         {
-            public Vector3 Pos;
-            public float Seed;
-            public float Age;
-            public bool IsSnow;
-            public float SpawnDist; // горизонтальное расстояние от игрока при спауне
+            public float WorldX, WorldZ; // мировые координаты
+            public float SpawnY;         // верхняя точка (откуда падает)
+            public float GroundY;        // нижняя точка (куда падает)
+            public float Seed;           // рандом [0..1] для десинхрона
+            public float Dist;           // расстояние от игрока (для LOD)
         }
 
-        private const int MAX_RAIN = 1800;
-        private const int MAX_SNOW = 900;
-        private WParticle[] rain = new WParticle[MAX_RAIN];
-        private WParticle[] snow = new WParticle[MAX_SNOW];
-        private int rainCount = 0, snowCount = 0;
+        private const int MAX_DROPS = 3000; // дождь
+        private const int MAX_FLAKES = 1000; // снег
+        private Drop[] drops = new Drop[MAX_DROPS];
+        private Drop[] flakes = new Drop[MAX_FLAKES];
+        private int dropCount = 0;
+        private int flakeCount = 0;
 
-        // Spawn radius вокруг игрока
-        private const float SPAWN_R = 40f;   // расширили радиус
-        private const float SPAWN_H_ABOVE = 28f;
-        private const float RAIN_LIFE = 1.2f;
-        private const float SNOW_LIFE = 4.5f;
+        // Радиус зон LOD
+        private const float R_NEAR = 10f;
+        private const float R_MID = 22f;
+        private const float R_FAR = 42f;
+        private const float SPAWN_ABOVE = 30f; // высота спауна над землёй
 
-        // Размеры для ближней зоны (LOD0)
-        private const float RAIN_W_NEAR = 0.045f, RAIN_H_NEAR = 0.6f;
-        // LOD1
-        private const float RAIN_W_MID = 0.022f, RAIN_H_MID = 0.35f;
-        // LOD2
-        private const float RAIN_W_FAR = 0.008f, RAIN_H_FAR = 0.15f;
+        // Размеры капли по LOD
+        private const float RW0 = 0.05f, RH0 = 0.65f; // ближняя
+        private const float RW1 = 0.025f, RH1 = 0.38f;
+        private const float RW2 = 0.010f, RH2 = 0.18f; // дальняя
+        private const float SW = 0.20f, SH = 0.20f; // снег
 
-        private const float SNOW_W = 0.18f, SNOW_H = 0.18f;
-
-        // Буфер вершин: 4 верт × (3+2+1+1) float = 28 float на партикл, 6 индексов
-        private float[] verts = new float[(MAX_RAIN + MAX_SNOW) * 4 * 7];
+        // Буфер вершин: 4 vert × 7 float = 28 float на каплю
+        private float[] verts;
         private uint[] idxBuf;
 
-        private int iboId;
+        // Скорость падения
+        private const float RAIN_FALL_SPEED = 14f; // блоков/сек
+        private const float SNOW_FALL_SPEED = 1.8f;
 
-        // Для сплэшей дождя
-        private float rainSplashTimer = 0f;
-        private const float RAIN_SPLASH_INTERVAL = 0.045f;
-        private const int RAIN_SPLASH_COUNT = 3;
-        private const int RAIN_SPLASH_RADIUS = 14;
+        // Сплэши
+        private float splashTimer = 0f;
+        private const float SPLASH_INTERVAL = 0.04f;
+        private const int SPLASH_COUNT = 4;
+
+        // Запоминаем позицию игрока для детекта движения
+        private Vector2 lastPlayerXZ = new Vector2(float.MaxValue, float.MaxValue);
+        private const float REGEN_DIST = 2f; // если прошли больше — обновляем дропы за радиусом
 
         public WeatherRenderer()
         {
             TexRain = new Texture("textures/environment/rain.png");
             TexSnow = new Texture("textures/environment/snow.png");
 
-            // Заполняем индексный буфер один раз
-            int total = MAX_RAIN + MAX_SNOW;
-            idxBuf = new uint[total * 6];
-            for (uint i = 0, v = 0; i < total; i++, v += 4)
+            int totalMax = MAX_DROPS + MAX_FLAKES;
+            verts = new float[totalMax * 4 * 7];
+            idxBuf = new uint[totalMax * 6];
+
+            for (uint i = 0, v = 0; i < totalMax; i++, v += 4)
             {
                 idxBuf[i * 6 + 0] = v; idxBuf[i * 6 + 1] = v + 1; idxBuf[i * 6 + 2] = v + 2;
                 idxBuf[i * 6 + 3] = v + 2; idxBuf[i * 6 + 4] = v + 3; idxBuf[i * 6 + 5] = v;
@@ -85,256 +95,213 @@ namespace EarthBound.Graphics
             GL.BufferData(BufferTarget.ElementArrayBuffer, idxBuf.Length * sizeof(uint), idxBuf, BufferUsageHint.StaticDraw);
 
             int stride = 7 * sizeof(float);
-            // aPosition
             GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, 0);
             GL.EnableVertexAttribArray(0);
-            // aTexCoord
             GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, stride, 3 * sizeof(float));
             GL.EnableVertexAttribArray(1);
-            // aAlpha
             GL.VertexAttribPointer(2, 1, VertexAttribPointerType.Float, false, stride, 5 * sizeof(float));
             GL.EnableVertexAttribArray(2);
-            // aSeed
             GL.VertexAttribPointer(3, 1, VertexAttribPointerType.Float, false, stride, 6 * sizeof(float));
             GL.EnableVertexAttribArray(3);
 
             GL.BindVertexArray(0);
         }
 
-        // Вызывается каждый кадр из Game.cs
+        // Устарело — оставляем для совместимости
+        public void UpdateMesh(WorldClass world, Vector3 playerPos) { }
+
+        // ---- Главный Update ----
         public void Update(float dt, WorldClass world, Vector3 playerPos, WorldTime time)
         {
-            if (time.RainIntensity < 0.01f) { rainCount = 0; snowCount = 0; return; }
+            if (time.RainIntensity < 0.01f) { dropCount = 0; flakeCount = 0; return; }
 
             float temp = world.Generator.GetTemperature(playerPos.X, playerPos.Z);
-            bool doSnow = temp < 0.35f;
+            bool isSnow = temp < 0.35f;
 
-            float intensity = time.RainIntensity;
+            Vector2 pxz = new Vector2(playerPos.X, playerPos.Z);
+            float moved = Vector2.Distance(pxz, lastPlayerXZ);
 
-            if (doSnow)
+            bool forceRegen = moved > REGEN_DIST || (isSnow ? flakeCount == 0 : dropCount == 0);
+
+            if (forceRegen)
             {
-                UpdateSnow(dt, world, playerPos, intensity);
-                rainCount = 0;
-            }
-            else
-            {
-                UpdateRain(dt, world, playerPos, intensity);
-                snowCount = 0;
+                lastPlayerXZ = pxz;
+                if (isSnow) RegenSnow(world, playerPos, time.RainIntensity);
+                else RegenRain(world, playerPos, time.RainIntensity);
             }
         }
 
-        private void UpdateRain(float dt, WorldClass world, Vector3 playerPos, float intensity)
+        private void RegenRain(WorldClass world, Vector3 playerPos, float intensity)
         {
-            // Двигаем живые
-            int alive = 0;
-            for (int i = 0; i < rainCount; i++)
-            {
-                rain[i].Age += dt / RAIN_LIFE;
-                if (rain[i].Age >= 1f) continue;
-                rain[alive++] = rain[i];
-            }
-            rainCount = alive;
+            // Сколько капель хотим
+            int want = (int)(MAX_DROPS * Math.Min(intensity, 1f));
+            dropCount = 0;
 
-            int want = (int)(MAX_RAIN * intensity);
-            int toSpawn = Math.Max(0, want - rainCount);
-            toSpawn = Math.Min(toSpawn, 80);
+            // Заполняем ВСЕ позиции сразу равномерно по кругу с LOD-плотностью
+            // Зона 0: 0..R_NEAR  — 40% от want
+            // Зона 1: R_NEAR..R_MID — 35%
+            // Зона 2: R_MID..R_FAR  — 25%
+            int n0 = (int)(want * 0.40f);
+            int n1 = (int)(want * 0.35f);
+            int n2 = want - n0 - n1;
 
-            for (int i = 0; i < toSpawn && rainCount < MAX_RAIN; i++)
-            {
-                // Выбираем расстояние с весом: больше шансов спауниться близко
-                // Квадратный корень даёт равномерное заполнение площади,
-                // но мы хотим БОЛЬШЕ близко — используем квадрат случайного числа
-                float r01 = (float)rnd.NextDouble();
-                float dist = r01 * r01 * SPAWN_R; // скучивает капли у 0
-
-                float angle = (float)rnd.NextDouble() * MathF.PI * 2f;
-                float ox = MathF.Cos(angle) * dist;
-                float oz = MathF.Sin(angle) * dist;
-
-                // LOD-отсев: чем дальше — тем меньше шанс спауна
-                float spawnChance = dist < 8f ? 1.0f
-                                  : dist < 20f ? 0.6f
-                                  : 0.25f;
-                if ((float)rnd.NextDouble() > spawnChance) continue;
-
-                float px = playerPos.X + ox;
-                float pz = playerPos.Z + oz;
-                float py = playerPos.Y + SPAWN_H_ABOVE;
-
-                rain[rainCount++] = new WParticle
-                {
-                    Pos = new Vector3(px, py, pz),
-                    Seed = (float)rnd.NextDouble(),
-                    Age = (float)rnd.NextDouble() * 0.25f,
-                    IsSnow = false,
-                    SpawnDist = dist
-                };
-            }
+            SpawnZone(world, playerPos, 0, R_NEAR, n0, false);
+            SpawnZone(world, playerPos, R_NEAR, R_MID, n1, false);
+            SpawnZone(world, playerPos, R_MID, R_FAR, n2, false);
         }
 
-        private void UpdateSnow(float dt, WorldClass world, Vector3 playerPos, float intensity)
+        private void RegenSnow(WorldClass world, Vector3 playerPos, float intensity)
         {
-            int alive = 0;
-            for (int i = 0; i < snowCount; i++)
-            {
-                snow[i].Age += dt / SNOW_LIFE;
-                if (snow[i].Age >= 1f) continue;
-                snow[alive++] = snow[i];
-            }
-            snowCount = alive;
+            int want = (int)(MAX_FLAKES * Math.Min(intensity, 1f));
+            flakeCount = 0;
+            SpawnZone(world, playerPos, 0, R_FAR, want, true);
+        }
 
-            int want = (int)(MAX_SNOW * intensity);
-            int toSpawn = Math.Max(0, want - snowCount);
-            toSpawn = Math.Min(toSpawn, 30);
-
-            for (int i = 0; i < toSpawn && snowCount < MAX_SNOW; i++)
+        private void SpawnZone(WorldClass world, Vector3 playerPos, float rMin, float rMax, int count, bool isSnow)
+        {
+            for (int i = 0; i < count; i++)
             {
-                float ox = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
-                float oz = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
-                snow[snowCount++] = new WParticle
+                // Равномерно по кольцу
+                float r = rMin + (float)rnd.NextDouble() * (rMax - rMin);
+                float a = (float)rnd.NextDouble() * MathF.PI * 2f;
+                float wx = playerPos.X + MathF.Cos(a) * r;
+                float wz = playerPos.Z + MathF.Sin(a) * r;
+
+                int groundY = world.GetHighestSolidBlockY((int)wx, (int)wz);
+                float spawnY = Math.Max(groundY + SPAWN_ABOVE, playerPos.Y + 5f);
+
+                Drop d = new Drop
                 {
-                    Pos = new Vector3(playerPos.X + ox, playerPos.Y + SPAWN_H_ABOVE, playerPos.Z + oz),
+                    WorldX = wx,
+                    WorldZ = wz,
+                    SpawnY = spawnY,
+                    GroundY = groundY + 0.1f,
                     Seed = (float)rnd.NextDouble(),
-                    Age = (float)rnd.NextDouble(),
-                    IsSnow = true
+                    Dist = r
                 };
+
+                if (isSnow) { if (flakeCount < MAX_FLAKES) flakes[flakeCount++] = d; }
+                else { if (dropCount < MAX_DROPS) drops[dropCount++] = d; }
             }
         }
 
-        // Сплэши дождя — вызывается из Game.cs
+        // Сплэши
         public void UpdateRainSplashes(float dt, WorldClass world, Vector3 playerPos, ParticleEmitter emitter, WorldTime time)
         {
             if (time.RainIntensity < 0.05f) return;
-            float temp = world.Generator.GetTemperature(playerPos.X, playerPos.Z);
-            if (temp < 0.35f) return;
+            if (world.Generator.GetTemperature(playerPos.X, playerPos.Z) < 0.35f) return;
 
-            rainSplashTimer -= dt;
-            if (rainSplashTimer > 0f) return;
-            rainSplashTimer = RAIN_SPLASH_INTERVAL;
+            splashTimer -= dt;
+            if (splashTimer > 0f) return;
+            splashTimer = SPLASH_INTERVAL;
 
-            int spawned = 0, attempts = 0;
-            while (spawned < RAIN_SPLASH_COUNT && attempts < 18)
+            int spawned = 0, att = 0;
+            while (spawned < SPLASH_COUNT && att < 20)
             {
-                attempts++;
-                float ox = ((float)rnd.NextDouble() - 0.5f) * RAIN_SPLASH_RADIUS * 2f;
-                float oz = ((float)rnd.NextDouble() - 0.5f) * RAIN_SPLASH_RADIUS * 2f;
-                int wx = (int)(playerPos.X + ox);
-                int wz = (int)(playerPos.Z + oz);
-                int gY = world.GetHighestSolidBlockY(wx, wz);
+                att++;
+                float ox = ((float)rnd.NextDouble() - 0.5f) * R_NEAR * 2f;
+                float oz = ((float)rnd.NextDouble() - 0.5f) * R_NEAR * 2f;
+                int gY = world.GetHighestSolidBlockY((int)(playerPos.X + ox), (int)(playerPos.Z + oz));
                 if (gY < playerPos.Y - 25 || gY > playerPos.Y + 5) continue;
-                emitter.EmitRainSplash(new Vector3(wx + (float)rnd.NextDouble(), gY + 1.01f, wz + (float)rnd.NextDouble()));
+                emitter.EmitRainSplash(new Vector3(playerPos.X + ox + (float)rnd.NextDouble(),
+                                                    gY + 1.01f,
+                                                    playerPos.Z + oz + (float)rnd.NextDouble()));
                 spawned++;
             }
         }
 
-        // Устарело — оставляем пустым чтобы не ломать Game.cs если там ещё вызывается
-        public void UpdateMesh(WorldClass world, Vector3 playerPos) { }
-
         public void Render(ShaderProgram shader, Camera cam, WorldTime time, float realTime)
         {
             if (time.RainIntensity < 0.01f) return;
-            int total = rainCount + snowCount;
-            if (total == 0) return;
 
-            // Матрица вида — берём правый и верхний векторы для биллбордов
             Matrix4 view = cam.GetViewMatrix();
             Vector3 camRight = new Vector3(view.Row0.X, view.Row1.X, view.Row2.X);
             Vector3 camUp = new Vector3(view.Row0.Y, view.Row1.Y, view.Row2.Y);
-            Vector3 camFront = Vector3.Cross(camRight, camUp); // для дождя — наклон
+            Vector3 camFront = Vector3.Cross(camRight, camUp);
 
             int ptr = 0;
             int drawnRain = 0, drawnSnow = 0;
 
             // ---- ДОЖДЬ ----
-            for (int i = 0; i < rainCount; i++)
+            // Каждая капля: Y = spawnY - ((realTime * FALL + seed * cycleH) % cycleH)
+            // cycleH = spawnY - groundY
+            for (int i = 0; i < dropCount; i++)
             {
-                ref WParticle p = ref rain[i];
-                float t = p.Age;
+                ref Drop d = ref drops[i];
+                float cycleH = d.SpawnY - d.GroundY;
+                if (cycleH < 0.5f) continue;
 
-                float windX = MathF.Sin(p.Seed * 6.28f) * 1.5f;
-                Vector3 pos = p.Pos + new Vector3(windX * t, -SPAWN_H_ABOVE * t, windX * 0.5f * t);
+                float phase = (realTime * RAIN_FALL_SPEED + d.Seed * cycleH) % cycleH;
+                float y = d.SpawnY - phase;
 
-                float alpha = 1f - MathF.Abs(t * 2f - 1f);
-                alpha = MathF.Max(alpha, 0.15f);
+                // Лёгкий ветер по X
+                float windX = MathF.Sin(d.Seed * 6.28f) * 0.8f;
+                Vector3 pos = new Vector3(d.WorldX + windX * (phase / cycleH), y, d.WorldZ);
 
-                // LOD: размер капли зависит от расстояния спауна
+                // Fade у земли и у неба
+                float t = phase / cycleH; // 0=верх 1=земля
+                float alpha = 1f - MathF.Abs(t * 2f - 1f) * 0.5f;
+                alpha *= time.RainIntensity;
+
+                // LOD размер
                 float rW, rH;
-                if (p.SpawnDist < 8f)
-                {
-                    rW = RAIN_W_NEAR; rH = RAIN_H_NEAR;
-                }
-                else if (p.SpawnDist < 20f)
-                {
-                    rW = RAIN_W_MID; rH = RAIN_H_MID;
-                    alpha *= 0.75f;
-                }
-                else
-                {
-                    rW = RAIN_W_FAR; rH = RAIN_H_FAR;
-                    alpha *= 0.45f;
-                }
+                if (d.Dist < R_NEAR) { rW = RW0; rH = RH0; }
+                else if (d.Dist < R_MID) { rW = RW1; rH = RH1; alpha *= 0.75f; }
+                else { rW = RW2; rH = RH2; alpha *= 0.45f; }
 
-                Vector3 dir = new Vector3(windX, -SPAWN_H_ABOVE, windX * 0.5f).Normalized();
+                // Billboard вдоль направления падения
+                Vector3 dir = new Vector3(windX, -cycleH, 0f).Normalized();
                 Vector3 right = Vector3.Cross(dir, camFront).Normalized();
                 if (right.LengthSquared < 0.001f) right = camRight;
 
                 Vector3 up = dir * rH;
                 Vector3 rr = right * rW;
 
-                Vector3 bl = pos - rr - up * 0.5f;
-                Vector3 br = pos + rr - up * 0.5f;
-                Vector3 tr = pos + rr + up * 0.5f;
-                Vector3 tl = pos - rr + up * 0.5f;
-
-                WriteVert(ref ptr, bl, 0, 1, alpha, p.Seed);
-                WriteVert(ref ptr, br, 1, 1, alpha, p.Seed);
-                WriteVert(ref ptr, tr, 1, 0, alpha, p.Seed);
-                WriteVert(ref ptr, tl, 0, 0, alpha, p.Seed);
+                WriteQuad(ref ptr, pos, rr, up, alpha, d.Seed);
                 drawnRain++;
             }
 
             // ---- СНЕГ ----
-            for (int i = 0; i < snowCount; i++)
+            for (int i = 0; i < flakeCount; i++)
             {
-                ref WParticle p = ref snow[i];
-                float t = p.Age;
+                ref Drop d = ref flakes[i];
+                float cycleH = d.SpawnY - d.GroundY;
+                if (cycleH < 0.5f) continue;
 
-                // Медленное падение + завихрение
-                float phase = p.Seed * 6.2831853f;
-                float swirl = MathF.Sin(realTime * 1.1f + phase) * 2.2f
-                            + MathF.Sin(realTime * 0.7f + phase + 1.4f) * 1.1f;
-                float swirlZ = MathF.Cos(realTime * 0.9f + phase + 0.8f) * 1.5f;
+                float phase = (realTime * SNOW_FALL_SPEED + d.Seed * cycleH) % cycleH;
+                float y = d.SpawnY - phase;
 
-                Vector3 pos = p.Pos + new Vector3(
-                    swirl * t * 0.4f,
-                    -SPAWN_H_ABOVE * t * 0.28f,  // медленное падение
-                    swirlZ * t * 0.4f
-                );
+                float phaseRad = d.Seed * 6.2831853f;
+                float swirl = MathF.Sin(realTime * 1.1f + phaseRad) * 2.0f
+                             + MathF.Sin(realTime * 0.7f + phaseRad + 1.4f) * 1.0f;
+                float swirlZ = MathF.Cos(realTime * 0.9f + phaseRad + 0.8f) * 1.4f;
 
-                float alpha = 1f - MathF.Abs(t * 2f - 1f);
-                alpha = MathF.Max(alpha, 0.15f);
+                float t = phase / cycleH;
+                Vector3 pos = new Vector3(d.WorldX + swirl * t * 0.3f, y, d.WorldZ + swirlZ * t * 0.3f);
 
-                // Снежинка = квадратный billboard, крутится
-                float angle = realTime * (0.4f + p.Seed * 0.5f) + phase;
+                float alpha = MathF.Min(t * 4f, 1f) * MathF.Min((1f - t) * 4f, 1f);
+                alpha *= time.RainIntensity;
+
+                // Вращающийся billboard
+                float angle = realTime * (0.4f + d.Seed * 0.5f) + phaseRad;
                 float s = MathF.Sin(angle), c = MathF.Cos(angle);
-                Vector3 rAxis = (camRight * c + camUp * s) * SNOW_W;
-                Vector3 uAxis = (camRight * -s + camUp * c) * SNOW_H;
+                Vector3 rAxis = (camRight * c + camUp * s) * SW;
+                Vector3 uAxis = (camRight * -s + camUp * c) * SH;
 
                 Vector3 bl = pos - rAxis - uAxis;
                 Vector3 br = pos + rAxis - uAxis;
                 Vector3 tr = pos + rAxis + uAxis;
                 Vector3 tl = pos - rAxis + uAxis;
 
-                WriteVert(ref ptr, bl, 0, 1, alpha, p.Seed);
-                WriteVert(ref ptr, br, 1, 1, alpha, p.Seed);
-                WriteVert(ref ptr, tr, 1, 0, alpha, p.Seed);
-                WriteVert(ref ptr, tl, 0, 0, alpha, p.Seed);
+                WriteVert(ref ptr, bl, 0, 1, alpha, d.Seed);
+                WriteVert(ref ptr, br, 1, 1, alpha, d.Seed);
+                WriteVert(ref ptr, tr, 1, 0, alpha, d.Seed);
+                WriteVert(ref ptr, tl, 0, 0, alpha, d.Seed);
                 drawnSnow++;
             }
 
             if (drawnRain + drawnSnow == 0) return;
 
-            // Заливаем в GPU
             GL.BindBuffer(BufferTarget.ArrayBuffer, vboId);
             GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, ptr * sizeof(float), verts);
 
@@ -342,7 +309,7 @@ namespace EarthBound.Graphics
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             GL.Disable(EnableCap.CullFace);
-            GL.DepthMask(false); // не пишем в depth — прозрачность
+            GL.DepthMask(false);
 
             Matrix4 proj = cam.GetProjectionMatrix();
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
@@ -358,7 +325,7 @@ namespace EarthBound.Graphics
             if (drawnRain > 0)
             {
                 TexRain.Bind();
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0f); // анимация не нужна — мы сами двигаем
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0f);
                 GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(0.65f, 0.78f, 1.0f));
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "isSnow"), 0);
                 GL.DrawElements(PrimitiveType.Triangles, drawnRain * 6, DrawElementsType.UnsignedInt, 0);
@@ -370,7 +337,9 @@ namespace EarthBound.Graphics
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0f);
                 GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(1.0f, 1.0f, 1.0f));
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "isSnow"), 1);
-                GL.DrawElements(PrimitiveType.Triangles, drawnRain * 6 + drawnSnow * 6, DrawElementsType.UnsignedInt, drawnRain * 6 * sizeof(uint));
+                // Снег идёт после дождя в том же буфере
+                GL.DrawElements(PrimitiveType.Triangles, drawnSnow * 6, DrawElementsType.UnsignedInt,
+                    drawnRain * 6 * sizeof(uint));
             }
 
             GL.DepthMask(true);
@@ -378,15 +347,19 @@ namespace EarthBound.Graphics
             GL.Enable(EnableCap.CullFace);
         }
 
+        private void WriteQuad(ref int ptr, Vector3 pos, Vector3 right, Vector3 up, float alpha, float seed)
+        {
+            WriteVert(ref ptr, pos - right - up * 0.5f, 0, 1, alpha, seed);
+            WriteVert(ref ptr, pos + right - up * 0.5f, 1, 1, alpha, seed);
+            WriteVert(ref ptr, pos + right + up * 0.5f, 1, 0, alpha, seed);
+            WriteVert(ref ptr, pos - right + up * 0.5f, 0, 0, alpha, seed);
+        }
+
         private void WriteVert(ref int ptr, Vector3 pos, float u, float v, float alpha, float seed)
         {
-            verts[ptr++] = pos.X;
-            verts[ptr++] = pos.Y;
-            verts[ptr++] = pos.Z;
-            verts[ptr++] = u;
-            verts[ptr++] = v;
-            verts[ptr++] = alpha;
-            verts[ptr++] = seed;
+            verts[ptr++] = pos.X; verts[ptr++] = pos.Y; verts[ptr++] = pos.Z;
+            verts[ptr++] = u; verts[ptr++] = v;
+            verts[ptr++] = alpha; verts[ptr++] = seed;
         }
     }
 }
