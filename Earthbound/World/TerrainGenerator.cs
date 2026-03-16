@@ -50,8 +50,30 @@ namespace EarthBound.World
 
         // === ПУБЛИЧНЫЕ МЕТОДЫ ДЛЯ WorldClass ===
         public float CalculateHeight(float x, float z) => CalculateHeightSC(x, z);
-        public float GetTemperature(float x, float z) => CalculateTemperature(x, z) / 15f;
-        public float GetHumidity(float x, float z) => CalculateHumidity(x, z) / 15f;
+        // Возвращает плавно сглаженную температуру [0..1]
+        // Биlinear-сэмплинг: берём 5 точек вокруг и усредняем с весами
+        public float GetTemperature(float x, float z)
+        {
+            const float BLEND_R = 80f; // радиус смешивания в блоках
+            float t = CalculateTemperature(x, z) / 15f;
+            float t1 = CalculateTemperature(x + BLEND_R, z) / 15f;
+            float t2 = CalculateTemperature(x - BLEND_R, z) / 15f;
+            float t3 = CalculateTemperature(x, z + BLEND_R) / 15f;
+            float t4 = CalculateTemperature(x, z - BLEND_R) / 15f;
+            // Центр весит больше, но соседи тянут к себе — плавный переход
+            return (t * 4f + t1 + t2 + t3 + t4) / 8f;
+        }
+
+        public float GetHumidity(float x, float z)
+        {
+            const float BLEND_R = 80f;
+            float h = CalculateHumidity(x, z) / 15f;
+            float h1 = CalculateHumidity(x + BLEND_R, z) / 15f;
+            float h2 = CalculateHumidity(x - BLEND_R, z) / 15f;
+            float h3 = CalculateHumidity(x, z + BLEND_R) / 15f;
+            float h4 = CalculateHumidity(x, z - BLEND_R) / 15f;
+            return (h * 4f + h1 + h2 + h3 + h4) / 8f;
+        }
 
         // === ГЛАВНЫЙ МЕТОД ЗАПОЛНЕНИЯ ===
         public void FillChunk(Chunk chunk)
@@ -561,13 +583,14 @@ namespace EarthBound.World
 
         private int CalculateTemperature(float x, float z)
         {
-            float v = GetNoise(x + m_temperatureOffset.X, z + m_temperatureOffset.Y, 0.0015f, 2);
+            // 0.0006f вместо 0.0015f — биомы в ~2.5 раза крупнее
+            float v = GetNoise(x + m_temperatureOffset.X, z + m_temperatureOffset.Y, 0.0006f, 3);
             return MathUtils.Clamp((int)(MathUtils.Saturate(3f * v - 0.6f) * 16f), 0, 15);
         }
 
         private int CalculateHumidity(float x, float z)
         {
-            float v = GetNoise(x + m_humidityOffset.X, z + m_humidityOffset.Y, 0.0012f, 2);
+            float v = GetNoise(x + m_humidityOffset.X, z + m_humidityOffset.Y, 0.0005f, 3);
             return MathUtils.Clamp((int)(MathUtils.Saturate(3f * v - 0.4f) * 16f), 0, 15);
         }
 

@@ -94,24 +94,27 @@ namespace EarthBound.World
 
         public Vector3 GetBiomeColor(float x, float z)
         {
-            float temp = Generator.GetTemperature(x, z);
+            float temp = Generator.GetTemperature(x, z); // уже сглаженная
             float hum = Generator.GetHumidity(x, z);
 
-            // Плавный Lerp для цветов травы
-            Vector3 colorPlains = new Vector3(0.5f, 0.85f, 0.3f); // Яркая салатовая
-            Vector3 colorForest = new Vector3(0.2f, 0.6f, 0.2f);  // Темно-зеленая
-            Vector3 colorDesert = new Vector3(0.7f, 0.7f, 0.3f);  // Желтоватая сухая
-            Vector3 colorSnow = new Vector3(0.9f, 0.95f, 1.0f); // Слегка голубоватая для снега
+            Vector3 colorPlains = new Vector3(0.5f, 0.85f, 0.3f);
+            Vector3 colorForest = new Vector3(0.2f, 0.6f, 0.2f);
+            Vector3 colorDesert = new Vector3(0.75f, 0.72f, 0.28f);
+            Vector3 colorSnow = new Vector3(0.88f, 0.93f, 0.98f);
+            Vector3 colorTaiga = new Vector3(0.3f, 0.65f, 0.45f); // холодный лес
 
-            if (temp < 0.35f) return colorSnow;
-            if (temp > 0.65f && hum < 0.4f) return colorDesert;
+            // Базовый цвет: lerp от равнины к лесу по влажности
+            Vector3 base1 = Vector3.Lerp(colorPlains, colorForest, MathHelper.Clamp(hum * 2f, 0f, 1f));
 
-            // Плавный переход между лесом и равниной в зависимости от влажности
-            return Vector3.Lerp(colorPlains, colorForest, hum);
+            // Холодная сторона: lerp к снегу
+            float coldBlend = MathHelper.Clamp((0.38f - temp) / 0.18f, 0f, 1f); // плавно 0.38..0.20
+            Vector3 coldColor = Vector3.Lerp(colorTaiga, colorSnow, MathHelper.Clamp((0.30f - temp) / 0.15f, 0f, 1f));
+            Vector3 withCold = Vector3.Lerp(base1, coldColor, coldBlend);
+
+            // Жаркая сторона: lerp к пустыне
+            float hotBlend = MathHelper.Clamp((temp - 0.60f) / 0.15f, 0f, 1f) * MathHelper.Clamp(1f - hum * 2f, 0f, 1f);
+            return Vector3.Lerp(withCold, colorDesert, hotBlend);
         }
-
-
-
 
         public bool GenerateSpawnArea(int radius)
         {

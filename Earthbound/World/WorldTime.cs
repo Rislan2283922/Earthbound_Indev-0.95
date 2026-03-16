@@ -24,6 +24,7 @@ namespace EarthBound.World
         public float NextWeatherTarget { get; private set; } = 600.0f;
 
         public WeatherState CurrentWeatherState = WeatherState.Auto;
+        public float ManualIntensityOverride = -1f; // -1 = авто, 0..1 = ручное
 
         public void Update(float dt)
         {
