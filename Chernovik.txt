@@ -1,0 +1,70 @@
+        public void PlayFootstep(string material, Vector3 pos, float volume = 1.0f, float speed = 1.0f)
+        {
+            Console.WriteLine($"FOOTSTEP MAT = '{material}'");
+            if (!footstepLibrary.ContainsKey(material))
+{
+    Console.WriteLine($"[AUDIO-DEBUG] ERROR: Sound category '{material}' NOT FOUND in library!");
+    return;
+}
+
+var list = footstepLibrary[material];
+
+// Проверяем, не пустая ли папка
+if (list.Count == 0)
+{
+    Console.WriteLine($"[AUDIO-DEBUG] ERROR: Category '{material}' is empty (no .ogg files)!");
+    return;
+}
+            if (!footstepLibrary.ContainsKey(material)) return;
+            var list = footstepLibrary[material];
+            if (list.Count == 0) return;
+
+            string file = list[audioRnd.Next(list.Count)];
+            // Шаги по центру (true)
+            PlaySound(file, pos, 0.9f + (float)(audioRnd.NextDouble() * 0.2f), volume, speed, true);
+        }
+
+        public void PlayHitSound(string material, Vector3 pos)
+        {
+            if (!footstepLibrary.ContainsKey(material)) return;
+            var list = footstepLibrary[material];
+            string file = list[audioRnd.Next(list.Count)];
+            // Удар по центру (true)
+            PlaySound(file, pos, 1.2f, 0.4f, 1.0f, true);
+        }
+
+        public void PlayBreakSound(string material, Vector3 pos)
+        {
+            if (!footstepLibrary.ContainsKey(material)) return;
+            var list = footstepLibrary[material];
+            string file = list[audioRnd.Next(list.Count)];
+
+            // Разрушение по центру (true)
+            PlaySound(file, pos, 0.8f, 1.0f, 1.0f, true);
+            PlaySound(file, pos, 0.6f, 0.7f, 1.0f, true);
+            PlaySound(blockPlaceSound, pos, 1.5f, 0.5f, 1.0f, true);
+        }
+
+        public void PlayHoeSound(Vector3 pos, bool isFinished)
+        {
+            float pitch = isFinished ? 1.5f : 0.8f + (float)(new Random().NextDouble() * 0.3f);
+            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 1.0f, true);
+        }
+
+        public void PlayPlaceSound(BlockType type, Vector3 pos)
+        {
+            float pitch = 1.0f;
+            switch (type)
+            {
+                case BlockType.STONE:
+                case BlockType.COBBLESTONE: pitch = 0.9f; break;
+                case BlockType.PLANKS:
+                case BlockType.LOG: pitch = 0.8f; break;
+                case BlockType.GLASS: pitch = 1.4f; break;
+                case BlockType.GRASS: pitch = 1.1f; break;
+                case BlockType.SAND: pitch = 1.2f; break;
+            }
+            pitch += (float)(new Random().NextDouble() * 0.1f) - 0.05f;
+            // Установка по центру (true)
+            PlaySound(blockPlaceSound, pos, pitch, 0.8f, 1.0f, true);
+        }

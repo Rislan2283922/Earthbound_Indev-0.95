@@ -365,7 +365,8 @@ namespace EarthBound.Graphics
                         int idx = GetFreeParticleIndex();
 
                         // Exact position in the grid
-                        Vector3 gridPos = blockPos + new Vector3(0.5f) + new Vector3(dx, dy, dz) * step;
+                        // ФИКС ЦЕНТРА: blockPos это уже точный центр блока, смещение +0.5f не нужно
+                        Vector3 gridPos = blockPos + new Vector3(dx, dy, dz) * step;
 
                         // Particles fly outwards from the center of the block
                         Vector3 outwardDir = new Vector3(dx, dy, dz).Normalized();

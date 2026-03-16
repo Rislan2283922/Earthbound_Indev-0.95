@@ -108,20 +108,19 @@ namespace EarthBound.Audio
 
         public void PlayBucketSound(bool isFilling, Vector3 pos)
         {
-            // Меняем питч: набор воды -> низкий к высокому (имитируем питчем), вылив -> высокий к низкому
             float pitch = isFilling ? 0.7f : 1.3f;
-            PlaySound("assets/audio/sfx/water/01.ogg", pos, pitch, 1.0f, 5.0f);
+            PlaySound("assets/audio/sfx/water/01.ogg", pos, pitch, 1.0f, 5.0f, true);
         }
 
         public void PlayLavaSplash(Vector3 pos)
         {
-            PlaySound("assets/audio/sfx/lava/lava_splash.ogg", pos, 1.0f, 1.0f, 8.0f);
+            PlaySound("assets/audio/sfx/lava/lava_splash.ogg", pos, 1.0f, 1.0f, 8.0f); // 3D
         }
 
         public void PlaySteamSound(Vector3 pos)
         {
             int rnd = new Random().Next(1, 6);
-            PlaySound($"assets/audio/sfx/steam/0{rnd}.ogg", pos, 1.0f + (float)(new Random().NextDouble() * 0.2f - 0.1f), 0.8f, 10.0f);
+            PlaySound($"assets/audio/sfx/steam/0{rnd}.ogg", pos, 1.0f + (float)(new Random().NextDouble() * 0.2f - 0.1f), 0.8f, 10.0f); // 3D
         }
 
         // Вставь этот метод для обновления звука лавы:
@@ -330,9 +329,11 @@ namespace EarthBound.Audio
 
         // Play a random footstep for a material
         // изза огузка
+        // Play a random footstep for a material
         public void PlayFootstep(string material, Vector3 pos, float volume = 1.0f, float speed = 1.0f)
         {
             Console.WriteLine($"FOOTSTEP MAT = '{material}'");
+
             // Проверяем, существует ли такая категория вообще
             if (!footstepLibrary.ContainsKey(material))
             {
@@ -352,7 +353,9 @@ namespace EarthBound.Audio
             string file = list[audioRnd.Next(list.Count)];
             Console.WriteLine($"[AUDIO-DEBUG] Playing file '{file}' for category '{material}'");
 
-            PlaySound(file, pos, 0.9f + (float)(audioRnd.NextDouble() * 0.2f), volume, speed);
+            // ВОЗВРАЩАЕМ 3D ЗВУК (Убрали true в конце). 
+            // Передаем дистанцию 2.0f, чтобы создать мягкую сферу звука под ногами.
+            PlaySound(file, pos, 0.9f + (float)(audioRnd.NextDouble() * 0.2f), volume, 2.0f);
         }
 
         public void PlayHitSound(string material, Vector3 pos)
@@ -361,8 +364,8 @@ namespace EarthBound.Audio
             var list = footstepLibrary[material];
             string file = list[audioRnd.Next(list.Count)];
 
-            // Питч выше (1.2), громкость ниже (0.4)
-            PlaySound(file, pos, 1.2f, 0.4f, 1.0f);
+            // Питч выше (1.2), громкость ниже (0.4). Возвращаем 3D.
+            PlaySound(file, pos, 1.2f, 0.4f, 2.0f);
         }
 
         public void PlayBreakSound(string material, Vector3 pos)
@@ -372,18 +375,19 @@ namespace EarthBound.Audio
             var list = footstepLibrary[material];
             string file = list[audioRnd.Next(list.Count)];
 
-            // Слой 1: Громкий, нормальный питч
-            PlaySound(file, pos, 0.8f, 1.0f, 1.0f);
+            // Слой 1: Громкий, нормальный питч (Возвращаем 3D)
+            PlaySound(file, pos, 0.8f, 1.0f, 2.0f);
             // Слой 2: Чуть ниже питч для "баса" разрушения
-            PlaySound(file, pos, 0.6f, 0.7f, 1.0f);
+            PlaySound(file, pos, 0.6f, 0.7f, 2.0f);
             // Слой 3: Звук "чпок" (универсальный block place, но быстро), добавляет щелчок
-            PlaySound(blockPlaceSound, pos, 1.5f, 0.5f, 1.0f);
+            PlaySound(blockPlaceSound, pos, 1.5f, 0.5f, 2.0f);
         }
+
         public void PlayHoeSound(Vector3 pos, bool isFinished)
         {
             // Если закончили вспахивать - звук высокий (радостный), если в процессе - случайный низкий
             float pitch = isFinished ? 1.5f : 0.8f + (float)(new Random().NextDouble() * 0.3f);
-            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 1.0f);
+            PlaySound("assets/audio/sfx/garden/hoe.ogg", pos, pitch, 1.0f, 2.0f); // 3D
         }
 
 
@@ -405,12 +409,12 @@ namespace EarthBound.Audio
             // Random variation
             pitch += (float)(new Random().NextDouble() * 0.1f) - 0.05f;
 
-            PlaySound(blockPlaceSound, pos, pitch, 0.8f, 1.0f);
+            PlaySound(blockPlaceSound, pos, pitch, 0.8f, 2.0f); // 3D
         }
 
 
         // Core Play Method
-        public void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist)
+        public void PlaySound(string file, Vector3 pos, float pitch, float gain, float refDist, bool isCentered = false)
         {
             int buffer = GetBuffer(file);
             if (buffer == 0) return;
@@ -419,19 +423,32 @@ namespace EarthBound.Audio
 
             float finalGain = gain * Settings.SoundVolume;
             Console.WriteLine($"GAIN DEBUG: gain={gain} SettingsVolume={Settings.SoundVolume} final={finalGain}");
-
             AL.Source(source, ALSourcei.Buffer, buffer);
-            // ПРИНУДИТЕЛЬНО ОТКЛЮЧАЕМ ЛУПИНГ ДЛЯ ОБЫЧНЫХ ЗВУКОВ
             AL.Source(source, ALSourceb.Looping, false);
-            AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
             AL.Source(source, ALSourcef.Pitch, pitch);
             AL.Source(source, ALSourcef.Gain, finalGain);
 
-            // Attenuation 
-            // была небольшая ебля с звуками шагов костыль мелкий но кому не похуй 
-            AL.Source(source, ALSourcef.ReferenceDistance, 6.0f);
-            AL.Source(source, ALSourcef.MaxDistance, 40.0f);
-            AL.Source(source, ALSourcef.RolloffFactor, 0.4f);
+            if (isCentered)
+            {
+                // Звук от первого лица (играет прямо в ушах, не перепрыгивает)
+                AL.Source(source, ALSourceb.SourceRelative, true);
+                AL.Source(source, ALSource3f.Position, 0, 0, 0);
+                AL.Source(source, ALSourcef.RolloffFactor, 0.0f); // Не затухает от дистанции
+            }
+            else
+            {
+                // Честный 3D звук
+                AL.Source(source, ALSourceb.SourceRelative, false);
+                AL.Source(source, ALSource3f.Position, pos.X, pos.Y, pos.Z);
+
+                // ФИКС СКАЧКОВ В УШАХ: 
+                // Задаем ReferenceDistance. Внутри этого радиуса (например 2.0f) звук считается "вплотную" 
+                // и не пытается так агрессивно прыгать по левому/правому каналу при поворотах головы.
+                AL.Source(source, ALSourcef.ReferenceDistance, refDist > 0 ? refDist : 1.0f);
+                AL.Source(source, ALSourcef.MaxDistance, 40.0f);
+                AL.Source(source, ALSourcef.RolloffFactor, 0.8f); // Чуть смягчили затухание
+            }
+
             int err = (int)AL.GetError();
             AL.SourcePlay(source);
             Console.WriteLine($"AL error: {err}");

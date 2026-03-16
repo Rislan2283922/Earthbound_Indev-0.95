@@ -861,7 +861,14 @@ namespace EarthBound
 
                         // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
                         camera.Update(KeyboardState, MouseState, args, world, false);
-                        audio.UpdateListener(camera.position, camera.Front, Vector3.UnitY);
+
+                        // Правильный математический расчет вектора "Макушки" (Up) для 3D эмбиента
+                        Vector3 camRight = Vector3.Normalize(Vector3.Cross(camera.Front, Vector3.UnitY));
+                        if (camRight.LengthSquared < 0.001f) camRight = Vector3.UnitX; // Защита от NaN, если смотрим строго вниз
+                        Vector3 camUp = Vector3.Normalize(Vector3.Cross(camRight, camera.Front));
+
+                        // Поднимаем уши на уровень глаз! (иначе звук ручьев будет казаться выше нас)
+                        audio.UpdateListener(camera.GetEyePosition(), camera.Front, camUp);
 
                         Vector3 headPos = camera.GetEyePosition();
                         int headSunLight = world.GetSunLight((int)headPos.X, (int)headPos.Y, (int)headPos.Z);
@@ -887,12 +894,21 @@ namespace EarthBound
                         if (camera.JustLanded)
                         {
                             camera.JustLanded = false;
-                            Vector3 below = camera.position - Vector3.UnitY * 1.6f;
-                            BlockType bLand = world.GetBlock(below);
-                            if (bLand != BlockType.AIR)
+
+                            // Если зажат пробел, мы УЖЕ подпрыгнули на долю блока. 
+                            // Проверяем прямо под ногами (-0.1f), а если там воздух — проверяем ниже (-1.1f)
+                            Vector3 checkPos = camera.position - new Vector3(0, 0.1f, 0);
+                            BlockType bLand = world.GetBlock(checkPos);
+
+                            if (bLand == BlockType.AIR || bLand == BlockType.WATER || bLand == BlockType.FIRE)
+                            {
+                                checkPos = camera.position - new Vector3(0, 1.1f, 0);
+                                bLand = world.GetBlock(checkPos);
+                            }
+
+                            if (bLand != BlockType.AIR && bLand != BlockType.WATER)
                             {
                                 string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(bLand).SoundCategory;
-                                // БЫЛО 1.0f (орало), СТАЛО 0.5f (тихий глухой удар)
                                 audio.PlayFootstep(mat, camera.position, 0.5f, 1.2f);
                             }
                         }
@@ -903,8 +919,8 @@ namespace EarthBound
                             nextStepDistance = camera.WalkDistance + 1.5f;
                             feetInWater = world.IsWater(camera.position.X, camera.position.Y - 0.5f, camera.position.Z);
 
-                            // СДВИГАЕМ ЗВУК К НОГАМ, ЧТОБЫ OPENAL НЕ СОШЕЛ С УМА!
-                            Vector3 feetPos = camera.position - new Vector3(0, 1.6f, 0);
+                            // Убираем костыль! camera.position — это УЖЕ координаты ног. Если вычесть 1.6, звук играл глубоко под землей.
+                            Vector3 feetPos = camera.position;
 
                             if (feetInWater)
                             {
@@ -1103,25 +1119,26 @@ namespace EarthBound
 
                                     breakingTimer += dt * speedMultiplier;
                                     // --- ЧАСТИЦЫ ПРЯМО ВО ВРЕМЯ ЛОМАНИЯ БЛОКА ---
-                                    if (new Random().NextDouble() < 0.35) // Шанс увеличен с 12% до 35%
+                                    if (new Random().NextDouble() < 0.35)
                                     {
                                         int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                         Vector3 blockColor = Vector3.One;
 
                                         if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
 
-                                        // Снижен отступ с 0.55f до 0.3f, чтобы партиклы липли к блоку
-                                        Vector3 spawnPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f)
-                                                           + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.3f;
+                                        // ФИКС ЦЕНТРА: Убрали + 0.5f
+                                        Vector3 spawnPos = new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z)
+                                                           + new Vector3(hit.FaceNormal.X, hit.FaceNormal.Y, hit.FaceNormal.Z) * 0.5f;
 
-                                        particleEmitter.EmitDebris(spawnPos, layer, blockColor, 3); // Выпускаем 3 частицы за раз вместо 1
+                                        particleEmitter.EmitDebris(spawnPos, layer, blockColor, 3);
                                     }
 
                                     hitSoundTimer -= dt;
                                     if (hitSoundTimer <= 0)
                                     {
                                         string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
-                                        Vector3 hitPos = new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f);
+                                        // ФИКС ЦЕНТРА: Убрали + 0.5f
+                                        Vector3 hitPos = new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z);
                                         audio.PlayHitSound(mat, hitPos);
                                         hitSoundTimer = 0.25f;
                                     }
@@ -1135,19 +1152,17 @@ namespace EarthBound
                                             if (data == 0) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y + 1, hit.BlockPos.Z, BlockType.AIR);
                                             else if (data == 1) world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y - 1, hit.BlockPos.Z, BlockType.AIR);
                                         }
-                                        // Читаем стадию роста ДО удаления блока!
                                         byte wData = 0;
-                                        if (targetType == BlockType.WHEAT_BLOCK)
-                                        {
-                                            wData = world.GetBlockData(hit.BlockPos);
-                                        }
+                                        if (targetType == BlockType.WHEAT_BLOCK) wData = world.GetBlockData(hit.BlockPos);
 
                                         // --- BLOCK BREAK PARTICLES ---
                                         int layer = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).GetTextureLayer(Faces.FRONT, 0);
                                         Vector3 blockColor = Vector3.One;
                                         if (targetType == BlockType.GRASS || targetType == BlockType.LEAVES) blockColor = new Vector3(0.4f, 0.8f, 0.3f);
 
-                                        particleEmitter.EmitBlockBreak(new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z), layer, blockColor);
+                                        // ФИКС ЦЕНТРА: Передаем точные координаты без смещений
+                                        Vector3 exactCenter = new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z);
+                                        particleEmitter.EmitBlockBreak(exactCenter, layer, blockColor);
 
                                         // ТЕПЕРЬ УДАЛЯЕМ БЛОК
                                         world.SetBlock(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z, BlockType.AIR);
@@ -1164,11 +1179,7 @@ namespace EarthBound
                                         else if (targetType == BlockType.GRASS || targetType == BlockType.FARMLAND)
                                         {
                                             dropType = BlockType.DIRT;
-                                            // 10% chance to drop a wheat seed from grass
-                                            if (new Random().NextDouble() < 0.1)
-                                            {
-                                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, 1);
-                                            }
+                                            if (new Random().NextDouble() < 0.1) world.SpawnItem(exactCenter, BlockType.WHEAT_SEED, 1);
                                         }
                                         else if (targetType == BlockType.LEAVES)
                                         {
@@ -1180,7 +1191,6 @@ namespace EarthBound
                                         {
                                             if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
                                         }
-                                        // --- HARVESTING WHEAT ---
                                         else if (targetType == BlockType.WHEAT_BLOCK)
                                         {
                                             int growth = wData & 0x07;
@@ -1188,33 +1198,21 @@ namespace EarthBound
 
                                             if (visualGrowth == 4)
                                             {
-                                                // 4-я стадия (Максимальная)
-                                                dropType = BlockType.WHEAT_EAR;
-                                                dropCount = new Random().Next(6, 13); // 6-12 шт (13 не включается)
-                                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                                                dropType = BlockType.WHEAT_EAR; dropCount = new Random().Next(6, 13);
+                                                world.SpawnItem(exactCenter, BlockType.WHEAT_SEED, new Random().Next(1, 3));
                                             }
                                             else if (visualGrowth == 3)
                                             {
-                                                // 3-я стадия
-                                                dropType = BlockType.WHEAT_EAR;
-                                                dropCount = new Random().Next(4, 8); // 4-7 шт
-                                                world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), BlockType.WHEAT_SEED, new Random().Next(1, 3));
+                                                dropType = BlockType.WHEAT_EAR; dropCount = new Random().Next(4, 8);
+                                                world.SpawnItem(exactCenter, BlockType.WHEAT_SEED, new Random().Next(1, 3));
                                             }
-                                            else
-                                            {
-                                                // Не доросла
-                                                dropType = BlockType.WHEAT_SEED;
-                                                dropCount = 1;
-                                            }
+                                            else { dropType = BlockType.WHEAT_SEED; dropCount = 1; }
                                         }
 
-                                        if (dropType != BlockType.AIR)
-                                        {
-                                            world.SpawnItem(new Vector3(hit.BlockPos.X + 0.5f, hit.BlockPos.Y + 0.5f, hit.BlockPos.Z + 0.5f), dropType, dropCount);
-                                        }
+                                        if (dropType != BlockType.AIR) world.SpawnItem(exactCenter, dropType, dropCount);
 
                                         string mat = EarthBound.World.Blocks.BlocksManager.GetBlock(targetType).SoundCategory;
-                                        audio.PlayBreakSound(mat, new Vector3(hit.BlockPos.X, hit.BlockPos.Y, hit.BlockPos.Z));
+                                        audio.PlayBreakSound(mat, exactCenter);
 
                                         isBreaking = false;
                                         breakingTimer = 0;
