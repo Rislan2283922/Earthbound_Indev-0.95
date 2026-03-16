@@ -23,6 +23,8 @@ namespace EarthBound.World
         public Vector2i Coord;
         public Vector3 Position;
         public Box3 AABB;
+        public int PoolSlotSolid = -1;
+        public int PoolSlotWater = -1;
 
         // Now storing compressed uints instead of heavy Vertex structs
         private uint[] solidVertexData;
@@ -469,89 +471,62 @@ namespace EarthBound.World
 
         public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
-        public void UploadBuffers()
+        public void UploadBuffers(WorldClass world)
         {
             lock (meshLock)
             {
                 HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
-                // Помечаем чанк как имеющий прозрачный меш если есть ЛЮБЫЕ прозрачные блоки
-                // (вода, лёд, стекло, лава)
                 HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
 
-                // Empty VAO is required by OpenGL for SSBO
-                if (dummyVAO == null)
-                {
-                    dummyVAO = new VAO();
-                }
-
+                // Загружаем Solid
                 if (HasSolidMesh)
                 {
-                    if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
-                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-                    GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.StaticDraw);
-
-                    if (iboSolid == null) iboSolid = new IBO(new List<uint>(solidIndexData));
-                    else iboSolid.UpdateData(new List<uint>(solidIndexData));
+                    if (PoolSlotSolid == -1) PoolSlotSolid = world.GeoPoolSolid.AllocateSlot(solidVertexData, solidIndexData);
+                    else world.GeoPoolSolid.UpdateSlot(PoolSlotSolid, solidVertexData, solidIndexData);
+                }
+                else if (PoolSlotSolid != -1)
+                {
+                    world.GeoPoolSolid.FreeSlot(PoolSlotSolid);
+                    PoolSlotSolid = -1;
                 }
 
+                // Загружаем Water
                 if (HasWaterMesh)
                 {
-                    if (ssboWater == -1) ssboWater = GL.GenBuffer();
-                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-                    GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.StaticDraw);
+                    if (PoolSlotWater == -1) PoolSlotWater = world.GeoPoolWater.AllocateSlot(waterVertexData, waterIndexData);
+                    else world.GeoPoolWater.UpdateSlot(PoolSlotWater, waterVertexData, waterIndexData);
+                }
+                else if (PoolSlotWater != -1)
+                {
+                    world.GeoPoolWater.FreeSlot(PoolSlotWater);
+                    PoolSlotWater = -1;
+                }
 
-                    if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
-                    else iboWater.UpdateData(new List<uint>(waterIndexData));
-
-                    HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
-                    if (HasModelMesh)
+                // Логику моделей (modelVAO) пока оставляем как есть, их мало.
+                HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
+                if (HasModelMesh)
+                {
+                    if (modelVAO == null)
                     {
-                        if (modelVAO == null)
-                        {
-                            modelVAO = new VAO(); modelVAO.Bind();
-                            modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
-                            modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
-                            modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
-                            modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
-                            modelIBO = new IBO(threadModelIndices);
-                            modelVAO.Unbind();
-                        }
-                        else
-                        {
-                            modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
-                            modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
-                            modelIBO.UpdateData(threadModelIndices);
-                        }
-                        modelIndexCount = threadModelIndices.Count;
-
+                        modelVAO = new VAO(); modelVAO.Bind();
+                        modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
+                        modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
+                        modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
+                        modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
+                        modelIBO = new IBO(threadModelIndices);
+                        modelVAO.Unbind();
                     }
+                    else
+                    {
+                        modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
+                        modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
+                        modelIBO.UpdateData(threadModelIndices);
+                    }
+                    modelIndexCount = threadModelIndices.Count;
                 }
             }
         }
 
-        public void RenderSolid(ShaderProgram program)
-        {
-            if (!HasSolidMesh || ssboSolid == -1) return;
-
-            GL.Uniform3(GL.GetUniformLocation(program.ID, "chunkPos"), Position);
-            GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, ssboSolid);
-
-            dummyVAO.Bind();
-            iboSolid.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, solidIndexData.Length, DrawElementsType.UnsignedInt, 0);
-        }
-
-        public void RenderWater(ShaderProgram program)
-        {
-            if (!HasWaterMesh || ssboWater == -1) return;
-
-            GL.Uniform3(GL.GetUniformLocation(program.ID, "chunkPos"), Position);
-            GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, ssboWater);
-
-            dummyVAO.Bind();
-            iboWater.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, waterIndexData.Length, DrawElementsType.UnsignedInt, 0);
-        }
             public void RenderModels(ShaderProgram program)
         {
             if (!HasModelMesh || modelVAO == null) return;

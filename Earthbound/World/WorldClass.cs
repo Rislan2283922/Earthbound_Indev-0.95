@@ -23,7 +23,11 @@ namespace EarthBound.World
     }
 
     public class WorldClass
-    {
+    { 
+        // спасение фпс мб 
+        public UnifiedGeometryPool GeoPoolSolid;
+        public UnifiedGeometryPool GeoPoolWater;
+
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private float lavaTimer = 0.0f;
@@ -64,6 +68,11 @@ namespace EarthBound.World
             this.worldName = worldName;
             lighting = new LightingEngine(this);
             Generator = new TerrainGenerator(seed);
+
+            // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
+            // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
+            GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
+            GeoPoolWater = new UnifiedGeometryPool(1024, 40000, 60000);
         }
 
 
@@ -240,7 +249,7 @@ namespace EarthBound.World
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
-                c.UploadBuffers();
+                c.UploadBuffers(this);
             }
         }
 
@@ -258,7 +267,7 @@ namespace EarthBound.World
             int uploadsThisFrame = 0;
             while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
-                readyChunk.UploadBuffers();
+                readyChunk.UploadBuffers(this);
                 uploadsThisFrame++;
             }
 
@@ -336,6 +345,32 @@ namespace EarthBound.World
                         System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                     }
                 });
+                // --- УДАЛЕНИЕ СТАРЫХ ЧАНКОВ (ОСВОБОЖДЕНИЕ ПУЛА) ---
+                List<Vector2i> toRemove = new List<Vector2i>();
+                // Удаляем чанки, которые на 2 чанка дальше, чем RenderDistance
+                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
+                unloadDistSq *= unloadDistSq;
+
+                foreach (var kvp in Chunks)
+                {
+                    float dx = playerPos.X - (kvp.Value.Position.X + 8f);
+                    float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
+                    if (dx * dx + dz * dz > unloadDistSq)
+                    {
+                        toRemove.Add(kvp.Key);
+                    }
+                }
+
+                foreach (var coord in toRemove)
+                {
+                    if (Chunks.TryRemove(coord, out Chunk c))
+                    {
+                        // Освобождаем место в видеокарте для новых чанков!
+                        if (c.PoolSlotSolid != -1) GeoPoolSolid.FreeSlot(c.PoolSlotSolid);
+                        if (c.PoolSlotWater != -1) GeoPoolWater.FreeSlot(c.PoolSlotWater);
+                        if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
+                    }
+                }
             }
         }
 
@@ -908,51 +943,44 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
+
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            // 1. Собираем только те чанки, что попали в камеру (Frustum)
             _visibleSolid.Clear();
 
-            _visibleSolid.Clear();
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasSolidMesh) continue;
+                if (!c.HasSolidMesh || c.PoolSlotSolid == -1) continue;
 
-                float centerX = c.Position.X + 8f;
-                float centerZ = c.Position.Z + 8f;
-                float dx = camPos.X - centerX;
-                float dz = camPos.Z - centerZ;
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                // Y-culling: чанк высотой 256, но рендерим только если
-                // его "активная зона" пересекается с видимым диапазоном игрока
-                // Не рендерим то что гарантированно выше или ниже взгляда+буфер
                 float camY = camPos.Y;
-                if (c.MaxSolidY < camY - 40f) continue;  // всё ниже горизонта игрока
-                if (c.MinSolidY > camY + 60f) continue;  // всё выше (высокие горы за спиной не важны)
+                if (c.MaxSolidY < camY - 40f) continue;
+                if (c.MinSolidY > camY + 60f) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
+                {
                     _visibleSolid.Add(c);
+                }
             }
 
-            // 2. OCCLUSION CULLING: Сортировка Front-to-Back.
-            // Рендерим от ближних к дальним. Видеокарта сама отсечет невидимые блоки за стенами.
-            _visibleSolid.Sort((a, b) => {
-                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
-                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
-                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return distA.CompareTo(distB);
-            });
+            // БИНДИМ ЕДИНЫЙ БУФЕР ОДИН РАЗ! (Это убирает 99% лагов)
+            GeoPoolSolid.BindBuffers();
+            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
 
-            // 3. Финальный рендер
+            // БЫСТРЫЙ ЦИКЛ ОТРИСОВКИ
             foreach (var c in _visibleSolid)
             {
-                c.RenderSolid(shader);
+                // Передаем позицию чанка и сразу рисуем его кусок из мега-буфера
+                GL.Uniform3(chunkPosLoc, c.Position);
+                GeoPoolSolid.DrawSlot(c.PoolSlotSolid);
             }
-            // Рендер 3D моделей БЕЗ сжатия SSBO
+
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
             foreach (var c in _visibleSolid)
             {
@@ -973,33 +1001,30 @@ namespace EarthBound.World
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasTransparentMesh) continue;
+                if (!c.HasWaterMesh || c.PoolSlotWater == -1) continue;
 
-                float centerX = c.Position.X + 8f;
-                float centerZ = c.Position.Z + 8f;
-                float dx = camPos.X - centerX;
-                float dz = camPos.Z - centerZ;
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
+                if (dx * dx + dz * dz > maxDistSq) continue;
 
-                if ((dx * dx + dz * dz) > maxDistSq) continue;
-
-                if (viewFrustum.Intersects(c.AABB))
-                {
-                    visibleChunks.Add(c);
-                }
+                if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
             }
 
-            // Прозрачные чанки ВСЕГДА сортируем от ДАЛЬНИХ к БЛИЖНИМ (Back-to-Front)
             visibleChunks.Sort((a, b) => {
                 float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
                               (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
                               (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return distB.CompareTo(distA); // Обратная сортировка
+                return distB.CompareTo(distA);
             });
+
+            GeoPoolWater.BindBuffers();
+            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
 
             foreach (var c in visibleChunks)
             {
-                c.RenderWater(shader);
+                GL.Uniform3(chunkPosLoc, c.Position);
+                GeoPoolWater.DrawSlot(c.PoolSlotWater);
             }
         }
 
