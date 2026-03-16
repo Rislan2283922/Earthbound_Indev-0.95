@@ -2120,6 +2120,8 @@ namespace EarthBound
                 // --- РЕНДЕР ПОГОДЫ ---
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 weatherRenderer.UpdateMesh(world, camera.position);
+                weatherRenderer.Update((float)UpdateTime, world, camera.position, worldTime);
+                weatherRenderer.UpdateRainSplashes((float)UpdateTime, world, camera.position, particleEmitter, worldTime);
                 weatherRenderer.Render(weatherShader, camera, worldTime, (float)TimeSinceStart());
 
                 // Disable SSBO mode for clouds, outlines and everything else

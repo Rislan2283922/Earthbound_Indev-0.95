@@ -8,178 +8,352 @@ namespace EarthBound.Graphics
 {
     internal class WeatherRenderer
     {
-        private VAO vao;
-        private VBO vbo;
-        private int rainVertexCount = 0;
-        private int snowVertexCount = 0;
+        // ---- GPU буфер (7 float/vertex: pos xyz, uv xy, alpha, seed) ----
+        private int vaoId, vboId;
 
         public Texture TexRain;
         public Texture TexSnow;
 
-        private Vector2i lastPlayerGrid = new Vector2i(int.MaxValue, int.MaxValue);
-        private int forceUpdateTimer = 0;
-
-        private List<float> rainVerts = new List<float>();
-        private List<float> snowVerts = new List<float>();
         private Random rnd = new Random();
+
+        // ---- Партикл-данные (CPU) ----
+        private struct WParticle
+        {
+            public Vector3 Pos;
+            public float Seed;      // уникальная фаза для анимации
+            public float Age;       // 0..1
+            public bool IsSnow;
+        }
+
+        private const int MAX_RAIN = 1800;
+        private const int MAX_SNOW = 900;
+        private WParticle[] rain = new WParticle[MAX_RAIN];
+        private WParticle[] snow = new WParticle[MAX_SNOW];
+        private int rainCount = 0, snowCount = 0;
+
+        // Spawn radius вокруг игрока
+        private const float SPAWN_R = 22f;
+        private const float SPAWN_H_ABOVE = 28f; // откуда начинают падать
+        private const float RAIN_LIFE = 1.2f;   // сек до земли
+        private const float SNOW_LIFE = 4.5f;   // снег медленный
+
+        // Размер quad-а
+        private const float RAIN_W = 0.04f, RAIN_H = 0.55f;
+        private const float SNOW_W = 0.18f, SNOW_H = 0.18f;
+
+        // Буфер вершин: 4 верт × (3+2+1+1) float = 28 float на партикл, 6 индексов
+        private float[] verts = new float[(MAX_RAIN + MAX_SNOW) * 4 * 7];
+        private uint[] idxBuf;
+
+        private int iboId;
+
+        // Для сплэшей дождя
+        private float rainSplashTimer = 0f;
+        private const float RAIN_SPLASH_INTERVAL = 0.045f;
+        private const int RAIN_SPLASH_COUNT = 3;
+        private const int RAIN_SPLASH_RADIUS = 14;
 
         public WeatherRenderer()
         {
-            vao = new VAO();
-            vao.Bind();
-            vbo = new VBO(new List<Vector2>()); // Placeholder, will be overwritten
+            TexRain = new Texture("textures/environment/rain.png");
+            TexSnow = new Texture("textures/environment/snow.png");
 
-            // 7 floats per vertex: 3 Pos, 2 UV, 1 Alpha, 1 RandomSeed
+            // Заполняем индексный буфер один раз
+            int total = MAX_RAIN + MAX_SNOW;
+            idxBuf = new uint[total * 6];
+            for (uint i = 0, v = 0; i < total; i++, v += 4)
+            {
+                idxBuf[i * 6 + 0] = v; idxBuf[i * 6 + 1] = v + 1; idxBuf[i * 6 + 2] = v + 2;
+                idxBuf[i * 6 + 3] = v + 2; idxBuf[i * 6 + 4] = v + 3; idxBuf[i * 6 + 5] = v;
+            }
+
+            vaoId = GL.GenVertexArray();
+            GL.BindVertexArray(vaoId);
+
+            vboId = GL.GenBuffer();
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vboId);
+            GL.BufferData(BufferTarget.ArrayBuffer, verts.Length * sizeof(float), IntPtr.Zero, BufferUsageHint.DynamicDraw);
+
+            iboId = GL.GenBuffer();
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, iboId);
+            GL.BufferData(BufferTarget.ElementArrayBuffer, idxBuf.Length * sizeof(uint), idxBuf, BufferUsageHint.StaticDraw);
+
             int stride = 7 * sizeof(float);
+            // aPosition
             GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, stride, 0);
             GL.EnableVertexAttribArray(0);
-
+            // aTexCoord
             GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, stride, 3 * sizeof(float));
             GL.EnableVertexAttribArray(1);
-
+            // aAlpha
             GL.VertexAttribPointer(2, 1, VertexAttribPointerType.Float, false, stride, 5 * sizeof(float));
             GL.EnableVertexAttribArray(2);
-
-            // New attribute for Random Seed
+            // aSeed
             GL.VertexAttribPointer(3, 1, VertexAttribPointerType.Float, false, stride, 6 * sizeof(float));
             GL.EnableVertexAttribArray(3);
 
-            vao.Unbind();
-
-            TexRain = new Texture("textures/environment/rain.png");
-            TexSnow = new Texture("textures/environment/snow.png");
+            GL.BindVertexArray(0);
         }
 
-        public void UpdateMesh(WorldClass world, Vector3 playerPos)
+        // Вызывается каждый кадр из Game.cs
+        public void Update(float dt, WorldClass world, Vector3 playerPos, WorldTime time)
         {
-            Vector2i currentGrid = new Vector2i((int)MathF.Floor(playerPos.X), (int)MathF.Floor(playerPos.Z));
+            if (time.RainIntensity < 0.01f) { rainCount = 0; snowCount = 0; return; }
 
-            forceUpdateTimer++;
-            // Rebuild mesh when player moves OR periodically to spawn weather while standing still
-            if (currentGrid == lastPlayerGrid && forceUpdateTimer < 30) return;
+            float temp = world.Generator.GetTemperature(playerPos.X, playerPos.Z);
+            bool doSnow = temp < 0.35f;
 
-            lastPlayerGrid = currentGrid;
-            forceUpdateTimer = 0;
+            float intensity = time.RainIntensity;
 
-            rainVerts.Clear();
-            snowVerts.Clear();
-
-            int radius = 24;
-            float cloudHeight = 140.0f;
-
-            for (int x = -radius; x <= radius; x++)
+            if (doSnow)
             {
-                for (int z = -radius; z <= radius; z++)
+                UpdateSnow(dt, world, playerPos, intensity);
+                rainCount = 0;
+            }
+            else
+            {
+                UpdateRain(dt, world, playerPos, intensity);
+                snowCount = 0;
+            }
+        }
+
+        private void UpdateRain(float dt, WorldClass world, Vector3 playerPos, float intensity)
+        {
+            // Двигаем живые
+            int alive = 0;
+            for (int i = 0; i < rainCount; i++)
+            {
+                rain[i].Age += dt / RAIN_LIFE;
+                if (rain[i].Age >= 1f) continue; // мёртвый
+                rain[alive++] = rain[i];
+            }
+            rainCount = alive;
+
+            // Спауним новые
+            int want = (int)(MAX_RAIN * intensity);
+            int toSpawn = Math.Max(0, want - rainCount);
+            toSpawn = Math.Min(toSpawn, 60); // не больше 60 за кадр
+
+            for (int i = 0; i < toSpawn && rainCount < MAX_RAIN; i++)
+            {
+                float ox = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
+                float oz = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
+                float px = playerPos.X + ox;
+                float pz = playerPos.Z + oz;
+                float py = playerPos.Y + SPAWN_H_ABOVE;
+
+                int groundY = world.GetHighestSolidBlockY((int)px, (int)pz);
+
+                rain[rainCount++] = new WParticle
                 {
-                    // Organic distribution: 30 percent chance to spawn a weather column here
-                    if (rnd.NextDouble() > 0.3) continue;
-
-                    int wx = currentGrid.X + x;
-                    int wz = currentGrid.Y + z;
-
-                    int groundY = world.GetHighestSolidBlockY(wx, wz);
-                    if (groundY >= cloudHeight || groundY < playerPos.Y - 40.0f) continue;
-
-                    float renderTopY = MathF.Min(cloudHeight, playerPos.Y + 45.0f);
-                    if (renderTopY <= groundY) continue;
-
-                    float vLen = (renderTopY - groundY) / 4.0f;
-                    float temp = world.Generator.GetTemperature(wx, wz);
-                    bool isSnow = temp < 0.35f;
-
-                    // Generate a random seed for this specific column to desync animations in the shader
-                    float randSeed = (float)rnd.NextDouble();
-
-                    if (isSnow)
-                    {
-                        AddWeatherCross(snowVerts, wx - 0.5f, groundY, wz - 0.5f, wx + 0.5f, renderTopY, wz + 0.5f, vLen, randSeed);
-                    }
-                    else
-                    {
-                        AddWeatherCross(rainVerts, wx - 0.5f, groundY, wz - 0.5f, wx + 0.5f, renderTopY, wz + 0.5f, vLen, randSeed);
-                    }
-                }
+                    Pos = new Vector3(px, py, pz),
+                    Seed = (float)rnd.NextDouble(),
+                    Age = (float)rnd.NextDouble() * 0.3f, // немного рассинхрон
+                    IsSnow = false
+                };
             }
+        }
 
-            rainVertexCount = rainVerts.Count / 7;
-            snowVertexCount = snowVerts.Count / 7;
-
-            List<float> allVerts = new List<float>(rainVerts);
-            allVerts.AddRange(snowVerts);
-
-            if (allVerts.Count > 0)
+        private void UpdateSnow(float dt, WorldClass world, Vector3 playerPos, float intensity)
+        {
+            int alive = 0;
+            for (int i = 0; i < snowCount; i++)
             {
-                vao.Bind();
-                GL.BindBuffer(BufferTarget.ArrayBuffer, vbo.ID);
-                GL.BufferData(BufferTarget.ArrayBuffer, allVerts.Count * sizeof(float), allVerts.ToArray(), BufferUsageHint.DynamicDraw);
-                vao.Unbind();
+                snow[i].Age += dt / SNOW_LIFE;
+                if (snow[i].Age >= 1f) continue;
+                snow[alive++] = snow[i];
+            }
+            snowCount = alive;
+
+            int want = (int)(MAX_SNOW * intensity);
+            int toSpawn = Math.Max(0, want - snowCount);
+            toSpawn = Math.Min(toSpawn, 30);
+
+            for (int i = 0; i < toSpawn && snowCount < MAX_SNOW; i++)
+            {
+                float ox = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
+                float oz = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
+                snow[snowCount++] = new WParticle
+                {
+                    Pos = new Vector3(playerPos.X + ox, playerPos.Y + SPAWN_H_ABOVE, playerPos.Z + oz),
+                    Seed = (float)rnd.NextDouble(),
+                    Age = (float)rnd.NextDouble(),
+                    IsSnow = true
+                };
             }
         }
 
-        private void AddWeatherCross(List<float> verts, float x1, float yBot, float z1, float x2, float yTop, float z2, float vLen, float randSeed)
+        // Сплэши дождя — вызывается из Game.cs
+        public void UpdateRainSplashes(float dt, WorldClass world, Vector3 playerPos, ParticleEmitter emitter, WorldTime time)
         {
-            // First plane
-            AddQuad(verts, x1, yBot, z1, x2, yTop, z2, vLen, randSeed);
-            // Second plane
-            AddQuad(verts, x1, yBot, z2, x2, yTop, z1, vLen, randSeed);
+            if (time.RainIntensity < 0.05f) return;
+            float temp = world.Generator.GetTemperature(playerPos.X, playerPos.Z);
+            if (temp < 0.35f) return;
+
+            rainSplashTimer -= dt;
+            if (rainSplashTimer > 0f) return;
+            rainSplashTimer = RAIN_SPLASH_INTERVAL;
+
+            int spawned = 0, attempts = 0;
+            while (spawned < RAIN_SPLASH_COUNT && attempts < 18)
+            {
+                attempts++;
+                float ox = ((float)rnd.NextDouble() - 0.5f) * RAIN_SPLASH_RADIUS * 2f;
+                float oz = ((float)rnd.NextDouble() - 0.5f) * RAIN_SPLASH_RADIUS * 2f;
+                int wx = (int)(playerPos.X + ox);
+                int wz = (int)(playerPos.Z + oz);
+                int gY = world.GetHighestSolidBlockY(wx, wz);
+                if (gY < playerPos.Y - 25 || gY > playerPos.Y + 5) continue;
+                emitter.EmitRainSplash(new Vector3(wx + (float)rnd.NextDouble(), gY + 1.01f, wz + (float)rnd.NextDouble()));
+                spawned++;
+            }
         }
 
-        private void AddQuad(List<float> verts, float x1, float yBot, float z1, float x2, float yTop, float z2, float vLen, float randSeed)
-        {
-            // Format: X, Y, Z, U, V, Alpha, RandomSeed
-            // Set bottom alpha to 0.4f so it doesn't instantly disappear at eye level
-            verts.AddRange(new float[] { x1, yBot, z1, 0, vLen, 0.4f, randSeed });
-            verts.AddRange(new float[] { x2, yBot, z2, 1, vLen, 0.4f, randSeed });
-            verts.AddRange(new float[   ] { x2, yTop, z2, 1, 0, 1.0f, randSeed });
-
-            verts.AddRange(new float[] { x2, yTop, z2, 1, 0, 1.0f, randSeed });
-            verts.AddRange(new float[] { x1, yTop, z1, 0, 0, 1.0f, randSeed });
-            verts.AddRange(new float[] { x1, yBot, z1, 0, vLen, 0.4f, randSeed });
-        }
+        // Устарело — оставляем пустым чтобы не ломать Game.cs если там ещё вызывается
+        public void UpdateMesh(WorldClass world, Vector3 playerPos) { }
 
         public void Render(ShaderProgram shader, Camera cam, WorldTime time, float realTime)
         {
-            if (time.RainIntensity <= 0.01f) return;
+            if (time.RainIntensity < 0.01f) return;
+            int total = rainCount + snowCount;
+            if (total == 0) return;
+
+            // Матрица вида — берём правый и верхний векторы для биллбордов
+            Matrix4 view = cam.GetViewMatrix();
+            Vector3 camRight = new Vector3(view.Row0.X, view.Row1.X, view.Row2.X);
+            Vector3 camUp = new Vector3(view.Row0.Y, view.Row1.Y, view.Row2.Y);
+            Vector3 camFront = Vector3.Cross(camRight, camUp); // для дождя — наклон
+
+            int ptr = 0;
+            int drawnRain = 0, drawnSnow = 0;
+
+            // ---- ДОЖДЬ ----
+            for (int i = 0; i < rainCount; i++)
+            {
+                ref WParticle p = ref rain[i];
+                float t = p.Age; // 0..1
+
+                // Падение вниз с лёгким сдвигом (wind)
+                float windX = MathF.Sin(p.Seed * 6.28f) * 1.5f;
+                Vector3 pos = p.Pos + new Vector3(windX * t, -SPAWN_H_ABOVE * t, windX * 0.5f * t);
+
+                float alpha = 1f - MathF.Abs(t * 2f - 1f); // fade in/out
+                alpha = MathF.Max(alpha, 0.2f);
+
+                // Капля = вытянутый quad, ориентирован вдоль направления падения
+                Vector3 dir = new Vector3(windX, -SPAWN_H_ABOVE, windX * 0.5f).Normalized();
+                Vector3 right = Vector3.Cross(dir, camFront).Normalized();
+                if (right.LengthSquared < 0.001f) right = camRight;
+
+                Vector3 up = dir * RAIN_H;
+                Vector3 rr = right * RAIN_W;
+
+                Vector3 bl = pos - rr - up * 0.5f;
+                Vector3 br = pos + rr - up * 0.5f;
+                Vector3 tr = pos + rr + up * 0.5f;
+                Vector3 tl = pos - rr + up * 0.5f;
+
+                WriteVert(ref ptr, bl, 0, 1, alpha, p.Seed);
+                WriteVert(ref ptr, br, 1, 1, alpha, p.Seed);
+                WriteVert(ref ptr, tr, 1, 0, alpha, p.Seed);
+                WriteVert(ref ptr, tl, 0, 0, alpha, p.Seed);
+                drawnRain++;
+            }
+
+            // ---- СНЕГ ----
+            for (int i = 0; i < snowCount; i++)
+            {
+                ref WParticle p = ref snow[i];
+                float t = p.Age;
+
+                // Медленное падение + завихрение
+                float phase = p.Seed * 6.2831853f;
+                float swirl = MathF.Sin(realTime * 1.1f + phase) * 2.2f
+                            + MathF.Sin(realTime * 0.7f + phase + 1.4f) * 1.1f;
+                float swirlZ = MathF.Cos(realTime * 0.9f + phase + 0.8f) * 1.5f;
+
+                Vector3 pos = p.Pos + new Vector3(
+                    swirl * t * 0.4f,
+                    -SPAWN_H_ABOVE * t * 0.28f,  // медленное падение
+                    swirlZ * t * 0.4f
+                );
+
+                float alpha = 1f - MathF.Abs(t * 2f - 1f);
+                alpha = MathF.Max(alpha, 0.15f);
+
+                // Снежинка = квадратный billboard, крутится
+                float angle = realTime * (0.4f + p.Seed * 0.5f) + phase;
+                float s = MathF.Sin(angle), c = MathF.Cos(angle);
+                Vector3 rAxis = (camRight * c + camUp * s) * SNOW_W;
+                Vector3 uAxis = (camRight * -s + camUp * c) * SNOW_H;
+
+                Vector3 bl = pos - rAxis - uAxis;
+                Vector3 br = pos + rAxis - uAxis;
+                Vector3 tr = pos + rAxis + uAxis;
+                Vector3 tl = pos - rAxis + uAxis;
+
+                WriteVert(ref ptr, bl, 0, 1, alpha, p.Seed);
+                WriteVert(ref ptr, br, 1, 1, alpha, p.Seed);
+                WriteVert(ref ptr, tr, 1, 0, alpha, p.Seed);
+                WriteVert(ref ptr, tl, 0, 0, alpha, p.Seed);
+                drawnSnow++;
+            }
+
+            if (drawnRain + drawnSnow == 0) return;
+
+            // Заливаем в GPU
+            GL.BindBuffer(BufferTarget.ArrayBuffer, vboId);
+            GL.BufferSubData(BufferTarget.ArrayBuffer, IntPtr.Zero, ptr * sizeof(float), verts);
 
             shader.Bind();
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             GL.Disable(EnableCap.CullFace);
+            GL.DepthMask(false); // не пишем в depth — прозрачность
 
-            Matrix4 view = cam.GetViewMatrix();
             Matrix4 proj = cam.GetProjectionMatrix();
-
-            // FIXED: Matrices must be transposed for OpenTK
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref proj);
-
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "weatherTexture"), 0);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), realTime);
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), time.GlobalLight);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "weatherIntensity"), time.RainIntensity);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "weatherTexture"), 0);
 
-            vao.Bind();
+            GL.BindVertexArray(vaoId);
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, iboId);
 
-            if (rainVertexCount > 0)
+            if (drawnRain > 0)
             {
                 TexRain.Bind();
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 5.0f); // Fast rain
-                GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(0.6f, 0.7f, 1.0f));
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0f); // анимация не нужна — мы сами двигаем
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(0.65f, 0.78f, 1.0f));
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "isSnow"), 0);
-                GL.DrawArrays(PrimitiveType.Triangles, 0, rainVertexCount);
+                GL.DrawElements(PrimitiveType.Triangles, drawnRain * 6, DrawElementsType.UnsignedInt, 0);
             }
 
-            if (snowVertexCount > 0)
+            if (drawnSnow > 0)
             {
                 TexSnow.Bind();
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0.6f); // Slow falling snow
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "fallSpeed"), 0f);
                 GL.Uniform3(GL.GetUniformLocation(shader.ID, "weatherColor"), new Vector3(1.0f, 1.0f, 1.0f));
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "isSnow"), 1);
-                GL.DrawArrays(PrimitiveType.Triangles, rainVertexCount, snowVertexCount);
+                GL.DrawElements(PrimitiveType.Triangles, drawnRain * 6 + drawnSnow * 6, DrawElementsType.UnsignedInt, drawnRain * 6 * sizeof(uint));
             }
 
-            vao.Unbind();
+            GL.DepthMask(true);
+            GL.BindVertexArray(0);
             GL.Enable(EnableCap.CullFace);
+        }
+
+        private void WriteVert(ref int ptr, Vector3 pos, float u, float v, float alpha, float seed)
+        {
+            verts[ptr++] = pos.X;
+            verts[ptr++] = pos.Y;
+            verts[ptr++] = pos.Z;
+            verts[ptr++] = u;
+            verts[ptr++] = v;
+            verts[ptr++] = alpha;
+            verts[ptr++] = seed;
         }
     }
 }

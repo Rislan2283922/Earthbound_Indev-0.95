@@ -180,6 +180,33 @@ namespace EarthBound.Graphics
             }
         }
 
+        // Мелкие брызги при ударе капли об землю (для дождя)
+        public void EmitRainSplash(Vector3 position)
+        {
+            int waterLayer = textureArray.GetOrLoadLayer("particles/water.png");
+            // Всего 3 мини-партикла на каплю — оч дёшево
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = GetFreeParticleIndex();
+                float angle = (float)rnd.NextDouble() * MathF.PI * 2f;
+                float speed = (float)rnd.NextDouble() * 1.2f + 0.4f;
+                particles[idx] = new Particle
+                {
+                    Position = position,
+                    Velocity = new Vector3(MathF.Cos(angle) * speed, (float)rnd.NextDouble() * 1.8f + 0.6f, MathF.Sin(angle) * speed),
+                    Lifetime = (float)rnd.NextDouble() * 0.25f + 0.15f,
+                    MaxLifetime = 0.4f,
+                    Size = (float)rnd.NextDouble() * 0.025f + 0.015f,
+                    Color = new Vector3(0.75f, 0.88f, 1.0f),
+                    Layer = waterLayer,
+                    UVOffset = new Vector2(0, 0),
+                    UVScale = new Vector2(0.5f, 0.5f),
+                    Gravity = 18.0f,
+                    IsActive = true,
+                    Type = 1
+                };
+            }
+        }
         public void EmitFlow(Vector3 position)
         {
             int idx = GetFreeParticleIndex();
