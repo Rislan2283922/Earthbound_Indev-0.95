@@ -141,6 +141,42 @@ namespace EarthBound.UI
 
                     gameInstance.notifSystem.Add("Dev", $"Weather set to: {wTime.CurrentWeatherState}", NotifIcon.Success);
                 }
+
+                // Слайдер интенсивности дождя
+                tr.UpdateText("Rain intensity:");
+                tr.Render(20, contentY + 250, 0.45f, ui.GetProjection());
+                float sliderX = 20, sliderY = contentY + 272, sliderW = 300;
+                float sliderVal = wTime.ManualIntensityOverride >= 0f ? wTime.ManualIntensityOverride : wTime.RainIntensity;
+
+                // Фон слайдера
+                ui.DrawRect(sliderX, sliderY, sliderW, 14, new Vector3(0.2f), 0.8f);
+                // Заполнение
+                ui.DrawRect(sliderX, sliderY, sliderW * sliderVal, 14, new Vector3(0.3f, 0.55f, 1.0f), 0.9f);
+                // Обводка
+                ui.DrawRect(sliderX, sliderY, sliderW, 14, new Vector3(0.5f), 0.5f);
+                // Клик по слайдеру
+                var mouse = gameInstance.MouseState;
+                if (mouse.IsButtonDown(OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Left))
+                {
+                    float mx = mouse.X, my = mouse.Y;
+                    if (mx >= sliderX && mx <= sliderX + sliderW && my >= sliderY && my <= sliderY + 14)
+                    {
+                        wTime.ManualIntensityOverride = Math.Clamp((mx - sliderX) / sliderW, 0f, 1f);
+                    }
+                }
+                // Сброс на авто при правом клике
+                if (mouse.IsButtonDown(OpenTK.Windowing.GraphicsLibraryFramework.MouseButton.Right))
+                {
+                    float mx = mouse.X, my = mouse.Y;
+                    if (mx >= sliderX && mx <= sliderX + sliderW && my >= sliderY && my <= sliderY + 14)
+                        wTime.ManualIntensityOverride = -1f;
+                }
+
+                string intensityLabel = wTime.ManualIntensityOverride >= 0f
+                    ? $"{(int)(wTime.ManualIntensityOverride * 100)}% (manual)"
+                    : $"{(int)(wTime.RainIntensity * 100)}% (auto)";
+                tr.UpdateText(intensityLabel);
+                tr.Render(20, contentY + 290, 0.45f, ui.GetProjection());
             }
             else if (activeTab == 2)
             {

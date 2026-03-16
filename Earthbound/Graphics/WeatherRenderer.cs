@@ -20,9 +20,10 @@ namespace EarthBound.Graphics
         private struct WParticle
         {
             public Vector3 Pos;
-            public float Seed;      // уникальная фаза для анимации
-            public float Age;       // 0..1
+            public float Seed;
+            public float Age;
             public bool IsSnow;
+            public float SpawnDist; // горизонтальное расстояние от игрока при спауне
         }
 
         private const int MAX_RAIN = 1800;
@@ -32,13 +33,18 @@ namespace EarthBound.Graphics
         private int rainCount = 0, snowCount = 0;
 
         // Spawn radius вокруг игрока
-        private const float SPAWN_R = 22f;
-        private const float SPAWN_H_ABOVE = 28f; // откуда начинают падать
-        private const float RAIN_LIFE = 1.2f;   // сек до земли
-        private const float SNOW_LIFE = 4.5f;   // снег медленный
+        private const float SPAWN_R = 40f;   // расширили радиус
+        private const float SPAWN_H_ABOVE = 28f;
+        private const float RAIN_LIFE = 1.2f;
+        private const float SNOW_LIFE = 4.5f;
 
-        // Размер quad-а
-        private const float RAIN_W = 0.04f, RAIN_H = 0.55f;
+        // Размеры для ближней зоны (LOD0)
+        private const float RAIN_W_NEAR = 0.045f, RAIN_H_NEAR = 0.6f;
+        // LOD1
+        private const float RAIN_W_MID = 0.022f, RAIN_H_MID = 0.35f;
+        // LOD2
+        private const float RAIN_W_FAR = 0.008f, RAIN_H_FAR = 0.15f;
+
         private const float SNOW_W = 0.18f, SNOW_H = 0.18f;
 
         // Буфер вершин: 4 верт × (3+2+1+1) float = 28 float на партикл, 6 индексов
@@ -124,32 +130,44 @@ namespace EarthBound.Graphics
             for (int i = 0; i < rainCount; i++)
             {
                 rain[i].Age += dt / RAIN_LIFE;
-                if (rain[i].Age >= 1f) continue; // мёртвый
+                if (rain[i].Age >= 1f) continue;
                 rain[alive++] = rain[i];
             }
             rainCount = alive;
 
-            // Спауним новые
             int want = (int)(MAX_RAIN * intensity);
             int toSpawn = Math.Max(0, want - rainCount);
-            toSpawn = Math.Min(toSpawn, 60); // не больше 60 за кадр
+            toSpawn = Math.Min(toSpawn, 80);
 
             for (int i = 0; i < toSpawn && rainCount < MAX_RAIN; i++)
             {
-                float ox = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
-                float oz = ((float)rnd.NextDouble() - 0.5f) * SPAWN_R * 2f;
+                // Выбираем расстояние с весом: больше шансов спауниться близко
+                // Квадратный корень даёт равномерное заполнение площади,
+                // но мы хотим БОЛЬШЕ близко — используем квадрат случайного числа
+                float r01 = (float)rnd.NextDouble();
+                float dist = r01 * r01 * SPAWN_R; // скучивает капли у 0
+
+                float angle = (float)rnd.NextDouble() * MathF.PI * 2f;
+                float ox = MathF.Cos(angle) * dist;
+                float oz = MathF.Sin(angle) * dist;
+
+                // LOD-отсев: чем дальше — тем меньше шанс спауна
+                float spawnChance = dist < 8f ? 1.0f
+                                  : dist < 20f ? 0.6f
+                                  : 0.25f;
+                if ((float)rnd.NextDouble() > spawnChance) continue;
+
                 float px = playerPos.X + ox;
                 float pz = playerPos.Z + oz;
                 float py = playerPos.Y + SPAWN_H_ABOVE;
-
-                int groundY = world.GetHighestSolidBlockY((int)px, (int)pz);
 
                 rain[rainCount++] = new WParticle
                 {
                     Pos = new Vector3(px, py, pz),
                     Seed = (float)rnd.NextDouble(),
-                    Age = (float)rnd.NextDouble() * 0.3f, // немного рассинхрон
-                    IsSnow = false
+                    Age = (float)rnd.NextDouble() * 0.25f,
+                    IsSnow = false,
+                    SpawnDist = dist
                 };
             }
         }
@@ -231,22 +249,37 @@ namespace EarthBound.Graphics
             for (int i = 0; i < rainCount; i++)
             {
                 ref WParticle p = ref rain[i];
-                float t = p.Age; // 0..1
+                float t = p.Age;
 
-                // Падение вниз с лёгким сдвигом (wind)
                 float windX = MathF.Sin(p.Seed * 6.28f) * 1.5f;
                 Vector3 pos = p.Pos + new Vector3(windX * t, -SPAWN_H_ABOVE * t, windX * 0.5f * t);
 
-                float alpha = 1f - MathF.Abs(t * 2f - 1f); // fade in/out
-                alpha = MathF.Max(alpha, 0.2f);
+                float alpha = 1f - MathF.Abs(t * 2f - 1f);
+                alpha = MathF.Max(alpha, 0.15f);
 
-                // Капля = вытянутый quad, ориентирован вдоль направления падения
+                // LOD: размер капли зависит от расстояния спауна
+                float rW, rH;
+                if (p.SpawnDist < 8f)
+                {
+                    rW = RAIN_W_NEAR; rH = RAIN_H_NEAR;
+                }
+                else if (p.SpawnDist < 20f)
+                {
+                    rW = RAIN_W_MID; rH = RAIN_H_MID;
+                    alpha *= 0.75f;
+                }
+                else
+                {
+                    rW = RAIN_W_FAR; rH = RAIN_H_FAR;
+                    alpha *= 0.45f;
+                }
+
                 Vector3 dir = new Vector3(windX, -SPAWN_H_ABOVE, windX * 0.5f).Normalized();
                 Vector3 right = Vector3.Cross(dir, camFront).Normalized();
                 if (right.LengthSquared < 0.001f) right = camRight;
 
-                Vector3 up = dir * RAIN_H;
-                Vector3 rr = right * RAIN_W;
+                Vector3 up = dir * rH;
+                Vector3 rr = right * rW;
 
                 Vector3 bl = pos - rr - up * 0.5f;
                 Vector3 br = pos + rr - up * 0.5f;

@@ -17,6 +17,7 @@ namespace EarthBound.World
         public float StarAlpha { get; private set; }
 
         public float RainIntensity { get; private set; } = 0.0f;
+        public float ManualIntensityOverride = -1f; // -1 = авто, 0..1 = ручное
         private float rainTarget = 0.0f;
 
         // Timers for realistic auto weather
@@ -56,7 +57,8 @@ namespace EarthBound.World
             else if (CurrentWeatherState == WeatherState.ForceRain) rainTarget = 1.0f;
 
             // Smoothly transition weather intensity (visuals and sound depend on this)
-            RainIntensity = MathHelper.Lerp(RainIntensity, rainTarget, dt * 0.05f);
+            float finalTarget = ManualIntensityOverride >= 0f ? ManualIntensityOverride : rainTarget;
+            RainIntensity = MathHelper.Lerp(RainIntensity, finalTarget, dt * 0.05f);
 
             CalculateVisuals();
         }
