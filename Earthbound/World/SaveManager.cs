@@ -83,6 +83,25 @@ namespace EarthBound.World
             catch { }
             return 300.0f; // Default day
         }
+        public static (float rainIntensity, float weatherTimer, float nextWeatherTarget, WeatherState state) LoadWeatherData(string folderName)
+        {
+            try
+            {
+                string path = Path.Combine(SavesPath, folderName, "level.dat");
+                if (File.Exists(path))
+                {
+                    string[] lines = File.ReadAllLines(path);
+                    float ri = lines.Length > 5 && float.TryParse(lines[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r) ? r : 0f;
+                    float wt = lines.Length > 6 && float.TryParse(lines[6], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float w) ? w : 0f;
+                    float nwt = lines.Length > 7 && float.TryParse(lines[7], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float n) ? n : 600f;
+                    WeatherState ws = lines.Length > 8 && int.TryParse(lines[8], out int s) ? (WeatherState)s : WeatherState.Auto;
+                    return (ri, wt, nwt, ws);
+                }
+            }
+            catch { }
+            return (0f, 0f, 600f, WeatherState.Auto);
+        }
+
         // ы
         public static void CreateWorld(string name, int seed)
         {
@@ -111,16 +130,21 @@ namespace EarthBound.World
             }
         }
 
-        public static void UpdateWorldData(string folderName, string prettyName, int seed, float time)
+        public static void UpdateWorldData(string folderName, string prettyName, int seed, float time, WorldTime worldTime)
         {
             string path = Path.Combine(SavesPath, folderName);
             if (Directory.Exists(path))
             {
-                SaveLevelData(path, prettyName, seed, "Survival", time);
+                SaveLevelData(path, prettyName, seed, "Survival", time,
+                    worldTime.RainIntensity,
+                    worldTime.WeatherTimer,
+                    worldTime.NextWeatherTarget,
+                    (int)worldTime.CurrentWeatherState);
             }
         }
 
-        private static void SaveLevelData(string path, string name, int seed, string mode, float time)
+        private static void SaveLevelData(string path, string name, int seed, string mode, float time,
+    float rainIntensity = 0f, float weatherTimer = 0f, float nextWeatherTarget = 600f, int weatherState = 0)
         {
             using (StreamWriter sw = new StreamWriter(Path.Combine(path, "level.dat")))
             {
@@ -128,9 +152,14 @@ namespace EarthBound.World
                 sw.WriteLine(seed);
                 sw.WriteLine(DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
                 sw.WriteLine(mode);
-                sw.WriteLine(time.ToString("0.00")); // Save time on line 5
+                sw.WriteLine(time.ToString("0.00"));
+                sw.WriteLine(rainIntensity.ToString("0.000"));      // line 6
+                sw.WriteLine(weatherTimer.ToString("0.00"));        // line 7
+                sw.WriteLine(nextWeatherTarget.ToString("0.00"));   // line 8
+                sw.WriteLine(weatherState);                         // line 9: 0=Auto,1=Clear,2=Rain
             }
         }
+
         public static void DeleteWorld(string folderName)
         {
             string path = Path.Combine(SavesPath, folderName);

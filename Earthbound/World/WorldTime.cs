@@ -3,7 +3,6 @@ using System;
 
 namespace EarthBound.World
 {
-    // Weather states for Dev Menu control
     public enum WeatherState { Auto, ForceClear, ForceRain }
 
     public class WorldTime
@@ -16,49 +15,54 @@ namespace EarthBound.World
         public float SunAngle { get; private set; }
         public float StarAlpha { get; private set; }
 
-        public float RainIntensity { get; private set; } = 0.0f;
-        public float ManualIntensityOverride = -1f; // -1 = авто, 0..1 = ручное
+        private float _rainIntensity = 0.0f;
+        public float RainIntensity => _rainIntensity;
+
         private float rainTarget = 0.0f;
 
-        // Timers for realistic auto weather
-        private float weatherTimer = 0.0f;
-        private float nextWeatherTarget = 600.0f; // Initial clear weather duration
+        public float WeatherTimer { get; private set; } = 0.0f;
+        public float NextWeatherTarget { get; private set; } = 600.0f;
 
         public WeatherState CurrentWeatherState = WeatherState.Auto;
 
         public void Update(float dt)
         {
             CurrentTime += dt;
-            if (CurrentTime >= DAY_LENGTH_SECONDS) CurrentTime -= DAY_LENGTH_SECONDS;
+            if (CurrentTime >= DAY_LENGTH_SECONDS)
+                CurrentTime -= DAY_LENGTH_SECONDS;
 
-            // Handle realistic randomized weather durations
             if (CurrentWeatherState == WeatherState.Auto)
             {
-                weatherTimer += dt;
-                if (weatherTimer > nextWeatherTarget)
+                WeatherTimer += dt;
+
+                if (WeatherTimer > NextWeatherTarget)
                 {
-                    weatherTimer = 0.0f;
+                    WeatherTimer = 0.0f;
+
                     Random rnd = new Random();
+
                     if (rainTarget > 0.5f)
                     {
-                        // Stop rain, set clear weather for 10 to 20 minutes (real time)
                         rainTarget = 0.0f;
-                        nextWeatherTarget = rnd.Next(600, 1200);
+                        NextWeatherTarget = rnd.Next(600, 1200);
                     }
                     else
                     {
-                        // Start rain, set rain duration for 2 to 6 minutes (real time)
                         rainTarget = 1.0f;
-                        nextWeatherTarget = rnd.Next(120, 360);
+                        NextWeatherTarget = rnd.Next(120, 360);
                     }
                 }
             }
-            else if (CurrentWeatherState == WeatherState.ForceClear) rainTarget = 0.0f;
-            else if (CurrentWeatherState == WeatherState.ForceRain) rainTarget = 1.0f;
+            else if (CurrentWeatherState == WeatherState.ForceClear)
+            {
+                rainTarget = 0.0f;
+            }
+            else if (CurrentWeatherState == WeatherState.ForceRain)
+            {
+                rainTarget = 1.0f;
+            }
 
-            // Smoothly transition weather intensity (visuals and sound depend on this)
-            float finalTarget = ManualIntensityOverride >= 0f ? ManualIntensityOverride : rainTarget;
-            RainIntensity = MathHelper.Lerp(RainIntensity, finalTarget, dt * 0.05f);
+            _rainIntensity = MathHelper.Lerp(_rainIntensity, rainTarget, dt * 0.05f);
 
             CalculateVisuals();
         }
@@ -66,6 +70,18 @@ namespace EarthBound.World
         public void SetTime(float time)
         {
             CurrentTime = time;
+            CalculateVisuals();
+        }
+
+        public void SetWeatherState(float rainIntensity, float weatherTimer, float nextWeatherTarget, WeatherState state)
+        {
+            _rainIntensity = rainIntensity;
+            WeatherTimer = weatherTimer;
+            NextWeatherTarget = nextWeatherTarget;
+            CurrentWeatherState = state;
+
+            rainTarget = rainIntensity > 0.1f ? 1f : 0f;
+
             CalculateVisuals();
         }
 
@@ -122,12 +138,12 @@ namespace EarthBound.World
                 StarAlpha = 1.0f;
             }
 
-            // Darken sky and light during rain
-            if (RainIntensity > 0.01f)
+            if (_rainIntensity > 0.01f)
             {
                 Vector3 rainCloudColor = new Vector3(0.4f, 0.45f, 0.5f);
-                SkyColor = Vector3.Lerp(SkyColor, rainCloudColor, RainIntensity * 0.8f);
-                lightIntensity *= (1.0f - (RainIntensity * 0.4f));
+
+                SkyColor = Vector3.Lerp(SkyColor, rainCloudColor, _rainIntensity * 0.8f);
+                lightIntensity *= (1.0f - (_rainIntensity * 0.4f));
             }
 
             GlobalLight = new Vector3(lightIntensity);

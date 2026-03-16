@@ -1901,7 +1901,7 @@ namespace EarthBound
 
                 if (selectedWorldIndex >= 0 && selectedWorldIndex < savedWorlds.Count)
                 {
-                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed, worldTime.CurrentTime);
+                    SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed, worldTime.CurrentTime, worldTime);
                 }
             }
         }
@@ -2707,6 +2707,9 @@ namespace EarthBound
             // Load time from file
             float t = SaveManager.LoadWorldTime(currentWorldFolder);
             worldTime.SetTime(t);
+            // Загружаем погоду
+            var (ri, wt, nwt, ws) = SaveManager.LoadWeatherData(currentWorldFolder);
+            worldTime.SetWeatherState(ri, wt, nwt, ws);
             CurrentState = GameState.Loading;
         }
 
@@ -3047,7 +3050,7 @@ namespace EarthBound
                 Console.WriteLine($"[GAME] Saving world to: {currentWorldFolder}");
                 world.SaveWorld(currentWorldFolder);
 
-                SaveManager.UpdateWorldData(currentWorldFolder, inputWorldName, currentSeed, worldTime.CurrentTime);
+                SaveManager.UpdateWorldData(currentWorldFolder, savedWorlds[selectedWorldIndex].Name, currentSeed, worldTime.CurrentTime, worldTime);
             }
 
             world = null;
