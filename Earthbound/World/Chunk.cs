@@ -29,6 +29,8 @@ namespace EarthBound.World
         private uint[] solidIndexData;
         private uint[] waterVertexData;
         private uint[] waterIndexData;
+        public int MinSolidY = 0;
+        public int MaxSolidY = 255;
 
         private int ssboSolid = -1;
         private int ssboWater = -1;
@@ -239,6 +241,16 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
+            // Считаем реальный диапазон Y для culling
+            int minY = Chunk.HEIGHT, maxY = 0;
+            for (int bx = 0; bx < SIZE; bx++)
+                for (int bz = 0; bz < SIZE; bz++)
+                    for (int by = 0; by < HEIGHT; by++)
+                        if (GetBlockType(bx, by, bz) != BlockType.AIR)
+                        { if (by < minY) minY = by; if (by > maxY) maxY = by; }
+
+            MinSolidY = minY == HEIGHT ? 0 : minY;
+            MaxSolidY = maxY;
             // 1. Initialize pools for the current thread (Once for the entire game!)
             if (ts_solidVerts == null)
             {

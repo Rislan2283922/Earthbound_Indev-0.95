@@ -204,65 +204,129 @@ namespace EarthBound.World
                     int wx = chunkX + x;
                     int wz = chunkZ + z;
 
-                    // Узнаем высоту поверхности
                     float surfaceHeight = CalculateHeightSC(wx, wz);
 
-                    // Копаем снизу вверх
+                    // --- КАНЬОН: вычисляем один раз на колонку ---
+                    float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
+                    // Каньон там где шум близко к 0 (изолиния)
+                    float canyonEdge = MathF.Abs(canyonNoise);
+                    bool inCanyon = canyonEdge < 0.06f;
+                    float canyonDepth = inCanyon
+                        ? MathHelper.Lerp(30f, 8f, canyonEdge / 0.06f) // 8..30 блоков глубины
+                        : 0f;
+                    // Каньоны только на материке, не под водой
+                    if (surfaceHeight < OceanLevel + 5f) inCanyon = false;
+
                     for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
-                        // --- 1. ЖЕСТКАЯ ЗАЩИТА ПОВЕРХНОСТИ ---
-                        // Сколько блоков породы над головой?
                         float depth = surfaceHeight - y;
 
-                        // Если мы НАД поверхностью (глюк) или слишком близко к траве
-                        // Увеличили буфер до 8 блоков, чтобы горы не рвались
-                        if (depth < 8) continue;
+                        // --- КАНЬОН ---
+                        if (inCanyon && y > surfaceHeight - canyonDepth && y <= (int)surfaceHeight - 1)
+                        {
+                            BlockType cb = chunk.GetBlockType(x, y, z);
+                            if (cb != BlockType.AIR && cb != BlockType.WATER && cb != BlockType.BEDROCK)
+                            {
+                                // Стены каньона — слегка неровные через доп шум
+                                float wallNoise = GetNoise3D(wx, y, wz, 0.06f, 1);
+                                float halfW = MathHelper.Lerp(1.5f, 3.5f, canyonDepth / 30f);
+                                // ширина у дна уже, у верха шире
+                                float yRatio = (y - (surfaceHeight - canyonDepth)) / canyonDepth;
+                                float width = halfW * yRatio + wallNoise * 1.5f;
+                                // Используем canyonEdge как "расстояние до центра" — 
+                                // режем только если мы реально в теле каньона
+                                if (canyonEdge < width * 0.06f / halfW)
+                                    chunk.SetBlock(x, y, z, BlockType.AIR);
+                            }
+                            continue;
+                        }
 
-                        // Если мы под водой, защита должна быть толще (20 блоков),
-                        // чтобы не пробить дно и не получить висящую воду.
+                        if (depth < 8) continue;
                         if (surfaceHeight < OceanLevel && depth < 20) continue;
 
-                        // Пропускаем воздух и воду (оптимизация)
                         BlockType current = chunk.GetBlockType(x, y, z);
                         if (current != BlockType.STONE && current != BlockType.DIRT && current != BlockType.GRAVEL) continue;
 
-                        // --- 2. ШУМЫ ---
-                        // Шум 1: Комнаты (основные пещеры)
-                        float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.015f, 2);
-
-                        // Шум 2: Тоннели (черви)
-                        float n2 = GetNoise3D(wx + 123, y, wz + 456, 0.035f, 1);
-
-                        // --- 3. ДИНАМИЧЕСКИЙ ПОРОГ (ГЛАВНЫЙ ФИКС) ---
-                        // Чем глубже, тем легче появиться пещере.
-                        // Чем ближе к поверхности, тем выше порог (пещеры сужаются и исчезают).
-
-                        // Базовый порог для глубины (0.55 = широкие пещеры)
-                        float baseThreshold = 0.55f;
-
-                        // Коэффициент глубины (0.0 на поверхности, 1.0 на глубине 40 блоков)
                         float depthFactor = MathUtils.Clamp(depth / 40.0f, 0f, 1f);
 
-                        // Интерполяция: На поверхности порог 0.95 (почти невозможно), на глубине 0.55
-                        float dynamicThreshold = MathUtils.Lerp(0.95f, baseThreshold, depthFactor);
+                        // --- БОЛЬШИЕ ЗАЛЫ (новый низкочастотный шум) ---
+                        float nHall = GetNoise3D(wx, y * 0.7f, wz, 0.007f, 2);
+                        bool isHall = nHall > MathHelper.Lerp(0.96f, 0.72f, depthFactor);
 
-                        // --- 4. ПРИМЕНЕНИЕ ---
+                        // --- ОБЫЧНЫЕ ПЕЩЕРЫ ---
+                        float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.015f, 2);
+                        bool isBigCave = n1 > MathHelper.Lerp(0.95f, 0.53f, depthFactor);
 
-                        // Проверка для больших пещер
-                        bool isBigCave = n1 > dynamicThreshold;
+                        // --- ТОННЕЛИ ---
+                        float n2 = GetNoise3D(wx + 123, y, wz + 456, 0.035f, 1);
+                        float worm = 0.03f * depthFactor;
+                        bool isTunnel = n2 > 0.7f - worm && n2 < 0.7f + worm;
 
-                        // Проверка для тоннелей (они должны быть тоньше)
-                        // Тоннели тоже "зажимаем" у поверхности
-                        float wormThickness = 0.03f * depthFactor; // Тоннель сужается к верху
-                        bool isTunnel = (n2 > 0.7f - wormThickness && n2 < 0.7f + wormThickness);
-
-                        if (isBigCave || isTunnel)
+                        if (isHall || isBigCave || isTunnel)
                         {
                             chunk.SetBlock(x, y, z, BlockType.AIR);
-
-                            // Лавовые озера только глубоко внизу
                             if (y < 9) chunk.SetBlock(x, y, z, BlockType.LAVA);
+
+                            // --- СТАЛАКТИТЫ И СТАЛАГМИТЫ в залах ---
+                            if (isHall && y > 15)
+                            {
+                                // Сталактит сверху
+                                float stNoise = GetNoise3D(wx * 3f, y, wz * 3f, 0.12f, 1);
+                                if (stNoise > 0.72f && y + 1 < Chunk.HEIGHT)
+                                {
+                                    BlockType above = chunk.GetBlockType(x, y + 1, z);
+                                    if (above == BlockType.STONE)
+                                    {
+                                        int len = (int)(stNoise * 4f) - 1; // 1..2 блока
+                                        for (int s = 1; s <= len && y - s > 0; s++)
+                                            if (chunk.GetBlockType(x, y - s, z) == BlockType.AIR)
+                                                chunk.SetBlock(x, y - s, z, BlockType.STONE);
+                                    }
+                                }
+                                // Сталагмит снизу
+                                float sgNoise = GetNoise3D(wx * 3f + 77, y, wz * 3f + 77, 0.12f, 1);
+                                if (sgNoise > 0.75f && y > 1)
+                                {
+                                    BlockType below = chunk.GetBlockType(x, y - 1, z);
+                                    if (below == BlockType.STONE)
+                                    {
+                                        chunk.SetBlock(x, y, z, BlockType.STONE); // не вырезаем этот блок
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    // --- ВХОДЫ В ПЕЩЕРЫ ---
+                    // Ищем: есть ли пещера неглубоко под поверхностью?
+                    int surfaceY = (int)surfaceHeight;
+                    if (surfaceY <= 0 || surfaceY >= Chunk.HEIGHT - 2) continue;
+                    if (surfaceHeight < OceanLevel + 3f) continue; // Не под водой
+
+                    // Проверяем есть ли воздух в 4..14 блоках под поверхностью
+                    int caveY = -1;
+                    for (int scanY = surfaceY - 4; scanY >= surfaceY - 14 && scanY > 2; scanY--)
+                    {
+                        if (chunk.GetBlockType(x, scanY, z) == BlockType.AIR)
+                        {
+                            caveY = scanY;
+                            break;
+                        }
+                    }
+
+                    if (caveY < 0) continue;
+
+                    // Рандом на вход — не каждая колонка над пещерой становится входом
+                    // Используем детерминированный рандом от координат
+                    float entranceNoise = GetNoise3D(wx * 5f, 0f, wz * 5f, 0.08f, 1);
+                    if (entranceNoise < 0.78f) continue;
+
+                    // Прокапываем шахт от поверхности до пещеры
+                    for (int ey = caveY + 1; ey <= surfaceY; ey++)
+                    {
+                        BlockType eb = chunk.GetBlockType(x, ey, z);
+                        if (eb != BlockType.AIR && eb != BlockType.WATER && eb != BlockType.BEDROCK)
+                            chunk.SetBlock(x, ey, z, BlockType.AIR);
                     }
                 }
             }

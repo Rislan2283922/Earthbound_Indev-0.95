@@ -7,6 +7,17 @@ namespace EarthBound.Graphics
     public class ShaderProgram
     {
         public int ID { get; private set; }
+        private Dictionary<string, int> _uniformCache = new Dictionary<string, int>();
+
+        public int GetUniform(string name)
+        {
+            if (!_uniformCache.TryGetValue(name, out int loc))
+            {
+                loc = GL.GetUniformLocation(ID, name);
+                _uniformCache[name] = loc;
+            }
+            return loc;
+        }
 
         public ShaderProgram(string vertexShaderFilepath, string fragmentShaderFilepath)
         {

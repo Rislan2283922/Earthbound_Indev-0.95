@@ -32,6 +32,8 @@ namespace EarthBound.World
         private ConcurrentDictionary<Vector2i, byte> chunksBeingProcessed = new ConcurrentDictionary<Vector2i, byte>();
         private ConcurrentQueue<Chunk> chunksReadyToUpload = new ConcurrentQueue<Chunk>();
         private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
+        // OPTIMISM
+        private List<Chunk> _visibleSolid = new List<Chunk>(256);
 
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
@@ -910,8 +912,9 @@ namespace EarthBound.World
             maxDistSq *= maxDistSq;
 
             // 1. Собираем только те чанки, что попали в камеру (Frustum)
-            List<Chunk> visibleChunks = new List<Chunk>();
+            _visibleSolid.Clear();
 
+            _visibleSolid.Clear();
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
@@ -921,18 +924,22 @@ namespace EarthBound.World
                 float centerZ = c.Position.Z + 8f;
                 float dx = camPos.X - centerX;
                 float dz = camPos.Z - centerZ;
+                if (dx * dx + dz * dz > maxDistSq) continue;
 
-                if ((dx * dx + dz * dz) > maxDistSq) continue;
+                // Y-culling: чанк высотой 256, но рендерим только если
+                // его "активная зона" пересекается с видимым диапазоном игрока
+                // Не рендерим то что гарантированно выше или ниже взгляда+буфер
+                float camY = camPos.Y;
+                if (c.MaxSolidY < camY - 40f) continue;  // всё ниже горизонта игрока
+                if (c.MinSolidY > camY + 60f) continue;  // всё выше (высокие горы за спиной не важны)
 
                 if (viewFrustum.Intersects(c.AABB))
-                {
-                    visibleChunks.Add(c);
-                }
+                    _visibleSolid.Add(c);
             }
 
             // 2. OCCLUSION CULLING: Сортировка Front-to-Back.
             // Рендерим от ближних к дальним. Видеокарта сама отсечет невидимые блоки за стенами.
-            visibleChunks.Sort((a, b) => {
+            _visibleSolid.Sort((a, b) => {
                 float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
                               (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
@@ -941,13 +948,13 @@ namespace EarthBound.World
             });
 
             // 3. Финальный рендер
-            foreach (var c in visibleChunks)
+            foreach (var c in _visibleSolid)
             {
                 c.RenderSolid(shader);
             }
             // Рендер 3D моделей БЕЗ сжатия SSBO
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
-            foreach (var c in visibleChunks)
+            foreach (var c in _visibleSolid)
             {
                 c.RenderModels(shader);
             }
