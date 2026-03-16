@@ -210,7 +210,7 @@ namespace EarthBound.Audio
             GetBuffer(blockPlaceSound);
             GetBuffer("assets/audio/sfx/garden/hoe.ogg"); // Hoe hit sound
             lavaBuffer = GetBuffer("assets/audio/sfx/lava/lava_ambient.ogg");
-            rainBuffer = GetBuffer("assets/audio/environment/rain.ogg");
+            rainBuffer = GetBuffer("assets/audio/environment/rain/01.ogg");
             GetBuffer("assets/audio/sfx/water/Nearby_With_Water-Stream01.ogg"); // ИСПРАВЛЕНА ОПЕЧАТКА (.wav -> .ogg)
             GetBuffer("assets/audio/music/minecraft_track (1).ogg"); // Music
 

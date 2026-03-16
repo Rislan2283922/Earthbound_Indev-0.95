@@ -1002,20 +1002,27 @@ namespace EarthBound
                         // --- RAIN AMBIENCE LOGIC ---
                         if (worldTime.RainIntensity > 0.01f)
                         {
-                            // Find the nearest surface block exposed to rain for realistic 3D sound positioning
                             int px = (int)MathF.Floor(camera.position.X);
                             int pz = (int)MathF.Floor(camera.position.Z);
                             int py = (int)MathF.Floor(camera.position.Y);
 
-                            int groundY = world.GetHighestSolidBlockY(px, pz);
-                            bool hasRoof = groundY > py + 1; // Basic roof detection
+                            float temp = world.Generator.GetTemperature(px, pz);
 
-                            // If player is under roof, make sound originate from above. Otherwise, from the surface block.
-                            Vector3 soundPos = hasRoof ? camera.position + new Vector3(0, 8.0f, 0) : new Vector3(px, groundY, pz);
+                            // Если температура выше 0.35, значит идет дождь (он шумит). Снег падает тихо.
+                            if (temp >= 0.35f)
+                            {
+                                int groundY = world.GetHighestSolidBlockY(px, pz);
+                                bool hasRoof = groundY > py + 1;
 
-                            float targetRainVol = hasRoof ? 0.15f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
+                                Vector3 soundPos = hasRoof ? camera.position + new Vector3(0, 8.0f, 0) : new Vector3(px, groundY, pz);
+                                float targetRainVol = hasRoof ? 0.15f * worldTime.RainIntensity : 1.0f * worldTime.RainIntensity;
 
-                            audio.UpdateRainAmbience(targetRainVol, soundPos);
+                                audio.UpdateRainAmbience(targetRainVol, soundPos);
+                            }
+                            else
+                            {
+                                audio.UpdateRainAmbience(0.0f, camera.position); // Снег беззвучный
+                            }
                         }
                         else
                         {
@@ -2029,8 +2036,11 @@ namespace EarthBound
 
             if (worldTime.RainIntensity > 0.01f && !isUnderwater)
             {
-                Vector3 rainFog = new Vector3(0.5f, 0.55f, 0.6f);
-                finalFogColor = Vector3.Lerp(finalFogColor, rainFog, worldTime.RainIntensity * 0.8f);
+                // Проверяем температуру для цвета тумана
+                float temp = world.Generator.GetTemperature(camera.position.X, camera.position.Z);
+                Vector3 weatherFog = (temp < 0.35f) ? new Vector3(0.85f, 0.9f, 0.95f) : new Vector3(0.45f, 0.5f, 0.55f);
+
+                finalFogColor = Vector3.Lerp(finalFogColor, weatherFog, worldTime.RainIntensity * 0.9f);
             }
 
             if (isBurning) finalFogColor = Vector3.Lerp(finalFogColor, new Vector3(0.6f, 0.1f, 0.0f), 0.5f);
@@ -2107,6 +2117,10 @@ namespace EarthBound
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);
+                // --- РЕНДЕР ПОГОДЫ ---
+                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+                weatherRenderer.UpdateMesh(world, camera.position);
+                weatherRenderer.Render(weatherShader, camera, worldTime, (float)TimeSinceStart());
 
                 // Disable SSBO mode for clouds, outlines and everything else
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
