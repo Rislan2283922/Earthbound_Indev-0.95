@@ -32,7 +32,10 @@ namespace EarthBound.World
         private uint[] waterIndexData;
         public int MinSolidY = 0;
         public int MaxSolidY = 255;
-
+        // (СЛОИ) ---
+        public int[] SolidBandCounts = new int[16];
+        public IntPtr[] SolidBandOffsets = new IntPtr[16];
+        [ThreadStatic] private static List<uint>[] ts_solidBandIndices;
         public int ssboSolid = -1;
         public int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
@@ -253,7 +256,6 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
-            // Считаем реальный диапазон Y для culling
             int minY = Chunk.HEIGHT, maxY = 0;
             for (int bx = 0; bx < SIZE; bx++)
                 for (int bz = 0; bz < SIZE; bz++)
@@ -263,7 +265,7 @@ namespace EarthBound.World
 
             MinSolidY = minY == HEIGHT ? 0 : minY;
             MaxSolidY = maxY;
-            // 1. Initialize pools for the current thread (Once for the entire game!)
+
             if (ts_solidVerts == null)
             {
                 ts_solidVerts = new List<Vector3>(8192);
@@ -277,30 +279,24 @@ namespace EarthBound.World
                 ts_waterColors = new List<Vector3>(4096);
                 ts_waterLights = new List<Vector2>(4096);
                 ts_waterIndices = new List<uint>(6144);
+
                 ts_modelVerts = new List<Vector3>(1024); ts_modelUVs = new List<Vector3>(1024);
                 ts_modelColors = new List<Vector3>(1024); ts_modelLights = new List<Vector2>(1024);
                 ts_modelIndices = new List<uint>(3072);
+
+                // Инициализация слоев для оптимизации пещер
+                ts_solidBandIndices = new List<uint>[16];
+                for (int i = 0; i < 16; i++) ts_solidBandIndices[i] = new List<uint>(2048);
             }
+
             ts_modelVerts.Clear(); ts_modelUVs.Clear(); ts_modelColors.Clear(); ts_modelLights.Clear(); ts_modelIndices.Clear();
-
-            // 2. Clear lists (memory is not deleted, just the counter is reset)
-            ts_solidVerts.Clear();
-            ts_solidUVs.Clear();
-            ts_solidColors.Clear();
-            ts_solidLights.Clear();
-            ts_solidIndices.Clear();
-
-            ts_waterVerts.Clear();
-            ts_waterUVs.Clear();
-            ts_waterColors.Clear();
-            ts_waterLights.Clear();
-            ts_waterIndices.Clear();
+            ts_solidVerts.Clear(); ts_solidUVs.Clear(); ts_solidColors.Clear(); ts_solidLights.Clear(); ts_solidIndices.Clear();
+            ts_waterVerts.Clear(); ts_waterUVs.Clear(); ts_waterColors.Clear(); ts_waterLights.Clear(); ts_waterIndices.Clear();
+            for (int i = 0; i < 16; i++) ts_solidBandIndices[i].Clear();
 
             bool tHasFire = false;
-            uint tSolidIndexCount = 0;
+            uint tSolidVertexCount = 0; // Считаем ВЕРШИНЫ, а не индексы
             uint tWaterIndexCount = 0;
-            uint waterLayer = (uint)BlocksManager.GetBlock(BlockType.WATER).GetTextureLayer(Faces.TOP, 0);
-            uint lavaLayer = (uint)BlocksManager.GetBlock(BlockType.LAVA).GetTextureLayer(Faces.TOP, 0);
 
             for (int x = 0; x < SIZE; x++)
             {
@@ -322,7 +318,6 @@ namespace EarthBound.World
                             blockLogic.GenerateModelVertices(this, lPos, wPos, ts_modelVerts, ts_modelUVs, ts_modelColors, ts_modelLights, ts_modelIndices, startV, world);
                         }
                         else if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
-
                         {
                             int startV = ts_waterVerts.Count;
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_waterVerts, ts_waterUVs, ts_waterColors, ts_waterLights, world);
@@ -345,129 +340,115 @@ namespace EarthBound.World
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_solidVerts, ts_solidUVs, ts_solidColors, ts_solidLights, world);
                             int added = ts_solidVerts.Count - startV;
 
+                            // === ХИТРАЯ РАСКИДКА ПО СЛОЯМ (SUB-CHUNKS) ===
+                            int band = y / 16;
                             for (int i = 0; i < added; i += 4)
                             {
-                                ts_solidIndices.Add(tSolidIndexCount + 0);
-                                ts_solidIndices.Add(tSolidIndexCount + 1);
-                                ts_solidIndices.Add(tSolidIndexCount + 2);
-                                ts_solidIndices.Add(tSolidIndexCount + 2);
-                                ts_solidIndices.Add(tSolidIndexCount + 3);
-                                ts_solidIndices.Add(tSolidIndexCount + 0);
-                                tSolidIndexCount += 4;
+                                ts_solidBandIndices[band].Add(tSolidVertexCount + 0);
+                                ts_solidBandIndices[band].Add(tSolidVertexCount + 1);
+                                ts_solidBandIndices[band].Add(tSolidVertexCount + 2);
+                                ts_solidBandIndices[band].Add(tSolidVertexCount + 2);
+                                ts_solidBandIndices[band].Add(tSolidVertexCount + 3);
+                                ts_solidBandIndices[band].Add(tSolidVertexCount + 0);
+                                tSolidVertexCount += 4;
                             }
                         }
                     }
                 }
             }
 
-            // 3. PACKING INTO SUPER-COMPRESSED FORMAT (Vertex Pulling SSBO)
+            // Упаковка Solid
             uint[] finalSolidVerts = new uint[ts_solidVerts.Count * 2];
             for (int i = 0; i < ts_solidVerts.Count; i++)
             {
-                Vector3 p = ts_solidVerts[i];
-                Vector3 uv = ts_solidUVs[i];
-                Vector3 c = ts_solidColors[i];
-                Vector2 l = ts_solidLights[i];
+                Vector3 p = ts_solidVerts[i]; Vector3 uv = ts_solidUVs[i];
+                Vector3 c = ts_solidColors[i]; Vector2 l = ts_solidLights[i];
 
                 uint x = (uint)Math.Clamp(MathF.Round((p.X - Position.X + 1.0f) * 8f), 0, 255);
                 uint y = (uint)Math.Clamp(MathF.Round(p.Y * 8f), 0, 4095);
                 uint z = (uint)Math.Clamp(MathF.Round((p.Z - Position.Z + 1.0f) * 8f), 0, 255);
-                uint u = uv.X > 0.5f ? 1u : 0u;
-                uint v = uv.Y > 0.5f ? 1u : 0u;
+                uint u = uv.X > 0.5f ? 1u : 0u; uint v = uv.Y > 0.5f ? 1u : 0u;
 
-                // Fix precision errors
-                float cleanZ = (float)Math.Round(uv.Z, 2);
-                uint layer = (uint)MathF.Floor(cleanZ);
-                uint isWater = 0u; // Solid blocks do not animate
-
-                uint r = (uint)Math.Clamp(c.X * 15f, 0, 15);
-                uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
-                uint b = (uint)Math.Clamp(c.Z * 15f, 0, 15);
-                uint sl = (uint)Math.Clamp(l.X, 0, 15);
+                uint layer = (uint)MathF.Floor((float)Math.Round(uv.Z, 2));
+                uint r = (uint)Math.Clamp(c.X * 15f, 0, 15); uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
+                uint b = (uint)Math.Clamp(c.Z * 15f, 0, 15); uint sl = (uint)Math.Clamp(l.X, 0, 15);
                 uint bl = (uint)Math.Clamp(l.Y, 0, 15);
 
-                finalSolidVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30);
+                finalSolidVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29);
                 finalSolidVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20);
             }
-            uint[] finalSolidIndices = ts_solidIndices.ToArray();
 
-            // SIMILARLY FOR WATER (waterVertexData and waterIndexData)
+            // Склеиваем слои индексов в один массив, запоминая смещения
+            int[] tBandCounts = new int[16];
+            IntPtr[] tBandOffsets = new IntPtr[16];
+            int currentOffset = 0;
+            List<uint> flatIndices = new List<uint>(ts_solidVerts.Count * 6 / 4);
+
+            for (int i = 0; i < 16; i++)
+            {
+                tBandCounts[i] = ts_solidBandIndices[i].Count;
+                tBandOffsets[i] = (IntPtr)(currentOffset * sizeof(uint));
+                flatIndices.AddRange(ts_solidBandIndices[i]);
+                currentOffset += ts_solidBandIndices[i].Count;
+            }
+            uint[] finalSolidIndices = flatIndices.ToArray();
+
+            // Упаковка Water
             uint[] finalWaterVerts = new uint[ts_waterVerts.Count * 2];
             for (int i = 0; i < ts_waterVerts.Count; i++)
             {
-                Vector3 p = ts_waterVerts[i];
-                Vector3 uv = ts_waterUVs[i];
-                Vector3 c = ts_waterColors[i];
-                Vector2 l = ts_waterLights[i];
+                Vector3 p = ts_waterVerts[i]; Vector3 uv = ts_waterUVs[i];
+                Vector3 c = ts_waterColors[i]; Vector2 l = ts_waterLights[i];
 
                 uint x = (uint)Math.Clamp(MathF.Round((p.X - Position.X + 1.0f) * 8f), 0, 255);
                 uint y = (uint)Math.Clamp(MathF.Round(p.Y * 8f), 0, 4095);
                 uint z = (uint)Math.Clamp(MathF.Round((p.Z - Position.Z + 1.0f) * 8f), 0, 255);
-                uint u = uv.X > 0.5f ? 1u : 0u;
-                uint v = uv.Y > 0.5f ? 1u : 0u;
+                uint u = uv.X > 0.5f ? 1u : 0u; uint v = uv.Y > 0.5f ? 1u : 0u;
 
                 float cleanZ = (float)Math.Round(uv.Z, 2);
                 uint layer = (uint)MathF.Floor(cleanZ);
-                float frac = cleanZ - layer;
-                uint isWater = (frac > 0.05f) ? 1u : 0u;
+                uint isWater = (cleanZ - layer > 0.05f) ? 1u : 0u;
 
-                // --- FLOW CALCULATION ---
-                uint flowData = 5; // Default center
+                uint flowData = 5;
                 if (isWater == 1u)
                 {
-                    int bx = (int)MathF.Floor(p.X - Position.X);
-                    int by = (int)MathF.Floor(p.Y);
-                    int bz = (int)MathF.Floor(p.Z - Position.Z);
-
+                    int bx = (int)MathF.Floor(p.X - Position.X); int by = (int)MathF.Floor(p.Y); int bz = (int)MathF.Floor(p.Z - Position.Z);
                     if (bx >= 0 && bx < SIZE && by >= 0 && by < HEIGHT && bz >= 0 && bz < SIZE)
                     {
                         byte myData = chunkBlocks[GetIndex(bx, by, bz)].Data;
-                        byte myLevel = (myData == 0 || myData == 8) ? (byte)8 : (myData > 8 ? (byte)(myData - 8) : myData);
-
-                        if (myLevel < 8)
+                        byte myLvl = (myData == 0 || myData == 8) ? (byte)8 : (myData > 8 ? (byte)(myData - 8) : myData);
+                        if (myLvl < 8)
                         {
                             int fx = 0, fz = 0;
-
                             byte pX = bx > 0 ? chunkBlocks[GetIndex(bx - 1, by, bz)].Data : (byte)0;
                             byte nX = bx < SIZE - 1 ? chunkBlocks[GetIndex(bx + 1, by, bz)].Data : (byte)0;
                             byte pZ = bz > 0 ? chunkBlocks[GetIndex(bx, by, bz - 1)].Data : (byte)0;
                             byte nZ = bz < SIZE - 1 ? chunkBlocks[GetIndex(bx, by, bz + 1)].Data : (byte)0;
-
-                            pX = (pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (pX > 8 ? (byte)(pX - 8) : pX);
-                            nX = (nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (nX > 8 ? (byte)(nX - 8) : nX);
-                            pZ = (pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER) ? (byte)8 : (pZ > 8 ? (byte)(pZ - 8) : pZ);
-                            nZ = (nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER) ? (byte)8 : (nZ > 8 ? (byte)(nZ - 8) : nZ);
-
-                            if (pX > myLevel) fx += 1;
-                            if (nX > myLevel) fx -= 1;
-                            if (pZ > myLevel) fz += 1;
-                            if (nZ > myLevel) fz -= 1;
-
+                            if ((pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER) || pX > 8) pX = 8;
+                            if ((nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER) || nX > 8) nX = 8;
+                            if ((pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER) || pZ > 8) pZ = 8;
+                            if ((nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER) || nZ > 8) nZ = 8;
+                            if (pX > myLvl) fx += 1; if (nX > myLvl) fx -= 1;
+                            if (pZ > myLvl) fz += 1; if (nZ > myLvl) fz -= 1;
                             flowData = (uint)((fx + 1) | ((fz + 1) << 2));
                         }
                     }
                 }
 
-                uint r = (uint)Math.Clamp(c.X * 15f, 0, 15);
-                uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
-                uint b = (uint)Math.Clamp(c.Z * 15f, 0, 15);
-                uint sl = (uint)Math.Clamp(l.X, 0, 15);
+                uint r = (uint)Math.Clamp(c.X * 15f, 0, 15); uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
+                uint b = (uint)Math.Clamp(c.Z * 15f, 0, 15); uint sl = (uint)Math.Clamp(l.X, 0, 15);
                 uint bl = (uint)Math.Clamp(l.Y, 0, 15);
-
-                // Проверяем, лава это или вода
                 uint isLava = (chunkBlocks[GetIndex((int)(p.X - Position.X), (int)p.Y, (int)(p.Z - Position.Z))].Type == BlockType.LAVA) ? 1u : 0u;
 
                 finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30) | (isLava << 31);
-
                 finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20) | (flowData << 28);
             }
             uint[] finalWaterIndices = ts_waterIndices.ToArray();
 
-            // Safely pass generated arrays
             lock (meshLock)
             {
-                Vector3 minBox = new Vector3(Position.X, MinSolidY, Position.Z);
-                Vector3 maxBox = new Vector3(Position.X + SIZE, MaxSolidY + 1, Position.Z + SIZE);
+                SolidBandCounts = tBandCounts;
+                SolidBandOffsets = tBandOffsets;
                 solidVertexData = finalSolidVerts;
                 solidIndexData = finalSolidIndices;
                 waterVertexData = finalWaterVerts;
@@ -478,7 +459,6 @@ namespace EarthBound.World
                 this.threadModelColors = new List<Vector3>(ts_modelColors);
                 this.threadModelLights = new List<Vector2>(ts_modelLights);
                 this.threadModelIndices = new List<uint>(ts_modelIndices);
-                this.AABB = new Box3(minBox, maxBox);
             }
         }
 

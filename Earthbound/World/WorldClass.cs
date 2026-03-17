@@ -991,6 +991,7 @@ namespace EarthBound.World
 
             _visibleSolid.Clear();
 
+            // 1. Грубый отбор чанков
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
@@ -1004,8 +1005,7 @@ namespace EarthBound.World
                     _visibleSolid.Add(c);
             }
 
-            // === FRONT-TO-BACK SORTING (УБИВАЕТ ЛАГИ ОТ ПЕЩЕР) ===
-            // Видеокарта отбросит скрытые пещеры автоматически через Depth Test
+            // Сортировка от ближних к дальним (Помогает видеокарте отсекать перекрытые пиксели)
             _visibleSolid.Sort((a, b) => {
                 float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
                               (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
@@ -1020,7 +1020,22 @@ namespace EarthBound.World
                 GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboSolid);
                 GL.Uniform3(_chunkPosLocSolid, c.Position);
                 c.iboSolid.Bind();
-                GL.DrawElements(PrimitiveType.Triangles, c.SolidIndexCount, DrawElementsType.UnsignedInt, 0);
+
+                // 2. ТОЧНЫЙ ОТБОР СЛОЕВ (SUB-CHUNKS)
+                for (int band = 0; band < 16; band++)
+                {
+                    if (c.SolidBandCounts[band] == 0) continue; // Пустой слой пропускаем
+
+                    float minY = band * 16;
+                    float maxY = minY + 16;
+
+                    // Если этот слой (например, пещера) не попадает в камеру - НЕ РИСУЕМ ЕГО!
+                    if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z, c.Position.X + 16, maxY, c.Position.Z + 16))
+                        continue;
+
+                    // Рисуем только кусок индексного буфера, относящийся к этому слою
+                    GL.DrawElements(PrimitiveType.Triangles, c.SolidBandCounts[band], DrawElementsType.UnsignedInt, c.SolidBandOffsets[band]);
+                }
             }
             GL.BindVertexArray(0);
 
