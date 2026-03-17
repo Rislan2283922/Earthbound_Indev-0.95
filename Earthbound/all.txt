@@ -2516,24 +2516,8 @@ namespace EarthBound
                 }
                 else
                 {
-                    int sX = 0;
-                    int sZ = 0;
-                    for (int y = 120; y > 0; y--)
-                        {
-                            BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
-                            if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
-                            {
-                                BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
-                                BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
-
-                                if (up1 != BlockType.LOG && up2 != BlockType.LOG)
-                                {
-                                    camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
-                                    break;
-                                }
-                        }
-                    }
-
+                    // Ищем безопасное место для спавна - не на горе
+                    camera.position = FindSafeSpawn();
                     camera.ResetFallState();
                     playerHealth = 20.0f;
                     isBurning = false;
@@ -2547,7 +2531,9 @@ namespace EarthBound
                 }
 
 
-                world.BuildAllMeshes();
+                // BuildAllMeshes делаем асинхронно через очередь ремеша, не блокируя поток
+                foreach (var chunk in world.Chunks.Values)
+                    world.QueueUpdatePublic(chunk.Coord);
                 isGameLoaded = true;
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;
@@ -2745,7 +2731,7 @@ namespace EarthBound
             // тут удалено 4 строки хз зач
 
 
-            if (world != null)
+                
             {
                 Matrix4 viewProj = view * projection;
 
@@ -2773,24 +2759,12 @@ namespace EarthBound
                 // Disable SSBO mode for clouds, outlines and everything else
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
 
-                // 1. СНАЧАЛА РЕНДЕРИМ ОБЛАКА
-                cloudShader.Bind();
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
-                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight);
-                cloudRenderer.Render(cloudShader, camera);
-
-                // 2. ВОЗВРАЩАЕМ ОСНОВНОЙ ШЕЙДЕР
+                // Сначала погода без облаков (шейдер переключаем ниже)
                 shader.Bind();
-
-                // 3. ЗАТЕМ РЕНДЕРИМ ПОГОДУ (Чтобы дождь был поверх облаков)
                 weatherRenderer.UpdateMesh(world, camera.position);
                 weatherRenderer.Update((float)UpdateTime, world, camera.position, worldTime);
                 weatherRenderer.UpdateRainSplashes((float)UpdateTime, world, camera.position, particleEmitter, worldTime);
                 weatherRenderer.Render(weatherShader, camera, worldTime, (float)TimeSinceStart());
-
-                // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
-                // Иначе обводка блоков и рука в инвентаре сломаются.
                 shader.Bind();
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
@@ -2814,15 +2788,12 @@ namespace EarthBound
                     }
                 }
             }
-            // Рисуем 3D облака ТОЛЬКО если CloudMode == 2
-            if (Settings.CloudMode == 2)
-            {
-                cloudShader.Bind();
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
-                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
-                cloudRenderer.Render(cloudShader, camera);
-            }
+            // Рисуем облака поверх всего (дождь, снег)
+            cloudShader.Bind();
+            GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+            GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+            GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight);
+            cloudRenderer.Render(cloudShader, camera);
 
             shader.Bind();
 
@@ -3174,6 +3145,12 @@ namespace EarthBound
             if (DrawTabButton("Audio", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 4)) activeSettingsTab = 4; tabY += 45;
             if (DrawTabButton("UI", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 5)) activeSettingsTab = 5;
 
+            if (DrawButton("Apply", padding + 10, padding + panelH - 120, leftPanelW - 20, 50))
+            {
+                Settings.Save();
+                ApplySettingsLogic();
+            }
+
             if (DrawButton("Back", padding + 10, padding + panelH - 60, leftPanelW - 20, 50))
             {
                 Settings.Save();
@@ -3189,11 +3166,13 @@ namespace EarthBound
                 DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
                 DrawSettingSlider(Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.RenderDistance = (int)v);
                 itemY += 100;
-                DrawSettingBox("Clouds Mode", "3D, 2D or Off", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                float cbX = rightPanelX + 50; float cbY = itemY + 45;
-                if (DrawSettingCheckbox("3D", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
-                if (DrawSettingCheckbox("2D", cbX + 100, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
-                if (DrawSettingCheckbox("Off", cbX + 200, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+
+                DrawSettingBox("Clouds Mode", "Select cloud rendering mode", rightPanelX + 30, itemY, rightPanelW - 60, 90);
+                float cbX = rightPanelX + 60; float cbY = itemY + 50;
+                if (DrawSettingCheckbox("3D Clouds", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
+                if (DrawSettingCheckbox("2D Clouds", cbX + 160, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
+                if (DrawSettingCheckbox("Off", cbX + 320, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+                itemY += 110;
             }
             else if (activeSettingsTab == 1) // WINDOW
             {
@@ -3209,19 +3188,23 @@ namespace EarthBound
             else if (activeSettingsTab == 2) // GAMEPLAY
             {
                 DrawSettingBox("Field of View", $"FOV: {(int)Settings.FOV}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.FOV, 50f, 110f, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.FOV = v); itemY += 100;
+                DrawSettingSlider(Settings.FOV, 50f, 110f, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.FOV = v);
+                itemY += 100;
 
-                DrawSettingBox("View Bobbing", "Camera movement while walking", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                if (DrawSettingCheckbox("Enable Bobbing", rightPanelX + 50, itemY + 45, Settings.ViewBobbing)) Settings.ViewBobbing = !Settings.ViewBobbing;
+                DrawSettingBox("View Bobbing", "Camera sway while walking", rightPanelX + 30, itemY, rightPanelW - 60, 90);
+                if (DrawSettingCheckbox("Enable Bobbing", rightPanelX + 60, itemY + 52, Settings.ViewBobbing)) { Settings.ViewBobbing = !Settings.ViewBobbing; Settings.Save(); }
+                itemY += 110;
             }
             else if (activeSettingsTab == 3) // CONTROLS
             {
                 DrawSettingBox("Sensitivity", $"Speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v); itemY += 100;
+                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
+                itemY += 100;
 
-                DrawSettingBox("Invert Mouse", "Change mouse directions", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                if (DrawSettingCheckbox("Invert Y", rightPanelX + 50, itemY + 45, Settings.InvertMouseY)) Settings.InvertMouseY = !Settings.InvertMouseY;
-                if (DrawSettingCheckbox("Invert X", rightPanelX + 200, itemY + 45, Settings.InvertMouseX)) Settings.InvertMouseX = !Settings.InvertMouseX;
+                DrawSettingBox("Invert Mouse", "Change mouse axis directions", rightPanelX + 30, itemY, rightPanelW - 60, 90);
+                if (DrawSettingCheckbox("Invert Y", rightPanelX + 60, itemY + 52, Settings.InvertMouseY)) Settings.InvertMouseY = !Settings.InvertMouseY;
+                if (DrawSettingCheckbox("Invert X", rightPanelX + 220, itemY + 52, Settings.InvertMouseX)) Settings.InvertMouseX = !Settings.InvertMouseX;
+                itemY += 110;
             }
             else if (activeSettingsTab == 4) // AUDIO
             {
@@ -9973,9 +9956,8 @@ namespace EarthBound.World
         public Vector2i Coord;
         public Vector3 Position;
         public Box3 AABB;
-        public int PoolSlotSolid = -1;
-        public int PoolSlotWater = -1;
-
+        public int SolidIndexCount = 0;
+        public int WaterIndexCount = 0;
         // Now storing compressed uints instead of heavy Vertex structs
         private uint[] solidVertexData;
         private uint[] solidIndexData;
@@ -9984,8 +9966,8 @@ namespace EarthBound.World
         public int MinSolidY = 0;
         public int MaxSolidY = 255;
 
-        private int ssboSolid = -1;
-        private int ssboWater = -1;
+        public int ssboSolid = -1;
+        public int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
 
         // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
@@ -10014,7 +9996,7 @@ namespace EarthBound.World
         [ThreadStatic] private static List<Vector2> ts_waterLights;
         [ThreadStatic] private static List<uint> ts_waterIndices;
 
-        private IBO iboSolid, iboWater;
+        internal IBO iboSolid, iboWater;
         private ChunkBlock[] chunkBlocks;
 
         public Chunk(Vector2i coord)
@@ -10029,6 +10011,17 @@ namespace EarthBound.World
         public bool HasFire = false;
         public bool HasSolidMesh = false;
         public bool HasWaterMesh = false;
+        // Стадии жизни чанк
+        public enum ChunkState
+        {
+            Empty,       // Только создан, данных нет
+            Generated,   // Блоки сгенерированы
+            Lit,         // Освещение рассчитано
+            Meshed,      // Меш построен
+            Ready        // Загружен в GPU, готов к рендеру
+        }
+
+        public ChunkState State = ChunkState.Empty;
         public bool HasTransparentMesh => HasWaterMesh; // алиас — оба теперь одно поле
 
         public bool IsQueuedForRemesh = false; // Protection against infinite updates
@@ -10428,31 +10421,45 @@ namespace EarthBound.World
                 HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
                 HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
 
-                // Загружаем Solid
+                // --- SOLID: индивидуальный SSBO без лимитов ---
                 if (HasSolidMesh)
                 {
-                    if (PoolSlotSolid == -1) PoolSlotSolid = world.GeoPoolSolid.AllocateSlot(solidVertexData, solidIndexData);
-                    else world.GeoPoolSolid.UpdateSlot(PoolSlotSolid, solidVertexData, solidIndexData);
+                    if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        solidVertexData.Length * sizeof(uint), solidVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboSolid == null) iboSolid = new IBO(new List<uint>(solidIndexData));
+                    else iboSolid.UpdateData(new List<uint>(solidIndexData));
+                    SolidIndexCount = solidIndexData.Length;
                 }
-                else if (PoolSlotSolid != -1)
+                else
                 {
-                    world.GeoPoolSolid.FreeSlot(PoolSlotSolid);
-                    PoolSlotSolid = -1;
+                    if (ssboSolid != -1) { GL.DeleteBuffer(ssboSolid); ssboSolid = -1; }
+                    SolidIndexCount = 0;
                 }
 
-                // Загружаем Water
+                // --- WATER: индивидуальный SSBO без лимитов ---
                 if (HasWaterMesh)
                 {
-                    if (PoolSlotWater == -1) PoolSlotWater = world.GeoPoolWater.AllocateSlot(waterVertexData, waterIndexData);
-                    else world.GeoPoolWater.UpdateSlot(PoolSlotWater, waterVertexData, waterIndexData);
+                    if (ssboWater == -1) ssboWater = GL.GenBuffer();
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        waterVertexData.Length * sizeof(uint), waterVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
+                    else iboWater.UpdateData(new List<uint>(waterIndexData));
+                    WaterIndexCount = waterIndexData.Length;
                 }
-                else if (PoolSlotWater != -1)
+                else
                 {
-                    world.GeoPoolWater.FreeSlot(PoolSlotWater);
-                    PoolSlotWater = -1;
+                    if (ssboWater != -1) { GL.DeleteBuffer(ssboWater); ssboWater = -1; }
+                    WaterIndexCount = 0;
                 }
 
-                // Логику моделей (modelVAO) пока оставляем как есть, их мало.
+                // --- МОДЕЛИ (VAO, без изменений) ---
                 HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
                 if (HasModelMesh)
                 {
@@ -10474,10 +10481,12 @@ namespace EarthBound.World
                     }
                     modelIndexCount = threadModelIndices.Count;
                 }
+
+                State = ChunkState.Ready;
             }
         }
 
-            public void RenderModels(ShaderProgram program)
+        public void RenderModels(ShaderProgram program)
         {
             if (!HasModelMesh || modelVAO == null) return;
             Matrix4 modelMat = Matrix4.Identity; // Координаты уже мировые
@@ -12250,14 +12259,15 @@ namespace EarthBound.World
                     float surfaceHeight = CalculateHeightSC(wx, wz);
 
                     // --- КАНЬОН: Сделали реже (0.015f вместо 0.06f) ---
-                    float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
+                    float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.003f, 2);
                     float canyonEdge = MathF.Abs(canyonNoise);
-                    bool inCanyon = canyonEdge < 0.003f; // Сделали их в 5 раз реже!
+                    // Супер редкие каньоны — только 1 на ~200 чанков
+                    bool inCanyon = canyonEdge < 0.0008f;
                     float canyonDepth = inCanyon
-                        ? MathHelper.Lerp(45f, 15f, canyonEdge / 0.015f) // Глубже и круче
+                        ? MathHelper.Lerp(30f, 12f, canyonEdge / 0.0008f)
                         : 0f;
-
-                    if (surfaceHeight < OceanLevel + 5f) inCanyon = false;
+                    // Только далеко от берега
+                    if (surfaceHeight < OceanLevel + 15f) inCanyon = false;
 
                     for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
@@ -12274,7 +12284,9 @@ namespace EarthBound.World
                                 float yRatio = (y - (surfaceHeight - canyonDepth)) / canyonDepth;
                                 float width = halfW * yRatio + wallNoise * 1.5f;
 
-                                if (canyonEdge < width * 0.015f / halfW)
+                                // Минимальная ширина 3 блока у дна чтобы не было дырок-иголок
+                                float minWidth = 0.003f;
+                                if (canyonEdge < Math.Max(width * 0.012f / halfW, minWidth))
                                     chunk.SetBlock(x, y, z, BlockType.AIR);
                             }
                             continue;
@@ -13029,9 +13041,6 @@ namespace EarthBound.World
 
     public class WorldClass
     { 
-        // спасение фпс мб 
-        public UnifiedGeometryPool GeoPoolSolid;
-        public UnifiedGeometryPool GeoPoolWater;
 
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
@@ -13047,7 +13056,7 @@ namespace EarthBound.World
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
         // Динамически вычисляем потоки: берем все ядра компа минус 1 (чтобы не повесить Windows)
-        private int MAX_MESH_TASKS = Environment.ProcessorCount > 2 ? Environment.ProcessorCount - 1 : 2;
+        private int MAX_MESH_TASKS = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -13074,11 +13083,6 @@ namespace EarthBound.World
             this.worldName = worldName;
             lighting = new LightingEngine(this);
             Generator = new TerrainGenerator(seed);
-
-            // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
-            // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
-            GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
-            GeoPoolWater = new UnifiedGeometryPool(1024, 100000, 150000);
         }
 
 
@@ -13217,34 +13221,30 @@ namespace EarthBound.World
         private void UpdateBorderLight(Vector2i center, Vector2i dir)
         {
             Vector2i neighborCoord = center + dir;
+            // Используем TryGetValue для потокобезопасности
+            if (!Chunks.TryGetValue(center, out Chunk centerChunk)) return;
             if (!Chunks.ContainsKey(neighborCoord)) return;
 
             int xStart = (dir.X == 1) ? 15 : 0;
             if (dir.X == -1) xStart = 0;
-
             int zStart = (dir.Y == 1) ? 15 : 0;
             if (dir.Y == -1) zStart = 0;
-
             bool varyZ = (dir.X != 0);
 
             for (int i = 0; i < Chunk.SIZE; i++)
             {
                 int lx = varyZ ? xStart : i;
                 int lz = varyZ ? i : zStart;
-
                 for (int y = 0; y < Chunk.HEIGHT; y++)
                 {
-                    Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
+                    Vector3i myPos = new Vector3i((int)centerChunk.Position.X + lx, y, (int)centerChunk.Position.Z + lz);
                     Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
-
                     int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
                     int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
-
-                    // ФИКС: Если разница света больше 1, значит свет "обрезался" границей. Запускаем обновление.
                     if (Math.Abs(myL - nL) > 1)
                     {
                         lighting.UpdateLightAt(myPos);
-                        lighting.UpdateLightAt(nPos); // Толкаем и соседа тоже
+                        lighting.UpdateLightAt(nPos);
                     }
                 }
             }
@@ -13274,6 +13274,7 @@ namespace EarthBound.World
             while (uploadsThisFrame < 5 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
+                readyChunk.State = Chunk.ChunkState.Ready;
                 uploadsThisFrame++;
             }
 
@@ -13335,22 +13336,48 @@ namespace EarthBound.World
                 {
                     try
                     {
+                        if (Chunks.ContainsKey(targetCoord))
+                        {
+                            chunksBeingProcessed.TryRemove(targetCoord, out _);
+                            System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                            return;
+                        }
+
+                        // Стадия 1: Empty → Generated
                         Chunk c = new Chunk(targetCoord);
                         c.GenerateBlocks(this);
-                        Chunks.TryAdd(targetCoord, c);
+                        c.State = Chunk.ChunkState.Generated;
 
+                        if (!Chunks.TryAdd(targetCoord, c))
+                        {
+                            chunksBeingProcessed.TryRemove(targetCoord, out _);
+                            System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                            return;
+                        }
+
+                        // Стадия 2: Generated → Lit
+                        lighting.InitializeSunlight(c);
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X + 1, targetCoord.Y)))
+                            UpdateBorderLight(targetCoord, new Vector2i(1, 0));
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X - 1, targetCoord.Y)))
+                            UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X, targetCoord.Y + 1)))
+                            UpdateBorderLight(targetCoord, new Vector2i(0, 1));
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X, targetCoord.Y - 1)))
+                            UpdateBorderLight(targetCoord, new Vector2i(0, -1));
+                        c.State = Chunk.ChunkState.Lit;
+
+                        // Соседей на ремеш (они теперь знают о нас)
                         QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
                         QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
                         QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
                         QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
 
-                        lighting.InitializeSunlight(c);
-                        UpdateBorderLight(targetCoord, new Vector2i(1, 0));
-                        UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
-                        UpdateBorderLight(targetCoord, new Vector2i(0, 1));
-                        UpdateBorderLight(targetCoord, new Vector2i(0, -1));
-
+                        // Стадия 3: Lit → Meshed
                         c.BuildMesh(this);
+                        c.State = Chunk.ChunkState.Meshed;
+
+                        // Стадия 4: Meshed → Ready (в главном потоке через очередь)
                         chunksReadyToUpload.Enqueue(c);
                     }
                     catch (Exception ex) { Console.WriteLine($"[WORKER ERROR] {ex.Message}"); }
@@ -13362,8 +13389,8 @@ namespace EarthBound.World
                 });
             }
 
-            // 5. Выгрузка старых чанков
-            float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
+                // 5. Выгрузка старых чанков
+                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
             unloadDistSq *= unloadDistSq;
 
             foreach (var kvp in Chunks)
@@ -13374,8 +13401,6 @@ namespace EarthBound.World
                 {
                     if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
-                        if (c.PoolSlotSolid != -1) GeoPoolSolid.FreeSlot(c.PoolSlotSolid);
-                        if (c.PoolSlotWater != -1) GeoPoolWater.FreeSlot(c.PoolSlotWater);
                         if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
                     }
                 }
@@ -13903,7 +13928,7 @@ namespace EarthBound.World
             return 0;
         }
 
-
+        public void QueueUpdatePublic(Vector2i coord) => QueueUpdate(coord);
         private void QueueUpdate(Vector2i coord)
         {
             if (Chunks.TryGetValue(coord, out Chunk c))
@@ -13958,52 +13983,43 @@ namespace EarthBound.World
             maxDistSq *= maxDistSq;
 
             _visibleSolid.Clear();
-            List<int> solidSlotsToDraw = new List<int>();
 
-            // --- SMART CAVE CULLING ---
             int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
-            // Мы в глубокой пещере, если свет неба = 0 и мы ниже уровня моря
             bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
-            // Мы на поверхности, если свет неба максимальный (или почти) и мы выше уровня земли
             bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
+
+            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
 
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasSolidMesh || c.PoolSlotSolid == -1) continue;
+                // Рендерим только Ready чанки с мешем и валидным SSBO
+                if (c.State != Chunk.ChunkState.Ready || !c.HasSolidMesh || c.ssboSolid == -1) continue;
 
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                // УМНОЕ ОТСЕЧЕНИЕ:
-                // Если мы глубоко в пещере - не рендерим горы и поверхность (выше уровня моря + запас)
                 if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
-
-                // Если мы на поверхности - не рендерим глубокие шахты (оставляем только самый верхний слой пещер)
                 if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
-                if (viewFrustum.Intersects(c.AABB))
-                {
-                    _visibleSolid.Add(c);
-                    solidSlotsToDraw.Add(c.PoolSlotSolid);
-                }
-            }
+                if (!viewFrustum.Intersects(c.AABB)) continue;
 
-            GeoPoolSolid.BindBuffers();
-            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
+                _visibleSolid.Add(c);
+            }
 
             foreach (var c in _visibleSolid)
             {
+                // Биндим индивидуальный SSBO этого чанка
+                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboSolid);
                 GL.Uniform3(chunkPosLoc, c.Position);
-                GeoPoolSolid.DrawSlot(c.PoolSlotSolid);
+                c.iboSolid.Bind();
+                GL.DrawElements(PrimitiveType.Triangles, c.SolidIndexCount, DrawElementsType.UnsignedInt, 0);
             }
 
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
             foreach (var c in _visibleSolid)
-            {
                 c.RenderModels(shader);
-            }
         }
 
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
@@ -14015,17 +14031,15 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            List<Chunk> visibleChunks = new List<Chunk>();
-
-            // --- SMART CAVE CULLING ---
             int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
             bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
             bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
 
+            List<Chunk> visibleChunks = new List<Chunk>();
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasWaterMesh || c.PoolSlotWater == -1) continue;
+                if (c.State != Chunk.ChunkState.Ready || !c.HasWaterMesh || c.ssboWater == -1) continue;
 
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);
@@ -14037,6 +14051,7 @@ namespace EarthBound.World
                 if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
             }
 
+            // Сортировка back-to-front для прозрачности
             visibleChunks.Sort((a, b) => {
                 float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
                               (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
@@ -14045,13 +14060,13 @@ namespace EarthBound.World
                 return distB.CompareTo(distA);
             });
 
-            GeoPoolWater.BindBuffers();
             int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
-
             foreach (var c in visibleChunks)
             {
+                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboWater);
                 GL.Uniform3(chunkPosLoc, c.Position);
-                GeoPoolWater.DrawSlot(c.PoolSlotWater);
+                c.iboWater.Bind();
+                GL.DrawElements(PrimitiveType.Triangles, c.WaterIndexCount, DrawElementsType.UnsignedInt, 0);
             }
         }
 

@@ -23,9 +23,8 @@ namespace EarthBound.World
         public Vector2i Coord;
         public Vector3 Position;
         public Box3 AABB;
-        public int PoolSlotSolid = -1;
-        public int PoolSlotWater = -1;
-
+        public int SolidIndexCount = 0;
+        public int WaterIndexCount = 0;
         // Now storing compressed uints instead of heavy Vertex structs
         private uint[] solidVertexData;
         private uint[] solidIndexData;
@@ -34,8 +33,8 @@ namespace EarthBound.World
         public int MinSolidY = 0;
         public int MaxSolidY = 255;
 
-        private int ssboSolid = -1;
-        private int ssboWater = -1;
+        public int ssboSolid = -1;
+        public int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
 
         // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
@@ -64,8 +63,8 @@ namespace EarthBound.World
         [ThreadStatic] private static List<Vector2> ts_waterLights;
         [ThreadStatic] private static List<uint> ts_waterIndices;
 
-        private IBO iboSolid, iboWater;
-        private ChunkBlock[] chunkBlocks;
+        internal IBO iboSolid, iboWater;
+            private ChunkBlock[] chunkBlocks;
 
         public Chunk(Vector2i coord)
         {
@@ -489,31 +488,45 @@ namespace EarthBound.World
                 HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
                 HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
 
-                // Загружаем Solid
+                // --- SOLID: индивидуальный SSBO без лимитов ---
                 if (HasSolidMesh)
                 {
-                    if (PoolSlotSolid == -1) PoolSlotSolid = world.GeoPoolSolid.AllocateSlot(solidVertexData, solidIndexData);
-                    else world.GeoPoolSolid.UpdateSlot(PoolSlotSolid, solidVertexData, solidIndexData);
+                    if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        solidVertexData.Length * sizeof(uint), solidVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboSolid == null) iboSolid = new IBO(new List<uint>(solidIndexData));
+                    else iboSolid.UpdateData(new List<uint>(solidIndexData));
+                    SolidIndexCount = solidIndexData.Length;
                 }
-                else if (PoolSlotSolid != -1)
+                else
                 {
-                    world.GeoPoolSolid.FreeSlot(PoolSlotSolid);
-                    PoolSlotSolid = -1;
+                    if (ssboSolid != -1) { GL.DeleteBuffer(ssboSolid); ssboSolid = -1; }
+                    SolidIndexCount = 0;
                 }
 
-                // Загружаем Water
+                // --- WATER: индивидуальный SSBO без лимитов ---
                 if (HasWaterMesh)
                 {
-                    if (PoolSlotWater == -1) PoolSlotWater = world.GeoPoolWater.AllocateSlot(waterVertexData, waterIndexData);
-                    else world.GeoPoolWater.UpdateSlot(PoolSlotWater, waterVertexData, waterIndexData);
+                    if (ssboWater == -1) ssboWater = GL.GenBuffer();
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        waterVertexData.Length * sizeof(uint), waterVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
+                    else iboWater.UpdateData(new List<uint>(waterIndexData));
+                    WaterIndexCount = waterIndexData.Length;
                 }
-                else if (PoolSlotWater != -1)
+                else
                 {
-                    world.GeoPoolWater.FreeSlot(PoolSlotWater);
-                    PoolSlotWater = -1;
+                    if (ssboWater != -1) { GL.DeleteBuffer(ssboWater); ssboWater = -1; }
+                    WaterIndexCount = 0;
                 }
 
-                // Логику моделей (modelVAO) пока оставляем как есть, их мало.
+                // --- МОДЕЛИ (VAO, без изменений) ---
                 HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
                 if (HasModelMesh)
                 {
@@ -535,10 +548,12 @@ namespace EarthBound.World
                     }
                     modelIndexCount = threadModelIndices.Count;
                 }
+
+                State = ChunkState.Ready;
             }
         }
 
-            public void RenderModels(ShaderProgram program)
+        public void RenderModels(ShaderProgram program)
         {
             if (!HasModelMesh || modelVAO == null) return;
             Matrix4 modelMat = Matrix4.Identity; // Координаты уже мировые
