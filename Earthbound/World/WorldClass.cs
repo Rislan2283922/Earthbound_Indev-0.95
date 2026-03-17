@@ -23,7 +23,10 @@ namespace EarthBound.World
     }
 
     public class WorldClass
-    { 
+    {
+        private int _chunkPosLocSolid = -1;
+        private int _chunkPosLocWater = -1;
+        private int _useSSBOLoc = -1;
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private float lavaTimer = 0.0f;
@@ -300,10 +303,19 @@ namespace EarthBound.World
             while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
             {
                 cToUpdate.IsQueuedForRemesh = false;
+                // Пропускаем если чанк уже выгружен
+                if (!Chunks.ContainsKey(cToUpdate.Coord)) continue;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
                 Task.Run(() =>
                 {
-                    try { cToUpdate.BuildMesh(this); chunksReadyToUpload.Enqueue(cToUpdate); }
+                    try
+                    {
+                        if (Chunks.ContainsKey(cToUpdate.Coord))
+                        {
+                            cToUpdate.BuildMesh(this);
+                            chunksReadyToUpload.Enqueue(cToUpdate);
+                        }
+                    }
                     catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
                     finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
                 });
@@ -960,24 +972,24 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), Vector3.Zero);
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
+            // Кешируем локации uniform-ов
+            if (_chunkPosLocSolid == -1) _chunkPosLocSolid = GL.GetUniformLocation(shader.ID, "chunkPos");
+            if (_useSSBOLoc == -1) _useSSBOLoc = GL.GetUniformLocation(shader.ID, "useSSBO");
+
+            GL.Uniform1(_useSSBOLoc, 1);
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
-
-            _visibleSolid.Clear();
 
             int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
             bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
             bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
 
-            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
+            _visibleSolid.Clear();
 
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                // Рендерим только Ready чанки с мешем и валидным SSBO
                 if (c.State != Chunk.ChunkState.Ready || !c.HasSolidMesh || c.ssboSolid == -1) continue;
 
                 float dx = camPos.X - (c.Position.X + 8f);
@@ -987,22 +999,21 @@ namespace EarthBound.World
                 if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
                 if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
-                if (!viewFrustum.Intersects(c.AABB)) continue;
-
-                _visibleSolid.Add(c);
+                if (viewFrustum.Intersects(c.AABB))
+                    _visibleSolid.Add(c);
             }
 
-            GL.BindVertexArray(ssboVaoId); // Пустой VAO нужен для SSBO vertex pulling
+            GL.BindVertexArray(ssboVaoId);
             foreach (var c in _visibleSolid)
             {
                 GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboSolid);
-                GL.Uniform3(chunkPosLoc, c.Position);
+                GL.Uniform3(_chunkPosLocSolid, c.Position);
                 c.iboSolid.Bind();
                 GL.DrawElements(PrimitiveType.Triangles, c.SolidIndexCount, DrawElementsType.UnsignedInt, 0);
             }
             GL.BindVertexArray(0);
 
-            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+            GL.Uniform1(_useSSBOLoc, 0);
             foreach (var c in _visibleSolid)
                 c.RenderModels(shader);
         }
@@ -1045,7 +1056,8 @@ namespace EarthBound.World
                 return distB.CompareTo(distA);
             });
 
-            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
+            if (_chunkPosLocWater == -1) _chunkPosLocWater = GL.GetUniformLocation(shader.ID, "chunkPos");
+            int chunkPosLoc = _chunkPosLocWater;
             GL.BindVertexArray(ssboVaoId);
             foreach (var c in visibleChunks)
             {

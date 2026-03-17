@@ -70,10 +70,18 @@ namespace EarthBound
         public NotificationSystem notifSystem = new NotificationSystem();
         private DevMenu devMenu;
         public UIEditor uiEditor;
+        // Debug 
+        private bool showDebugInfo = false; // Переключатель F3
+        private bool showWireframe = false;
+        private bool showChunkBorders = false;
+
+        // VAO для границ чанков
+        private VAO chunkBorderVAO;
+        private VBO chunkBorderVBO;
+        private bool chunkBorderInit = false;
 
         //нев хуета
         float currentStreamVol = 0f;
-        private bool showDebugInfo = false; // Переключатель F3
         private float rainSoundAccumulator = 0f; // Накопитель "мощности" дождя
         // глаза
         private float eyeAdaptation = 1.0f;
@@ -551,7 +559,31 @@ namespace EarthBound
             // Переключение графиков
             if (KeyboardState.IsKeyPressed(Keys.F3)) showDebugInfo = !showDebugInfo;
             if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph;
-
+            if (KeyboardState.IsKeyPressed(Keys.F4) && Settings.DevModeEnabled)
+            {
+                camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
+                camera.velocity = Vector3.Zero;
+                camera.ResetFallState();
+                isBurning = false;
+                burnTimer = 0;
+            }
+            if (KeyboardState.IsKeyPressed(Keys.F5) && Settings.DevModeEnabled)
+            {
+                showWireframe = !showWireframe;
+                GL.PolygonMode(TriangleFace.FrontAndBack, showWireframe ? PolygonMode.Line : PolygonMode.Fill);
+            }
+            if (KeyboardState.IsKeyPressed(Keys.F6) && Settings.DevModeEnabled)
+                showChunkBorders = !showChunkBorders;
+            if (KeyboardState.IsKeyPressed(Keys.F9) && Settings.DevModeEnabled)
+            {
+                // Перезагрузка мира — сброс всех мешей
+                if (world != null)
+                {
+                    foreach (var c in world.Chunks.Values)
+                        world.QueueUpdatePublic(c.Coord);
+                    notifSystem.Add("Dev", "Shaders/chunks reloaded", NotifIcon.Success);
+                }
+            }
             // --- DEV MENU TOGGLE (F2) ---
             if (KeyboardState.IsKeyPressed(Keys.F2) && Settings.DevModeEnabled)
             {
@@ -2065,6 +2097,7 @@ namespace EarthBound
             }
 
             shader.Bind();
+
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "time"), (float)TimeSinceStart());
             GL.Uniform3(GL.GetUniformLocation(shader.ID, "fogColor"), finalFogColor);
 
@@ -2125,7 +2158,9 @@ namespace EarthBound
 
                 // Enable SSBO mode for transparent chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
+                GL.DepthMask(false); // Вода не пишет в depth buffer — убирает артефакты
                 world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+                GL.DepthMask(true);
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);
@@ -2145,8 +2180,7 @@ namespace EarthBound
                 {
                     RenderSelectionOutline(hit.BlockPos);
                 }
-            }
-
+            
             if (isBreaking && crackInit)
             {
                 BlockType targetType = world.GetBlock(new Vector3(breakingTarget.X, breakingTarget.Y, breakingTarget.Z));
