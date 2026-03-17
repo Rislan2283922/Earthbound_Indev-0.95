@@ -70,10 +70,12 @@ namespace EarthBound.World
             lighting = new LightingEngine(this);
             Generator = new TerrainGenerator(seed);
 
-            // Адаптивный размер пула: на слабом железе меньше слотов
-            int poolSlots = Math.Clamp(Environment.ProcessorCount * 64, 256, 1024);
-            GeoPoolSolid = new UnifiedGeometryPool(poolSlots, 80000, 120000);
-            GeoPoolWater = new UnifiedGeometryPool(poolSlots, 40000, 60000);
+            // Адаптивный пул: на слабом железе меньше слотов, но лимит вертексов одинаковый
+            // (лимит вертексов должен покрывать самые плотные чанки ~85k+)
+            int poolSlots = Math.Clamp(Environment.ProcessorCount * 80, 256, 1024);
+            // Лимит с запасом: самый большой чанк в логах был 128k индексов
+            GeoPoolSolid = new UnifiedGeometryPool(poolSlots, 150000, 200000);
+            GeoPoolWater = new UnifiedGeometryPool(poolSlots, 60000, 90000);
         }
 
 
@@ -265,6 +267,7 @@ namespace EarthBound.World
             while (uploadsThisFrame < 5 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
+                readyChunk.State = Chunk.ChunkState.Ready;
                 uploadsThisFrame++;
             }
 
@@ -326,22 +329,48 @@ namespace EarthBound.World
                 {
                     try
                     {
+                        if (Chunks.ContainsKey(targetCoord))
+                        {
+                            chunksBeingProcessed.TryRemove(targetCoord, out _);
+                            System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                            return;
+                        }
+
+                        // Стадия 1: Empty → Generated
                         Chunk c = new Chunk(targetCoord);
                         c.GenerateBlocks(this);
-                        Chunks.TryAdd(targetCoord, c);
+                        c.State = Chunk.ChunkState.Generated;
 
+                        if (!Chunks.TryAdd(targetCoord, c))
+                        {
+                            chunksBeingProcessed.TryRemove(targetCoord, out _);
+                            System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                            return;
+                        }
+
+                        // Стадия 2: Generated → Lit
+                        lighting.InitializeSunlight(c);
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X + 1, targetCoord.Y)))
+                            UpdateBorderLight(targetCoord, new Vector2i(1, 0));
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X - 1, targetCoord.Y)))
+                            UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X, targetCoord.Y + 1)))
+                            UpdateBorderLight(targetCoord, new Vector2i(0, 1));
+                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X, targetCoord.Y - 1)))
+                            UpdateBorderLight(targetCoord, new Vector2i(0, -1));
+                        c.State = Chunk.ChunkState.Lit;
+
+                        // Соседей на ремеш (они теперь знают о нас)
                         QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
                         QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
                         QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
                         QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
 
-                        lighting.InitializeSunlight(c);
-                        UpdateBorderLight(targetCoord, new Vector2i(1, 0));
-                        UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
-                        UpdateBorderLight(targetCoord, new Vector2i(0, 1));
-                        UpdateBorderLight(targetCoord, new Vector2i(0, -1));
-
+                        // Стадия 3: Lit → Meshed
                         c.BuildMesh(this);
+                        c.State = Chunk.ChunkState.Meshed;
+
+                        // Стадия 4: Meshed → Ready (в главном потоке через очередь)
                         chunksReadyToUpload.Enqueue(c);
                     }
                     catch (Exception ex) { Console.WriteLine($"[WORKER ERROR] {ex.Message}"); }
@@ -353,8 +382,8 @@ namespace EarthBound.World
                 });
             }
 
-            // 5. Выгрузка старых чанков
-            float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
+                // 5. Выгрузка старых чанков
+                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
             unloadDistSq *= unloadDistSq;
 
             foreach (var kvp in Chunks)
@@ -894,7 +923,7 @@ namespace EarthBound.World
             return 0;
         }
 
-
+        public void QueueUpdatePublic(Vector2i coord) => QueueUpdate(coord);
         private void QueueUpdate(Vector2i coord)
         {
             if (Chunks.TryGetValue(coord, out Chunk c))
@@ -961,7 +990,7 @@ namespace EarthBound.World
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasSolidMesh || c.PoolSlotSolid == -1) continue;
+                if (c.State != Chunk.ChunkState.Ready || !c.HasSolidMesh || c.PoolSlotSolid == -1) continue;
 
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);
@@ -1016,7 +1045,7 @@ namespace EarthBound.World
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasWaterMesh || c.PoolSlotWater == -1) continue;
+                if (c.State != Chunk.ChunkState.Ready || !c.HasWaterMesh || c.PoolSlotWater == -1) continue;
 
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);

@@ -79,6 +79,17 @@ namespace EarthBound.World
         public bool HasFire = false;
         public bool HasSolidMesh = false;
         public bool HasWaterMesh = false;
+        // Стадии жизни чанк
+        public enum ChunkState
+        {
+            Empty,       // Только создан, данных нет
+            Generated,   // Блоки сгенерированы
+            Lit,         // Освещение рассчитано
+            Meshed,      // Меш построен
+            Ready        // Загружен в GPU, готов к рендеру
+        }
+
+        public ChunkState State = ChunkState.Empty;
         public bool HasTransparentMesh => HasWaterMesh; // алиас — оба теперь одно поле
 
         public bool IsQueuedForRemesh = false; // Protection against infinite updates

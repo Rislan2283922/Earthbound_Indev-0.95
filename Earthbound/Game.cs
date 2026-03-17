@@ -1904,7 +1904,9 @@ namespace EarthBound
                 }
 
 
-                world.BuildAllMeshes();
+                // BuildAllMeshes делаем асинхронно через очередь ремеша, не блокируя поток
+                foreach (var chunk in world.Chunks.Values)
+                    world.QueueUpdatePublic(chunk.Coord);
                 isGameLoaded = true;
                 CurrentState = GameState.Playing;
                 CursorState = CursorState.Grabbed;

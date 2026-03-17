@@ -207,16 +207,15 @@ namespace EarthBound.World
                     float surfaceHeight = CalculateHeightSC(wx, wz);
 
                     // --- КАНЬОН: Сделали реже (0.015f вместо 0.06f) ---
-                    float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
+                    float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.003f, 2);
                     float canyonEdge = MathF.Abs(canyonNoise);
-                    // Очень редкие каньоны, только в середине "жилы"
-                    bool inCanyon = canyonEdge < 0.0015f;
+                    // Супер редкие каньоны — только 1 на ~200 чанков
+                    bool inCanyon = canyonEdge < 0.0008f;
                     float canyonDepth = inCanyon
-                        ? MathHelper.Lerp(35f, 15f, canyonEdge / 0.0015f)
+                        ? MathHelper.Lerp(30f, 12f, canyonEdge / 0.0008f)
                         : 0f;
-
-                    // Только на суше и вдали от побережья
-                    if (surfaceHeight < OceanLevel + 10f) inCanyon = false;
+                    // Только далеко от берега
+                    if (surfaceHeight < OceanLevel + 15f) inCanyon = false;
 
                     for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
@@ -233,8 +232,9 @@ namespace EarthBound.World
                                 float yRatio = (y - (surfaceHeight - canyonDepth)) / canyonDepth;
                                 float width = halfW * yRatio + wallNoise * 1.5f;
 
-                                // Минимальная ширина у дна = 1, расширяется вверх
-                                if (canyonEdge < width * 0.012f / halfW && width > 0.5f)
+                                // Минимальная ширина 3 блока у дна чтобы не было дырок-иголок
+                                float minWidth = 0.003f;
+                                if (canyonEdge < Math.Max(width * 0.012f / halfW, minWidth))
                                     chunk.SetBlock(x, y, z, BlockType.AIR);
                             }
                             continue;
