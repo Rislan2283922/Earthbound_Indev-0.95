@@ -209,12 +209,14 @@ namespace EarthBound.World
                     // --- КАНЬОН: Сделали реже (0.015f вместо 0.06f) ---
                     float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
                     float canyonEdge = MathF.Abs(canyonNoise);
-                    bool inCanyon = canyonEdge < 0.003f; // Сделали их в 5 раз реже!
+                    // Очень редкие каньоны, только в середине "жилы"
+                    bool inCanyon = canyonEdge < 0.0015f;
                     float canyonDepth = inCanyon
-                        ? MathHelper.Lerp(45f, 15f, canyonEdge / 0.015f) // Глубже и круче
+                        ? MathHelper.Lerp(35f, 15f, canyonEdge / 0.0015f)
                         : 0f;
 
-                    if (surfaceHeight < OceanLevel + 5f) inCanyon = false;
+                    // Только на суше и вдали от побережья
+                    if (surfaceHeight < OceanLevel + 10f) inCanyon = false;
 
                     for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
@@ -231,7 +233,8 @@ namespace EarthBound.World
                                 float yRatio = (y - (surfaceHeight - canyonDepth)) / canyonDepth;
                                 float width = halfW * yRatio + wallNoise * 1.5f;
 
-                                if (canyonEdge < width * 0.015f / halfW)
+                                // Минимальная ширина у дна = 1, расширяется вверх
+                                if (canyonEdge < width * 0.012f / halfW && width > 0.5f)
                                     chunk.SetBlock(x, y, z, BlockType.AIR);
                             }
                             continue;

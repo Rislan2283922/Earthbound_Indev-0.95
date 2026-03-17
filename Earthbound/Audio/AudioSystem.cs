@@ -421,7 +421,7 @@ namespace EarthBound.Audio
 
             int source = GetFreeSource();
 
-            float finalGain = gain * Settings.SoundVolume;
+            float finalGain = gain * Settings.SoundVolume * Settings.MasterVolume;
             Console.WriteLine($"GAIN DEBUG: gain={gain} SettingsVolume={Settings.SoundVolume} final={finalGain}");
             AL.Source(source, ALSourcei.Buffer, buffer);
             AL.Source(source, ALSourceb.Looping, false);
@@ -463,7 +463,7 @@ namespace EarthBound.Audio
             if (buffer == 0) return;
 
             int source = GetFreeSource();
-            float finalGain = volume * Settings.SoundVolume;
+            float finalGain = volume * Settings.SoundVolume * Settings.MasterVolume;
 
             AL.Source(source, ALSourcei.Buffer, buffer);
             AL.Source(source, ALSourceb.Looping, false);
@@ -503,7 +503,7 @@ namespace EarthBound.Audio
             AL.Source(musicSource, ALSourceb.Looping, false);
 
             // Сразу применяем громкость именно МУЗЫКИ из настроек
-            currentMusicGain = baseVolume * Settings.MusicVolume;
+            currentMusicGain = baseVolume * Settings.MusicVolume * Settings.MasterVolume;
             AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
 
             AL.SourcePlay(musicSource);

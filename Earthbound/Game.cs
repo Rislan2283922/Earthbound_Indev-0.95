@@ -498,10 +498,8 @@ namespace EarthBound
             particleEmitter = new ParticleEmitter(shader, globalTextureArray);
             devMenu = new DevMenu(this);
 
-            if (Settings.IsFullscreen)
-            {
-                WindowState = WindowState.Fullscreen;
-            }
+            // Apply all window and resolution settings on startup
+            ApplySettingsLogic();
         }
 
 
@@ -1891,24 +1889,8 @@ namespace EarthBound
                 }
                 else
                 {
-                    int sX = 0;
-                    int sZ = 0;
-                    for (int y = 120; y > 0; y--)
-                        {
-                            BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
-                            if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
-                            {
-                                BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
-                                BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
-
-                                if (up1 != BlockType.LOG && up2 != BlockType.LOG)
-                                {
-                                    camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
-                                    break;
-                                }
-                        }
-                    }
-
+                    // Ищем безопасное место для спавна - не на горе
+                    camera.position = FindSafeSpawn();
                     camera.ResetFallState();
                     playerHealth = 20.0f;
                     isBurning = false;
@@ -2120,7 +2102,7 @@ namespace EarthBound
             // тут удалено 4 строки хз зач
 
 
-            if (world != null)
+                
             {
                 Matrix4 viewProj = view * projection;
 
@@ -2148,24 +2130,12 @@ namespace EarthBound
                 // Disable SSBO mode for clouds, outlines and everything else
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
 
-                // 1. СНАЧАЛА РЕНДЕРИМ ОБЛАКА
-                cloudShader.Bind();
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
-                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight);
-                cloudRenderer.Render(cloudShader, camera);
-
-                // 2. ВОЗВРАЩАЕМ ОСНОВНОЙ ШЕЙДЕР
+                // Сначала погода без облаков (шейдер переключаем ниже)
                 shader.Bind();
-
-                // 3. ЗАТЕМ РЕНДЕРИМ ПОГОДУ (Чтобы дождь был поверх облаков)
                 weatherRenderer.UpdateMesh(world, camera.position);
                 weatherRenderer.Update((float)UpdateTime, world, camera.position, worldTime);
                 weatherRenderer.UpdateRainSplashes((float)UpdateTime, world, camera.position, particleEmitter, worldTime);
                 weatherRenderer.Render(weatherShader, camera, worldTime, (float)TimeSinceStart());
-
-                // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
-                // Иначе обводка блоков и рука в инвентаре сломаются.
                 shader.Bind();
 
                 RaycastResult hit = Physics.Raycast(camera.GetEyePosition(), camera.Front, 5.0f, world);
@@ -2189,15 +2159,12 @@ namespace EarthBound
                     }
                 }
             }
-            // Рисуем 3D облака ТОЛЬКО если CloudMode == 2
-            if (Settings.CloudMode == 2)
-            {
-                cloudShader.Bind();
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
-                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
-                cloudRenderer.Render(cloudShader, camera);
-            }
+            // Рисуем облака поверх всего (дождь, снег)
+            cloudShader.Bind();
+            GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+            GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+            GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight);
+            cloudRenderer.Render(cloudShader, camera);
 
             shader.Bind();
 
@@ -2489,72 +2456,139 @@ namespace EarthBound
             }
         }
 
+        private bool DrawCycleButton(string label, string[] options, ref int index, float x, float y, float w, float h)
+        {
+            string text = $"{label}: {options[index]}";
+            bool hover = MouseState.Position.X >= x && MouseState.Position.X <= x + w && MouseState.Position.Y >= y && MouseState.Position.Y <= y + h;
+
+            uiRenderer.DrawRect(x, y, w, h, hover ? new Vector3(0.3f) : new Vector3(0.15f), 1.0f);
+            uiRenderer.DrawRect(x - 2, y - 2, w + 4, h + 4, new Vector3(0.3f, 0.2f, 0.1f), 1.0f); // Outline
+
+            textRenderer.UpdateText(text);
+            textRenderer.Render(x + 15, y + 15, 0.45f, uiRenderer.GetProjection());
+
+            if (hover && MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                audio.PlayClick();
+                index = (index + 1) % options.Length;
+                return true;
+            }
+            return false;
+        }
+
+        private void ApplySettingsLogic()
+        {
+            // Apply window/resolution
+            string[] resOpts = { "800x600", "1280x720", "1600x900", "1920x1080" };
+            string[] resParts = resOpts[Settings.ResolutionIndex].Split('x');
+            int w = int.Parse(resParts[0]);
+            int h = int.Parse(resParts[1]);
+
+            if (Settings.WindowMode == 2) { WindowState = WindowState.Fullscreen; }
+            else if (Settings.WindowMode == 1) { WindowState = WindowState.Normal; WindowBorder = WindowBorder.Hidden; ClientSize = new Vector2i(w, h); CenterWindow(); }
+            else { WindowState = WindowState.Normal; WindowBorder = WindowBorder.Resizable; ClientSize = new Vector2i(w, h); CenterWindow(); }
+
+            UpdateFrequency = Settings.MaxFPS > 0 ? Settings.MaxFPS : 0;
+        }
+
         private void RenderSettings()
         {
             uiRenderer.Prepare();
             if (previousState == GameState.MainMenu) uiRenderer.DrawTiledBackground(Size.X, Size.Y);
             else uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
 
-            // Размеры и координаты главного контейнера
             float padding = 50f;
             float leftPanelW = 250f;
             float panelH = Size.Y - padding * 2;
             float rightPanelW = Size.X - leftPanelW - padding * 3;
             float rightPanelX = padding * 2 + leftPanelW;
 
-            // --- ОТРИСОВКА ЛЕВОЙ ПАНЕЛИ (ТАБЫ) ---
-            uiRenderer.DrawRect(padding, padding, leftPanelW, panelH, new Vector3(0.15f), 0.9f); // Фон
+            uiRenderer.DrawRect(padding, padding, leftPanelW, panelH, new Vector3(0.15f), 0.9f);
 
             textRenderer.UpdateText("SETTINGS");
             textRenderer.Render(padding + 20, padding + 20, 0.8f, uiRenderer.GetProjection());
 
-            float tabY = padding + 100;
-            if (DrawTabButton("Graphics", padding + 10, tabY, leftPanelW - 20, 50, activeSettingsTab == 0)) activeSettingsTab = 0;
-            if (DrawTabButton("Audio", padding + 10, tabY + 60, leftPanelW - 20, 50, activeSettingsTab == 1)) activeSettingsTab = 1;
+            float tabY = padding + 80;
+            if (DrawTabButton("Graphics", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 0)) activeSettingsTab = 0; tabY += 45;
+            if (DrawTabButton("Window", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 1)) activeSettingsTab = 1; tabY += 45;
+            if (DrawTabButton("Gameplay", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 2)) activeSettingsTab = 2; tabY += 45;
+            if (DrawTabButton("Controls", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 3)) activeSettingsTab = 3; tabY += 45;
+            if (DrawTabButton("Audio", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 4)) activeSettingsTab = 4; tabY += 45;
+            if (DrawTabButton("UI", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 5)) activeSettingsTab = 5;
 
-            // Кнопка BACK в самом низу левой панели
+            if (DrawButton("Apply", padding + 10, padding + panelH - 120, leftPanelW - 20, 50))
+            {
+                Settings.Save();
+                ApplySettingsLogic();
+            }
+
             if (DrawButton("Back", padding + 10, padding + panelH - 60, leftPanelW - 20, 50))
             {
                 Settings.Save();
+                ApplySettingsLogic();
                 CurrentState = previousState;
             }
 
-            // --- ОТРИСОВКА ПРАВОЙ ПАНЕЛИ (КОНТЕНТ) ---
             uiRenderer.DrawRect(rightPanelX, padding, rightPanelW, panelH, new Vector3(0.1f), 0.9f);
+            float itemY = padding + 10;
 
-            // Начинка в зависимости от таба
             if (activeSettingsTab == 0) // GRAPHICS
             {
-                float itemY = padding + 10;
-
-                DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.\nHigher values drop FPS.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
                 DrawSettingSlider(Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.RenderDistance = (int)v);
-
-                itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("UI Sensitivity", $"Mouse look speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
-
-                itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("Clouds Mode", "3D - Volumetric Voxel Clouds\n2D - Flat image (dont use pls)\nOff - No clouds", rightPanelX + 30, itemY, rightPanelW - 60, 140);
-
-                float cbX = rightPanelX + 50;
-                float cbY = itemY + 95;
-                if (DrawSettingCheckbox("3D Clouds", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
-                if (DrawSettingCheckbox("2D Clouds", cbX + 180, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
-                if (DrawSettingCheckbox("Off", cbX + 360, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+                itemY += 100;
+                DrawSettingBox("Clouds Mode", "3D, 2D or Off", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                float cbX = rightPanelX + 50; float cbY = itemY + 45;
+                if (DrawSettingCheckbox("3D", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
+                if (DrawSettingCheckbox("2D", cbX + 100, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
+                if (DrawSettingCheckbox("Off", cbX + 200, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
             }
-            else if (activeSettingsTab == 1) // AUDIO
+            else if (activeSettingsTab == 1) // WINDOW
             {
-                float itemY = padding + 10;
+                string[] winModes = { "Windowed", "Borderless", "Fullscreen" };
+                DrawCycleButton("Mode", winModes, ref Settings.WindowMode, rightPanelX + 30, itemY, 400, 50); itemY += 80;
 
-                DrawSettingBox("Music Volume", $"Current: {(int)(Settings.MusicVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.MusicVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MusicVolume = v);
+                string[] resModes = { "800x600", "1280x720", "1600x900", "1920x1080" };
+                DrawCycleButton("Resolution", resModes, ref Settings.ResolutionIndex, rightPanelX + 30, itemY, 400, 50); itemY += 80;
 
-                itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("SFX Volume", $"Current: {(int)(Settings.SoundVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingBox("Max FPS", $"Current: {(Settings.MaxFPS == 0 ? "Unlimited" : Settings.MaxFPS.ToString())}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MaxFPS, 0, 240, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.MaxFPS = (int)v);
+            }
+            else if (activeSettingsTab == 2) // GAMEPLAY
+            {
+                DrawSettingBox("Field of View", $"FOV: {(int)Settings.FOV}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.FOV, 50f, 110f, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.FOV = v); itemY += 100;
+
+                DrawSettingBox("View Bobbing", "Camera sway while walking", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                if (DrawSettingCheckbox("Enable Bobbing", rightPanelX + 50, itemY + 45, Settings.ViewBobbing)) { Settings.ViewBobbing = !Settings.ViewBobbing; Settings.Save(); }
+            }
+            else if (activeSettingsTab == 3) // CONTROLS
+            {
+                DrawSettingBox("Sensitivity", $"Speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v); itemY += 100;
+
+                DrawSettingBox("Invert Mouse", "Change mouse directions", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                if (DrawSettingCheckbox("Invert Y", rightPanelX + 50, itemY + 45, Settings.InvertMouseY)) Settings.InvertMouseY = !Settings.InvertMouseY;
+                if (DrawSettingCheckbox("Invert X", rightPanelX + 200, itemY + 45, Settings.InvertMouseX)) Settings.InvertMouseX = !Settings.InvertMouseX;
+            }
+            else if (activeSettingsTab == 4) // AUDIO
+            {
+                DrawSettingBox("Master Volume", $"{(int)(Settings.MasterVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MasterVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MasterVolume = v); itemY += 100;
+
+                DrawSettingBox("Music Volume", $"{(int)(Settings.MusicVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MusicVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MusicVolume = v); itemY += 100;
+
+                DrawSettingBox("SFX Volume", $"{(int)(Settings.SoundVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
                 DrawSettingSlider(Settings.SoundVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.SoundVolume = v);
             }
+            else if (activeSettingsTab == 5) // UI
+            {
+                string[] uiScales = new string[] { "Small", "Medium", "Big" };
+                DrawCycleButton("UI Scale", uiScales, ref Settings.UIScaleIndex, rightPanelX + 30, itemY, 400, 50);
+            }
         }
+            
 
         // Хелпер для кнопки таба (меняет цвет если активна)
         private bool DrawTabButton(string text, float x, float y, float w, float h, bool isActive)

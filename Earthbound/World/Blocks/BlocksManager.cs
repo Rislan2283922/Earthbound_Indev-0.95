@@ -30,8 +30,9 @@ namespace EarthBound.World.Blocks
                     if (id >= 0 && id < Blocks.Length)
                     {
                         Block block = (Block)Activator.CreateInstance(type);
+                        block.BlockID = id; // <-- ФИКС НЕВИДИМЫХ БЛОКОВ
                         Blocks[id] = block;
-                        block.Initialize(texArray); // ТЕПЕРЬ МАССИВ ПЕРЕДАЕТСЯ В БЛОКИ
+                        block.Initialize(texArray);
                     }
                 }
             }

@@ -264,63 +264,64 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // ЖЕСТКИЙ ЛИМИТ: Не больше 2 чанков за кадр! Иначе игра зависнет.
+            // 1. Загрузка в видеокарту (Быстрее!)
             int uploadsThisFrame = 0;
-            while (uploadsThisFrame < 10 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (uploadsThisFrame < 5 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
                 uploadsThisFrame++;
             }
 
-            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Спиральная генерация из центра)
-            List<Vector2i> missingChunks = new List<Vector2i>();
-            for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
+            // 2. ПОИСК НОВЫХ ЧАНКОВ (Быстрая спираль)
+            // Ищем только если очередь почти пуста, чтобы не сканировать мир каждый кадр
+            if (chunksToGenerate.Count < 5)
             {
-                for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
+                List<Vector2i> missing = new List<Vector2i>();
+                for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
                 {
-                    Vector2i coord = new Vector2i(x, z);
-                    if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
+                    for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                     {
-                        missingChunks.Add(coord);
+                        Vector2i coord = new Vector2i(x, z);
+                        if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
+                        {
+                            missing.Add(coord);
+                        }
+                    }
+                }
+
+                // Сортировка по дистанции (спираль из центра наружу)
+                if (missing.Count > 0)
+                {
+                    missing.Sort((a, b) => {
+                        int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
+                        int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
+                        return distA.CompareTo(distB);
+                    });
+
+                    foreach (var coord in missing)
+                    {
+                        chunksBeingProcessed.TryAdd(coord, 1);
+                        chunksToGenerate.Enqueue(coord);
                     }
                 }
             }
 
-            // Сортируем чанки по дистанции до игрока (ближайшие генерируются первыми!)
-            missingChunks.Sort((a, b) => {
-                int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
-                int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
-                return distA.CompareTo(distB);
-            });
-
-            foreach (var coord in missingChunks)
-            {
-                chunksBeingProcessed.TryAdd(coord, 1);
-                chunksToGenerate.Enqueue(coord);
-            }
-
-            // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
+            // 3. Обновление измененных чанков
             while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
             {
-                cToUpdate.IsQueuedForRemesh = false; // СНИМАЕМ МЕТКУ! Теперь его можно будет обновить снова в будущем.
-
+                cToUpdate.IsQueuedForRemesh = false;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
                 Task.Run(() =>
                 {
-                    try
-                    {
-                        cToUpdate.BuildMesh(this);
-                        chunksReadyToUpload.Enqueue(cToUpdate);
-                    }
+                    try { cToUpdate.BuildMesh(this); chunksReadyToUpload.Enqueue(cToUpdate); }
                     catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
                     finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
                 });
             }
 
-            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)// 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
-            // Жесткий лимит: не больше 2 чанков в работу за ОДИН кадр.
+            // 4. Генерация новых чанков (До 4 чанков одновременно!)
             int generationsThisFrame = 0;
-            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 6 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 4 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
@@ -330,7 +331,6 @@ namespace EarthBound.World
                     try
                     {
                         Chunk c = new Chunk(targetCoord);
-
                         c.GenerateBlocks(this);
                         Chunks.TryAdd(targetCoord, c);
 
@@ -348,37 +348,27 @@ namespace EarthBound.World
                         c.BuildMesh(this);
                         chunksReadyToUpload.Enqueue(c);
                     }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"[WORKER ERROR] {ex.Message}");
-                    }
+                    catch (Exception ex) { Console.WriteLine($"[WORKER ERROR] {ex.Message}"); }
                     finally
                     {
                         chunksBeingProcessed.TryRemove(targetCoord, out _);
                         System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                     }
                 });
-                // --- УДАЛЕНИЕ СТАРЫХ ЧАНКОВ (ОСВОБОЖДЕНИЕ ПУЛА) ---
-                List<Vector2i> toRemove = new List<Vector2i>();
-                // Удаляем чанки, которые на 2 чанка дальше, чем RenderDistance
-                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
-                unloadDistSq *= unloadDistSq;
+            }
 
-                foreach (var kvp in Chunks)
-                {
-                    float dx = playerPos.X - (kvp.Value.Position.X + 8f);
-                    float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
-                    if (dx * dx + dz * dz > unloadDistSq)
-                    {
-                        toRemove.Add(kvp.Key);
-                    }
-                }
+            // 5. Выгрузка старых чанков
+            float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
+            unloadDistSq *= unloadDistSq;
 
-                foreach (var coord in toRemove)
+            foreach (var kvp in Chunks)
+            {
+                float dx = playerPos.X - (kvp.Value.Position.X + 8f);
+                float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
+                if (dx * dx + dz * dz > unloadDistSq)
                 {
-                    if (Chunks.TryRemove(coord, out Chunk c))
+                    if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
-                        // Освобождаем место в видеокарте для новых чанков!
                         if (c.PoolSlotSolid != -1) GeoPoolSolid.FreeSlot(c.PoolSlotSolid);
                         if (c.PoolSlotWater != -1) GeoPoolWater.FreeSlot(c.PoolSlotWater);
                         if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }

@@ -269,8 +269,11 @@ namespace EarthBound
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            rawRotation.Y += deltaX * MOUSE_SENSITIVITY * Settings.Sensitivity;
-            rawRotation.X -= deltaY * MOUSE_SENSITIVITY * Settings.Sensitivity;
+            float multX = Settings.InvertMouseX ? -1 : 1;
+            float multY = Settings.InvertMouseY ? 1 : -1; // Y по дефолту инвертирован формулами OpenTK
+
+            rawRotation.Y += deltaX * MOUSE_SENSITIVITY * Settings.Sensitivity * multX;
+            rawRotation.X += deltaY * MOUSE_SENSITIVITY * Settings.Sensitivity * multY;
             rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
@@ -466,19 +469,14 @@ namespace EarthBound
                 velocity.Y = 0;
             }
 
-            if (onGround && horizontalVel.Length > 0.1f)
+            if (onGround && horizontalVel.Length > 0.1f && Settings.ViewBobbing)
             {
                 bobTimer += dt * (isSprinting ? BOB_FREQUENCY * 1.3f : BOB_FREQUENCY);
-                // --- NEW: Accumulate Distance for Steps ---
                 WalkDistance += horizontalVel.Length * dt;
             }
-            else
-            {
-                bobTimer = 0;
-                // Не сбрасываем WalkDistance, чтобы не сбивать ритм
-            }
+            else if (!Settings.ViewBobbing) bobTimer = 0; // Если выключено, не трясемся
 
-            float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;
+            float targetFov = (isSprinting && horizontalVel.Length > 4f) ? Settings.FOV + 10.0f : Settings.FOV;
             currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5.0f);
 
             // --- ЛОГИКА НАКЛОНОВ И ТОЛЧКОВ ---

@@ -272,8 +272,11 @@ namespace EarthBound
             float deltaY = mouse.Y - lastPos.Y;
             lastPos = new Vector2(mouse.X, mouse.Y);
 
-            rawRotation.Y += deltaX * MOUSE_SENSITIVITY * Settings.Sensitivity;
-            rawRotation.X -= deltaY * MOUSE_SENSITIVITY * Settings.Sensitivity;
+            float multX = Settings.InvertMouseX ? -1 : 1;
+            float multY = Settings.InvertMouseY ? 1 : -1; // Y по дефолту инвертирован формулами OpenTK
+
+            rawRotation.Y += deltaX * MOUSE_SENSITIVITY * Settings.Sensitivity * multX;
+            rawRotation.X += deltaY * MOUSE_SENSITIVITY * Settings.Sensitivity * multY;
             rawRotation.X = Math.Clamp(rawRotation.X, -89f, 89f);
 
             smoothRotation = Vector3.Lerp(smoothRotation, rawRotation, dt * SMOOTH_LOOK_SPEED);
@@ -469,19 +472,14 @@ namespace EarthBound
                 velocity.Y = 0;
             }
 
-            if (onGround && horizontalVel.Length > 0.1f)
+            if (onGround && horizontalVel.Length > 0.1f && Settings.ViewBobbing)
             {
                 bobTimer += dt * (isSprinting ? BOB_FREQUENCY * 1.3f : BOB_FREQUENCY);
-                // --- NEW: Accumulate Distance for Steps ---
                 WalkDistance += horizontalVel.Length * dt;
             }
-            else
-            {
-                bobTimer = 0;
-                // Не сбрасываем WalkDistance, чтобы не сбивать ритм
-            }
+            else if (!Settings.ViewBobbing) bobTimer = 0; // Если выключено, не трясемся
 
-            float targetFov = (isSprinting && horizontalVel.Length > 4f) ? 85.0f : 75.0f;
+            float targetFov = (isSprinting && horizontalVel.Length > 4f) ? Settings.FOV + 10.0f : Settings.FOV;
             currentFov = MathHelper.Lerp(currentFov, targetFov, dt * 5.0f);
 
             // --- ЛОГИКА НАКЛОНОВ И ТОЛЧКОВ ---
@@ -1127,10 +1125,8 @@ namespace EarthBound
             particleEmitter = new ParticleEmitter(shader, globalTextureArray);
             devMenu = new DevMenu(this);
 
-            if (Settings.IsFullscreen)
-            {
-                WindowState = WindowState.Fullscreen;
-            }
+            // Apply all window and resolution settings on startup
+            ApplySettingsLogic();
         }
 
 
@@ -3118,72 +3114,133 @@ namespace EarthBound
             }
         }
 
+        private bool DrawCycleButton(string label, string[] options, ref int index, float x, float y, float w, float h)
+        {
+            string text = $"{label}: {options[index]}";
+            bool hover = MouseState.Position.X >= x && MouseState.Position.X <= x + w && MouseState.Position.Y >= y && MouseState.Position.Y <= y + h;
+
+            uiRenderer.DrawRect(x, y, w, h, hover ? new Vector3(0.3f) : new Vector3(0.15f), 1.0f);
+            uiRenderer.DrawRect(x - 2, y - 2, w + 4, h + 4, new Vector3(0.3f, 0.2f, 0.1f), 1.0f); // Outline
+
+            textRenderer.UpdateText(text);
+            textRenderer.Render(x + 15, y + 15, 0.45f, uiRenderer.GetProjection());
+
+            if (hover && MouseState.IsButtonPressed(MouseButton.Left))
+            {
+                audio.PlayClick();
+                index = (index + 1) % options.Length;
+                return true;
+            }
+            return false;
+        }
+
+        private void ApplySettingsLogic()
+        {
+            // Apply window/resolution
+            string[] resOpts = { "800x600", "1280x720", "1600x900", "1920x1080" };
+            string[] resParts = resOpts[Settings.ResolutionIndex].Split('x');
+            int w = int.Parse(resParts[0]);
+            int h = int.Parse(resParts[1]);
+
+            if (Settings.WindowMode == 2) { WindowState = WindowState.Fullscreen; }
+            else if (Settings.WindowMode == 1) { WindowState = WindowState.Normal; WindowBorder = WindowBorder.Hidden; ClientSize = new Vector2i(w, h); CenterWindow(); }
+            else { WindowState = WindowState.Normal; WindowBorder = WindowBorder.Resizable; ClientSize = new Vector2i(w, h); CenterWindow(); }
+
+            UpdateFrequency = Settings.MaxFPS > 0 ? Settings.MaxFPS : 0;
+        }
+
         private void RenderSettings()
         {
             uiRenderer.Prepare();
             if (previousState == GameState.MainMenu) uiRenderer.DrawTiledBackground(Size.X, Size.Y);
             else uiRenderer.DrawRect(0, 0, Size.X, Size.Y, new Vector3(0), 0.7f);
 
-            // Размеры и координаты главного контейнера
             float padding = 50f;
             float leftPanelW = 250f;
             float panelH = Size.Y - padding * 2;
             float rightPanelW = Size.X - leftPanelW - padding * 3;
             float rightPanelX = padding * 2 + leftPanelW;
 
-            // --- ОТРИСОВКА ЛЕВОЙ ПАНЕЛИ (ТАБЫ) ---
-            uiRenderer.DrawRect(padding, padding, leftPanelW, panelH, new Vector3(0.15f), 0.9f); // Фон
+            uiRenderer.DrawRect(padding, padding, leftPanelW, panelH, new Vector3(0.15f), 0.9f);
 
             textRenderer.UpdateText("SETTINGS");
             textRenderer.Render(padding + 20, padding + 20, 0.8f, uiRenderer.GetProjection());
 
-            float tabY = padding + 100;
-            if (DrawTabButton("Graphics", padding + 10, tabY, leftPanelW - 20, 50, activeSettingsTab == 0)) activeSettingsTab = 0;
-            if (DrawTabButton("Audio", padding + 10, tabY + 60, leftPanelW - 20, 50, activeSettingsTab == 1)) activeSettingsTab = 1;
+            float tabY = padding + 80;
+            if (DrawTabButton("Graphics", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 0)) activeSettingsTab = 0; tabY += 45;
+            if (DrawTabButton("Window", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 1)) activeSettingsTab = 1; tabY += 45;
+            if (DrawTabButton("Gameplay", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 2)) activeSettingsTab = 2; tabY += 45;
+            if (DrawTabButton("Controls", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 3)) activeSettingsTab = 3; tabY += 45;
+            if (DrawTabButton("Audio", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 4)) activeSettingsTab = 4; tabY += 45;
+            if (DrawTabButton("UI", padding + 10, tabY, leftPanelW - 20, 40, activeSettingsTab == 5)) activeSettingsTab = 5;
 
-            // Кнопка BACK в самом низу левой панели
             if (DrawButton("Back", padding + 10, padding + panelH - 60, leftPanelW - 20, 50))
             {
                 Settings.Save();
+                ApplySettingsLogic();
                 CurrentState = previousState;
             }
 
-            // --- ОТРИСОВКА ПРАВОЙ ПАНЕЛИ (КОНТЕНТ) ---
             uiRenderer.DrawRect(rightPanelX, padding, rightPanelW, panelH, new Vector3(0.1f), 0.9f);
+            float itemY = padding + 10;
 
-            // Начинка в зависимости от таба
             if (activeSettingsTab == 0) // GRAPHICS
             {
-                float itemY = padding + 10;
-
-                DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.\nHigher values drop FPS.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
                 DrawSettingSlider(Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.RenderDistance = (int)v);
-
-                itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("UI Sensitivity", $"Mouse look speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
-
-                itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("Clouds Mode", "3D - Volumetric Voxel Clouds\n2D - Flat image (dont use pls)\nOff - No clouds", rightPanelX + 30, itemY, rightPanelW - 60, 140);
-
-                float cbX = rightPanelX + 50;
-                float cbY = itemY + 95;
-                if (DrawSettingCheckbox("3D Clouds", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
-                if (DrawSettingCheckbox("2D Clouds", cbX + 180, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
-                if (DrawSettingCheckbox("Off", cbX + 360, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+                itemY += 100;
+                DrawSettingBox("Clouds Mode", "3D, 2D or Off", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                float cbX = rightPanelX + 50; float cbY = itemY + 45;
+                if (DrawSettingCheckbox("3D", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
+                if (DrawSettingCheckbox("2D", cbX + 100, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
+                if (DrawSettingCheckbox("Off", cbX + 200, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
             }
-            else if (activeSettingsTab == 1) // AUDIO
+            else if (activeSettingsTab == 1) // WINDOW
             {
-                float itemY = padding + 10;
+                string[] winModes = { "Windowed", "Borderless", "Fullscreen" };
+                DrawCycleButton("Mode", winModes, ref Settings.WindowMode, rightPanelX + 30, itemY, 400, 50); itemY += 80;
 
-                DrawSettingBox("Music Volume", $"Current: {(int)(Settings.MusicVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.MusicVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MusicVolume = v);
+                string[] resModes = { "800x600", "1280x720", "1600x900", "1920x1080" };
+                DrawCycleButton("Resolution", resModes, ref Settings.ResolutionIndex, rightPanelX + 30, itemY, 400, 50); itemY += 80;
 
-                itemY += 100; // УВЕЛИЧЕН ОТСТУП
-                DrawSettingBox("SFX Volume", $"Current: {(int)(Settings.SoundVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingBox("Max FPS", $"Current: {(Settings.MaxFPS == 0 ? "Unlimited" : Settings.MaxFPS.ToString())}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MaxFPS, 0, 240, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.MaxFPS = (int)v);
+            }
+            else if (activeSettingsTab == 2) // GAMEPLAY
+            {
+                DrawSettingBox("Field of View", $"FOV: {(int)Settings.FOV}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.FOV, 50f, 110f, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.FOV = v); itemY += 100;
+
+                DrawSettingBox("View Bobbing", "Camera movement while walking", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                if (DrawSettingCheckbox("Enable Bobbing", rightPanelX + 50, itemY + 45, Settings.ViewBobbing)) Settings.ViewBobbing = !Settings.ViewBobbing;
+            }
+            else if (activeSettingsTab == 3) // CONTROLS
+            {
+                DrawSettingBox("Sensitivity", $"Speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v); itemY += 100;
+
+                DrawSettingBox("Invert Mouse", "Change mouse directions", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                if (DrawSettingCheckbox("Invert Y", rightPanelX + 50, itemY + 45, Settings.InvertMouseY)) Settings.InvertMouseY = !Settings.InvertMouseY;
+                if (DrawSettingCheckbox("Invert X", rightPanelX + 200, itemY + 45, Settings.InvertMouseX)) Settings.InvertMouseX = !Settings.InvertMouseX;
+            }
+            else if (activeSettingsTab == 4) // AUDIO
+            {
+                DrawSettingBox("Master Volume", $"{(int)(Settings.MasterVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MasterVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MasterVolume = v); itemY += 100;
+
+                DrawSettingBox("Music Volume", $"{(int)(Settings.MusicVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
+                DrawSettingSlider(Settings.MusicVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.MusicVolume = v); itemY += 100;
+
+                DrawSettingBox("SFX Volume", $"{(int)(Settings.SoundVolume * 100)}%", rightPanelX + 30, itemY, rightPanelW - 60, 80);
                 DrawSettingSlider(Settings.SoundVolume, 0.0f, 1.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.SoundVolume = v);
             }
+            else if (activeSettingsTab == 5) // UI
+            {
+                string[] uiScales = new string[] { "Small", "Medium", "Big" };
+                DrawCycleButton("UI Scale", uiScales, ref Settings.UIScaleIndex, rightPanelX + 30, itemY, 400, 50);
+            }
         }
+            
 
         // Хелпер для кнопки таба (меняет цвет если активна)
         private bool DrawTabButton(string text, float x, float y, float w, float h, bool isActive)
@@ -4122,21 +4179,38 @@ namespace EarthBound
     {
         private static string SettingsFile = "options.txt";
 
-        // --- Существующие настройки ---
+        // Graphics
         public static int RenderDistance = 8;
         public const int MinRenderDistance = 2;
         public const int MaxRenderDistance = 32;
-
-        public static float Sensitivity = 1.0f;
-        public static float MusicVolume = 0.5f;
-        public static float SoundVolume = 1.0f;
-        public static bool IsFullscreen = false;
         public static int CloudMode = 2;
 
-        // --- DEV MODE Настройки ---
-        public static bool DevModeEnabled = false; // Сохраняется в файл!
+        // Window
+        public static int WindowMode = 0; // 0=Windowed, 1=Borderless, 2=Fullscreen
+        public static int ResolutionIndex = 1; // 0=800x600, 1=1280x720, 2=1600x900, 3=1920x1080
+        public static int MaxFPS = 60; // 0 = Unlimited
+
+        // Gameplay
+        public static float FOV = 75.0f;
+        public static bool ViewBobbing = true;
+
+        // Controls
+        public static float Sensitivity = 1.0f;
+        public static bool InvertMouseY = false;
+        public static bool InvertMouseX = false;
+
+        // Audio
+        public static float MasterVolume = 1.0f;
+        public static float MusicVolume = 0.5f;
+        public static float SoundVolume = 1.0f;
+
+        // UI
+        public static int UIScaleIndex = 1; // 0=Small, 1=Medium, 2=Big
+
+        // DEV MODE
+        public static bool DevModeEnabled = false;
         public static bool NoClip = false;
-        public static int TickRate = 20; // TPS
+        public static int TickRate = 20;
         public static bool DisableLiquids = false;
 
         public static void Load()
@@ -4154,11 +4228,19 @@ namespace EarthBound
                         string val = parts[1].Trim();
 
                         if (key == "RenderDistance") int.TryParse(val, out RenderDistance);
+                        if (key == "CloudMode") int.TryParse(val, out CloudMode);
+                        if (key == "WindowMode") int.TryParse(val, out WindowMode);
+                        if (key == "ResolutionIndex") int.TryParse(val, out ResolutionIndex);
+                        if (key == "MaxFPS") int.TryParse(val, out MaxFPS);
+                        if (key == "FOV") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out FOV);
+                        if (key == "ViewBobbing") bool.TryParse(val, out ViewBobbing);
                         if (key == "Sensitivity") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out Sensitivity);
+                        if (key == "InvertMouseY") bool.TryParse(val, out InvertMouseY);
+                        if (key == "InvertMouseX") bool.TryParse(val, out InvertMouseX);
+                        if (key == "MasterVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MasterVolume);
                         if (key == "MusicVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out MusicVolume);
                         if (key == "SoundVolume") float.TryParse(val, NumberStyles.Any, CultureInfo.InvariantCulture, out SoundVolume);
-                        if (key == "Fullscreen") bool.TryParse(val, out IsFullscreen);
-                        if (key == "CloudMode") int.TryParse(val, out CloudMode);
+                        if (key == "UIScaleIndex") int.TryParse(val, out UIScaleIndex);
                         if (key == "DevModeEnabled") bool.TryParse(val, out DevModeEnabled);
                     }
                 }
@@ -4173,11 +4255,19 @@ namespace EarthBound
                 using (StreamWriter sw = new StreamWriter(SettingsFile))
                 {
                     sw.WriteLine($"RenderDistance={RenderDistance}");
+                    sw.WriteLine($"CloudMode={CloudMode}");
+                    sw.WriteLine($"WindowMode={WindowMode}");
+                    sw.WriteLine($"ResolutionIndex={ResolutionIndex}");
+                    sw.WriteLine($"MaxFPS={MaxFPS}");
+                    sw.WriteLine($"FOV={FOV.ToString(CultureInfo.InvariantCulture)}");
+                    sw.WriteLine($"ViewBobbing={ViewBobbing}");
                     sw.WriteLine($"Sensitivity={Sensitivity.ToString(CultureInfo.InvariantCulture)}");
+                    sw.WriteLine($"InvertMouseY={InvertMouseY}");
+                    sw.WriteLine($"InvertMouseX={InvertMouseX}");
+                    sw.WriteLine($"MasterVolume={MasterVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"MusicVolume={MusicVolume.ToString(CultureInfo.InvariantCulture)}");
                     sw.WriteLine($"SoundVolume={SoundVolume.ToString(CultureInfo.InvariantCulture)}");
-                    sw.WriteLine($"Fullscreen={IsFullscreen}");
-                    sw.WriteLine($"CloudMode={CloudMode}");
+                    sw.WriteLine($"UIScaleIndex={UIScaleIndex}");
                     sw.WriteLine($"DevModeEnabled={DevModeEnabled}");
                 }
             }
@@ -4613,7 +4703,7 @@ namespace EarthBound.Audio
 
             int source = GetFreeSource();
 
-            float finalGain = gain * Settings.SoundVolume;
+            float finalGain = gain * Settings.SoundVolume * Settings.MasterVolume;
             Console.WriteLine($"GAIN DEBUG: gain={gain} SettingsVolume={Settings.SoundVolume} final={finalGain}");
             AL.Source(source, ALSourcei.Buffer, buffer);
             AL.Source(source, ALSourceb.Looping, false);
@@ -4655,7 +4745,7 @@ namespace EarthBound.Audio
             if (buffer == 0) return;
 
             int source = GetFreeSource();
-            float finalGain = volume * Settings.SoundVolume;
+            float finalGain = volume * Settings.SoundVolume * Settings.MasterVolume;
 
             AL.Source(source, ALSourcei.Buffer, buffer);
             AL.Source(source, ALSourceb.Looping, false);
@@ -4695,7 +4785,7 @@ namespace EarthBound.Audio
             AL.Source(musicSource, ALSourceb.Looping, false);
 
             // Сразу применяем громкость именно МУЗЫКИ из настроек
-            currentMusicGain = baseVolume * Settings.MusicVolume;
+            currentMusicGain = baseVolume * Settings.MusicVolume * Settings.MasterVolume;
             AL.Source(musicSource, ALSourcef.Gain, currentMusicGain);
 
             AL.SourcePlay(musicSource);
@@ -13179,63 +13269,64 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // ЖЕСТКИЙ ЛИМИТ: Не больше 2 чанков за кадр! Иначе игра зависнет.
+            // 1. Загрузка в видеокарту (Быстрее!)
             int uploadsThisFrame = 0;
-            while (uploadsThisFrame < 10 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (uploadsThisFrame < 5 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
                 uploadsThisFrame++;
             }
 
-            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Спиральная генерация из центра)
-            List<Vector2i> missingChunks = new List<Vector2i>();
-            for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
+            // 2. ПОИСК НОВЫХ ЧАНКОВ (Быстрая спираль)
+            // Ищем только если очередь почти пуста, чтобы не сканировать мир каждый кадр
+            if (chunksToGenerate.Count < 5)
             {
-                for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
+                List<Vector2i> missing = new List<Vector2i>();
+                for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
                 {
-                    Vector2i coord = new Vector2i(x, z);
-                    if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
+                    for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                     {
-                        missingChunks.Add(coord);
+                        Vector2i coord = new Vector2i(x, z);
+                        if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
+                        {
+                            missing.Add(coord);
+                        }
+                    }
+                }
+
+                // Сортировка по дистанции (спираль из центра наружу)
+                if (missing.Count > 0)
+                {
+                    missing.Sort((a, b) => {
+                        int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
+                        int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
+                        return distA.CompareTo(distB);
+                    });
+
+                    foreach (var coord in missing)
+                    {
+                        chunksBeingProcessed.TryAdd(coord, 1);
+                        chunksToGenerate.Enqueue(coord);
                     }
                 }
             }
 
-            // Сортируем чанки по дистанции до игрока (ближайшие генерируются первыми!)
-            missingChunks.Sort((a, b) => {
-                int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
-                int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
-                return distA.CompareTo(distB);
-            });
-
-            foreach (var coord in missingChunks)
-            {
-                chunksBeingProcessed.TryAdd(coord, 1);
-                chunksToGenerate.Enqueue(coord);
-            }
-
-            // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
+            // 3. Обновление измененных чанков
             while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
             {
-                cToUpdate.IsQueuedForRemesh = false; // СНИМАЕМ МЕТКУ! Теперь его можно будет обновить снова в будущем.
-
+                cToUpdate.IsQueuedForRemesh = false;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
                 Task.Run(() =>
                 {
-                    try
-                    {
-                        cToUpdate.BuildMesh(this);
-                        chunksReadyToUpload.Enqueue(cToUpdate);
-                    }
+                    try { cToUpdate.BuildMesh(this); chunksReadyToUpload.Enqueue(cToUpdate); }
                     catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
                     finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
                 });
             }
 
-            // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)// 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
-            // Жесткий лимит: не больше 2 чанков в работу за ОДИН кадр.
+            // 4. Генерация новых чанков (До 4 чанков одновременно!)
             int generationsThisFrame = 0;
-            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 6 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 4 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
@@ -13245,7 +13336,6 @@ namespace EarthBound.World
                     try
                     {
                         Chunk c = new Chunk(targetCoord);
-
                         c.GenerateBlocks(this);
                         Chunks.TryAdd(targetCoord, c);
 
@@ -13263,37 +13353,27 @@ namespace EarthBound.World
                         c.BuildMesh(this);
                         chunksReadyToUpload.Enqueue(c);
                     }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"[WORKER ERROR] {ex.Message}");
-                    }
+                    catch (Exception ex) { Console.WriteLine($"[WORKER ERROR] {ex.Message}"); }
                     finally
                     {
                         chunksBeingProcessed.TryRemove(targetCoord, out _);
                         System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                     }
                 });
-                // --- УДАЛЕНИЕ СТАРЫХ ЧАНКОВ (ОСВОБОЖДЕНИЕ ПУЛА) ---
-                List<Vector2i> toRemove = new List<Vector2i>();
-                // Удаляем чанки, которые на 2 чанка дальше, чем RenderDistance
-                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
-                unloadDistSq *= unloadDistSq;
+            }
 
-                foreach (var kvp in Chunks)
-                {
-                    float dx = playerPos.X - (kvp.Value.Position.X + 8f);
-                    float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
-                    if (dx * dx + dz * dz > unloadDistSq)
-                    {
-                        toRemove.Add(kvp.Key);
-                    }
-                }
+            // 5. Выгрузка старых чанков
+            float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
+            unloadDistSq *= unloadDistSq;
 
-                foreach (var coord in toRemove)
+            foreach (var kvp in Chunks)
+            {
+                float dx = playerPos.X - (kvp.Value.Position.X + 8f);
+                float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
+                if (dx * dx + dz * dz > unloadDistSq)
                 {
-                    if (Chunks.TryRemove(coord, out Chunk c))
+                    if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
-                        // Освобождаем место в видеокарте для новых чанков!
                         if (c.PoolSlotSolid != -1) GeoPoolSolid.FreeSlot(c.PoolSlotSolid);
                         if (c.PoolSlotWater != -1) GeoPoolWater.FreeSlot(c.PoolSlotWater);
                         if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
@@ -14677,8 +14757,9 @@ namespace EarthBound.World.Blocks
                     if (id >= 0 && id < Blocks.Length)
                     {
                         Block block = (Block)Activator.CreateInstance(type);
+                        block.BlockID = id; // <-- ФИКС НЕВИДИМЫХ БЛОКОВ
                         Blocks[id] = block;
-                        block.Initialize(texArray); // ТЕПЕРЬ МАССИВ ПЕРЕДАЕТСЯ В БЛОКИ
+                        block.Initialize(texArray);
                     }
                 }
             }
