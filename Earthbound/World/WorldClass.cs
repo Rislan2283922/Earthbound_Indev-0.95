@@ -42,7 +42,7 @@ namespace EarthBound.World
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
         // Динамически вычисляем потоки: берем все ядра компа минус 1 (чтобы не повесить Windows)
-        private int MAX_MESH_TASKS = Environment.ProcessorCount > 2 ? Environment.ProcessorCount - 1 : 2;
+        private int MAX_MESH_TASKS = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -70,10 +70,10 @@ namespace EarthBound.World
             lighting = new LightingEngine(this);
             Generator = new TerrainGenerator(seed);
 
-            // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
-            // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
-            GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
-            GeoPoolWater = new UnifiedGeometryPool(1024, 100000, 150000);
+            // Адаптивный размер пула: на слабом железе меньше слотов
+            int poolSlots = Math.Clamp(Environment.ProcessorCount * 64, 256, 1024);
+            GeoPoolSolid = new UnifiedGeometryPool(poolSlots, 80000, 120000);
+            GeoPoolWater = new UnifiedGeometryPool(poolSlots, 40000, 60000);
         }
 
 
@@ -212,34 +212,30 @@ namespace EarthBound.World
         private void UpdateBorderLight(Vector2i center, Vector2i dir)
         {
             Vector2i neighborCoord = center + dir;
+            // Используем TryGetValue для потокобезопасности
+            if (!Chunks.TryGetValue(center, out Chunk centerChunk)) return;
             if (!Chunks.ContainsKey(neighborCoord)) return;
 
             int xStart = (dir.X == 1) ? 15 : 0;
             if (dir.X == -1) xStart = 0;
-
             int zStart = (dir.Y == 1) ? 15 : 0;
             if (dir.Y == -1) zStart = 0;
-
             bool varyZ = (dir.X != 0);
 
             for (int i = 0; i < Chunk.SIZE; i++)
             {
                 int lx = varyZ ? xStart : i;
                 int lz = varyZ ? i : zStart;
-
                 for (int y = 0; y < Chunk.HEIGHT; y++)
                 {
-                    Vector3i myPos = new Vector3i((int)Chunks[center].Position.X + lx, y, (int)Chunks[center].Position.Z + lz);
+                    Vector3i myPos = new Vector3i((int)centerChunk.Position.X + lx, y, (int)centerChunk.Position.Z + lz);
                     Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
-
                     int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
                     int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
-
-                    // ФИКС: Если разница света больше 1, значит свет "обрезался" границей. Запускаем обновление.
                     if (Math.Abs(myL - nL) > 1)
                     {
                         lighting.UpdateLightAt(myPos);
-                        lighting.UpdateLightAt(nPos); // Толкаем и соседа тоже
+                        lighting.UpdateLightAt(nPos);
                     }
                 }
             }

@@ -2537,11 +2537,13 @@ namespace EarthBound
                 DrawSettingBox("Render Distance", $"View distance: {Settings.RenderDistance} chunks.", rightPanelX + 30, itemY, rightPanelW - 60, 80);
                 DrawSettingSlider(Settings.RenderDistance, Settings.MinRenderDistance, Settings.MaxRenderDistance, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.RenderDistance = (int)v);
                 itemY += 100;
-                DrawSettingBox("Clouds Mode", "3D, 2D or Off", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                float cbX = rightPanelX + 50; float cbY = itemY + 45;
-                if (DrawSettingCheckbox("3D", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
-                if (DrawSettingCheckbox("2D", cbX + 100, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
-                if (DrawSettingCheckbox("Off", cbX + 200, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+
+                DrawSettingBox("Clouds Mode", "Select cloud rendering mode", rightPanelX + 30, itemY, rightPanelW - 60, 90);
+                float cbX = rightPanelX + 60; float cbY = itemY + 50;
+                if (DrawSettingCheckbox("3D Clouds", cbX, cbY, Settings.CloudMode == 2)) Settings.CloudMode = 2;
+                if (DrawSettingCheckbox("2D Clouds", cbX + 160, cbY, Settings.CloudMode == 1)) Settings.CloudMode = 1;
+                if (DrawSettingCheckbox("Off", cbX + 320, cbY, Settings.CloudMode == 0)) Settings.CloudMode = 0;
+                itemY += 110;
             }
             else if (activeSettingsTab == 1) // WINDOW
             {
@@ -2557,19 +2559,23 @@ namespace EarthBound
             else if (activeSettingsTab == 2) // GAMEPLAY
             {
                 DrawSettingBox("Field of View", $"FOV: {(int)Settings.FOV}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.FOV, 50f, 110f, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.FOV = v); itemY += 100;
+                DrawSettingSlider(Settings.FOV, 50f, 110f, rightPanelX + rightPanelW - 250, itemY + 15, true, (v) => Settings.FOV = v);
+                itemY += 100;
 
-                DrawSettingBox("View Bobbing", "Camera sway while walking", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                if (DrawSettingCheckbox("Enable Bobbing", rightPanelX + 50, itemY + 45, Settings.ViewBobbing)) { Settings.ViewBobbing = !Settings.ViewBobbing; Settings.Save(); }
+                DrawSettingBox("View Bobbing", "Camera sway while walking", rightPanelX + 30, itemY, rightPanelW - 60, 90);
+                if (DrawSettingCheckbox("Enable Bobbing", rightPanelX + 60, itemY + 52, Settings.ViewBobbing)) { Settings.ViewBobbing = !Settings.ViewBobbing; Settings.Save(); }
+                itemY += 110;
             }
             else if (activeSettingsTab == 3) // CONTROLS
             {
                 DrawSettingBox("Sensitivity", $"Speed: {Settings.Sensitivity:0.0}", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v); itemY += 100;
+                DrawSettingSlider(Settings.Sensitivity, 0.1f, 2.0f, rightPanelX + rightPanelW - 250, itemY + 15, false, (v) => Settings.Sensitivity = v);
+                itemY += 100;
 
-                DrawSettingBox("Invert Mouse", "Change mouse directions", rightPanelX + 30, itemY, rightPanelW - 60, 80);
-                if (DrawSettingCheckbox("Invert Y", rightPanelX + 50, itemY + 45, Settings.InvertMouseY)) Settings.InvertMouseY = !Settings.InvertMouseY;
-                if (DrawSettingCheckbox("Invert X", rightPanelX + 200, itemY + 45, Settings.InvertMouseX)) Settings.InvertMouseX = !Settings.InvertMouseX;
+                DrawSettingBox("Invert Mouse", "Change mouse axis directions", rightPanelX + 30, itemY, rightPanelW - 60, 90);
+                if (DrawSettingCheckbox("Invert Y", rightPanelX + 60, itemY + 52, Settings.InvertMouseY)) Settings.InvertMouseY = !Settings.InvertMouseY;
+                if (DrawSettingCheckbox("Invert X", rightPanelX + 220, itemY + 52, Settings.InvertMouseX)) Settings.InvertMouseX = !Settings.InvertMouseX;
+                itemY += 110;
             }
             else if (activeSettingsTab == 4) // AUDIO
             {
