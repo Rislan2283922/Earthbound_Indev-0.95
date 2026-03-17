@@ -568,10 +568,7 @@ namespace EarthBound
                 burnTimer = 0;
             }
             if (KeyboardState.IsKeyPressed(Keys.F5) && Settings.DevModeEnabled)
-            {
                 showWireframe = !showWireframe;
-                GL.PolygonMode(TriangleFace.FrontAndBack, showWireframe ? PolygonMode.Line : PolygonMode.Fill);
-            }
             if (KeyboardState.IsKeyPressed(Keys.F6) && Settings.DevModeEnabled)
                 showChunkBorders = !showChunkBorders;
             if (KeyboardState.IsKeyPressed(Keys.F9) && Settings.DevModeEnabled)
@@ -2154,6 +2151,23 @@ namespace EarthBound
                 // Enable SSBO mode for solid chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
+
+                // --- WIREFRAME OVERLAY (F5) ---
+                if (showWireframe)
+                {
+                    GL.Enable(EnableCap.Blend);
+                    GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+                    GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Line);
+                    GL.LineWidth(1.0f);
+                    GL.Enable(EnableCap.PolygonOffsetLine);
+                    GL.PolygonOffset(-1.0f, -1.0f);
+                    GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0.0f, 1.0f, 0.8f, 0.4f));
+                    world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
+                    GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+                    GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
+                    GL.Disable(EnableCap.PolygonOffsetLine);
+                    GL.Disable(EnableCap.Blend);
+                }
 
                 GL.Enable(EnableCap.Blend);
 
