@@ -466,6 +466,8 @@ namespace EarthBound.World
             // Safely pass generated arrays
             lock (meshLock)
             {
+                Vector3 minBox = new Vector3(Position.X, MinSolidY, Position.Z);
+                Vector3 maxBox = new Vector3(Position.X + SIZE, MaxSolidY + 1, Position.Z + SIZE);
                 solidVertexData = finalSolidVerts;
                 solidIndexData = finalSolidIndices;
                 waterVertexData = finalWaterVerts;
@@ -476,6 +478,7 @@ namespace EarthBound.World
                 this.threadModelColors = new List<Vector3>(ts_modelColors);
                 this.threadModelLights = new List<Vector2>(ts_modelLights);
                 this.threadModelIndices = new List<uint>(ts_modelIndices);
+                this.AABB = new Box3(minBox, maxBox);
             }
         }
 

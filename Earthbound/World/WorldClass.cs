@@ -455,7 +455,9 @@ namespace EarthBound.World
             {
                 if (keys.Count == 0) break;
                 Vector2i key = keys[rnd.Next(keys.Count)];
-                Chunk c = Chunks[key];
+
+                // === ФИКС ОШИБКИ СЛОВАРЯ (УБИРАЕТ ФРИЗЫ) ===
+                if (!Chunks.TryGetValue(key, out Chunk c)) continue;
 
                 for (int j = 0; j < 100; j++)
                 {
@@ -979,7 +981,6 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
-            // Кешируем локации uniform-ов
             if (_chunkPosLocSolid == -1) _chunkPosLocSolid = GL.GetUniformLocation(shader.ID, "chunkPos");
             if (_useSSBOLoc == -1) _useSSBOLoc = GL.GetUniformLocation(shader.ID, "useSSBO");
 
@@ -987,10 +988,6 @@ namespace EarthBound.World
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
-
-            int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
-            bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
-            bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
 
             _visibleSolid.Clear();
 
@@ -1003,12 +1000,19 @@ namespace EarthBound.World
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
-                if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
-
                 if (viewFrustum.Intersects(c.AABB))
                     _visibleSolid.Add(c);
             }
+
+            // === FRONT-TO-BACK SORTING (УБИВАЕТ ЛАГИ ОТ ПЕЩЕР) ===
+            // Видеокарта отбросит скрытые пещеры автоматически через Depth Test
+            _visibleSolid.Sort((a, b) => {
+                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
+                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
+                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return distA.CompareTo(distB);
+            });
 
             GL.BindVertexArray(ssboVaoId);
             foreach (var c in _visibleSolid)
@@ -1034,10 +1038,6 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
-            bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
-            bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
-
             List<Chunk> visibleChunks = new List<Chunk>();
             foreach (var kvp in Chunks)
             {
@@ -1047,9 +1047,6 @@ namespace EarthBound.World
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
-
-                if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
-                if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
                 if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
             }
