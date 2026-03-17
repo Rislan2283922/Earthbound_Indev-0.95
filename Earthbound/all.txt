@@ -321,17 +321,18 @@ namespace EarthBound
             {
                 float fallDistance = airPeakY - position.Y;
 
-                // Защита от ложного урона при скольжении по краям:
-                // если скорость падения была маленькой — не считаем это падением
-                float impactSpeed = -velocity.Y; // положительное = летели вниз
-                if (impactSpeed < 3.0f) fallDistance = Math.Min(fallDistance, 3.5f);
-
                 if (fallDistance > 0.3f) { JustLanded = true; }
                 if (fallDistance > 4.0f)
                 {
                     int dmg = (int)(fallDistance - 3.0f);
                     if (dmg > 0) PendingDamage += dmg;
                 }
+                airPeakY = position.Y;
+            }
+
+            // Жестко привязываем высшую точку к текущей высоте, когда стоим на земле (убирает баг скольжения по лестницам)
+            if (onGround && !isInLiquid)
+            {
                 airPeakY = position.Y;
             }
 
@@ -2522,18 +2523,18 @@ namespace EarthBound
                     int sX = 0;
                     int sZ = 0;
                     for (int y = 120; y > 0; y--)
-                    {
-                        BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
-                        if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                         {
-                            BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
-                            BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
-
-                            if (up1 != BlockType.LOG && up2 != BlockType.LOG)
+                            BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
+                            if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                             {
-                                camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
-                                break;
-                            }
+                                BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
+                                BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
+
+                                if (up1 != BlockType.LOG && up2 != BlockType.LOG)
+                                {
+                                    camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
+                                    break;
+                                }
                         }
                     }
 
@@ -2773,26 +2774,24 @@ namespace EarthBound
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);
-                // --- РЕНДЕР ПОГОДЫ ---
+                // Disable SSBO mode for clouds, outlines and everything else
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+
+                // 1. СНАЧАЛА РЕНДЕРИМ ОБЛАКА
+                cloudShader.Bind();
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight);
+                cloudRenderer.Render(cloudShader, camera);
+
+                // 2. ВОЗВРАЩАЕМ ОСНОВНОЙ ШЕЙДЕР
+                shader.Bind();
+
+                // 3. ЗАТЕМ РЕНДЕРИМ ПОГОДУ (Чтобы дождь был поверх облаков)
                 weatherRenderer.UpdateMesh(world, camera.position);
                 weatherRenderer.Update((float)UpdateTime, world, camera.position, worldTime);
                 weatherRenderer.UpdateRainSplashes((float)UpdateTime, world, camera.position, particleEmitter, worldTime);
                 weatherRenderer.Render(weatherShader, camera, worldTime, (float)TimeSinceStart());
-
-                // Disable SSBO mode for clouds, outlines and everything else
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
-
-                // 1. Включаем специальный шейдер для облаков
-                cloudShader.Bind();
-
-                // 2. Передаем ему настройки тумана И ГЛОБАЛЬНЫЙ СВЕТ
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
-                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
-
-                // 3. Рендерим облака
-                cloudRenderer.Render(cloudShader, camera);
 
                 // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
                 // Иначе обводка блоков и рука в инвентаре сломаются.
@@ -7419,7 +7418,13 @@ namespace EarthBound.Particles
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             GL.Enable(EnableCap.CullFace);
-            GL.CullFace(TriangleFace.Back);
+            GL.DepthMask(false); //    Z-  
+
+            vao.Bind();
+            ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+            GL.DepthMask(true); //  
             //     ,       
             vao.Bind();
             ibo.Bind();
@@ -12157,7 +12162,7 @@ namespace EarthBound.World
                     // --- КАНЬОН: Сделали реже (0.015f вместо 0.06f) ---
                     float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
                     float canyonEdge = MathF.Abs(canyonNoise);
-                    bool inCanyon = canyonEdge < 0.015f;
+                    bool inCanyon = canyonEdge < 0.003f; // Сделали их в 5 раз реже!
                     float canyonDepth = inCanyon
                         ? MathHelper.Lerp(45f, 15f, canyonEdge / 0.015f) // Глубже и круче
                         : 0f;
@@ -12250,16 +12255,6 @@ namespace EarthBound.World
                     }
 
                     if (caveY < 0) continue;
-
-                    float entranceNoise = GetNoise3D(wx * 5f, 0f, wz * 5f, 0.08f, 1);
-                    if (entranceNoise < 0.78f) continue;
-
-                    for (int ey = caveY + 1; ey <= surfaceY; ey++)
-                    {
-                        BlockType eb = chunk.GetBlockType(x, ey, z);
-                        if (eb != BlockType.AIR && eb != BlockType.WATER && eb != BlockType.BEDROCK)
-                            chunk.SetBlock(x, ey, z, BlockType.AIR);
-                    }
                 }
             }
         }
@@ -12961,7 +12956,8 @@ namespace EarthBound.World
 
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
-        private const int MAX_MESH_TASKS = 3;
+        // Динамически вычисляем потоки: берем все ядра компа минус 1 (чтобы не повесить Windows)
+        private int MAX_MESH_TASKS = Environment.ProcessorCount > 2 ? Environment.ProcessorCount - 1 : 2;
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -12992,7 +12988,7 @@ namespace EarthBound.World
             // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
             // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
             GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
-            GeoPoolWater = new UnifiedGeometryPool(1024, 40000, 60000);
+            GeoPoolWater = new UnifiedGeometryPool(1024, 100000, 150000);
         }
 
 
@@ -13185,25 +13181,37 @@ namespace EarthBound.World
 
             // ЖЕСТКИЙ ЛИМИТ: Не больше 2 чанков за кадр! Иначе игра зависнет.
             int uploadsThisFrame = 0;
-            while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (uploadsThisFrame < 10 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
                 uploadsThisFrame++;
             }
 
-            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Только сканируем)
+            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Спиральная генерация из центра)
+            List<Vector2i> missingChunks = new List<Vector2i>();
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                 {
                     Vector2i coord = new Vector2i(x, z);
-                    // Если чанка нет и он еще не в процессе генерации
                     if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
                     {
-                        chunksBeingProcessed.TryAdd(coord, 1);
-                        chunksToGenerate.Enqueue(coord);
+                        missingChunks.Add(coord);
                     }
                 }
+            }
+
+            // Сортируем чанки по дистанции до игрока (ближайшие генерируются первыми!)
+            missingChunks.Sort((a, b) => {
+                int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
+                int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
+                return distA.CompareTo(distB);
+            });
+
+            foreach (var coord in missingChunks)
+            {
+                chunksBeingProcessed.TryAdd(coord, 1);
+                chunksToGenerate.Enqueue(coord);
             }
 
             // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
@@ -13227,7 +13235,7 @@ namespace EarthBound.World
             // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)// 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
             // Жесткий лимит: не больше 2 чанков в работу за ОДИН кадр.
             int generationsThisFrame = 0;
-            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 2 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 6 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);

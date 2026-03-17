@@ -198,7 +198,13 @@ namespace EarthBound.Particles
             GL.Enable(EnableCap.Blend);
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             GL.Enable(EnableCap.CullFace);
-            GL.CullFace(TriangleFace.Back);
+            GL.DepthMask(false); // Запрещаем облакам ломать Z-буфер для дождя
+
+            vao.Bind();
+            ibo.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
+            vao.Unbind();
+            GL.DepthMask(true); // Включаем обратно
             // Отключаем запись в буфер глубины, чтобы облака не перекрывали прозрачную воду криво
             vao.Bind();
             ibo.Bind();

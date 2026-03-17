@@ -41,7 +41,8 @@ namespace EarthBound.World
 
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
-        private const int MAX_MESH_TASKS = 3;
+        // Динамически вычисляем потоки: берем все ядра компа минус 1 (чтобы не повесить Windows)
+        private int MAX_MESH_TASKS = Environment.ProcessorCount > 2 ? Environment.ProcessorCount - 1 : 2;
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -72,7 +73,7 @@ namespace EarthBound.World
             // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
             // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
             GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
-            GeoPoolWater = new UnifiedGeometryPool(1024, 80000, 120000);
+            GeoPoolWater = new UnifiedGeometryPool(1024, 100000, 150000);
         }
 
 
@@ -265,7 +266,7 @@ namespace EarthBound.World
 
             // ЖЕСТКИЙ ЛИМИТ: Не больше 2 чанков за кадр! Иначе игра зависнет.
             int uploadsThisFrame = 0;
-            while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (uploadsThisFrame < 10 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
                 uploadsThisFrame++;
@@ -319,7 +320,7 @@ namespace EarthBound.World
             // 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)// 3. ОТПРАВЛЯЕМ ВСЁ НА ДРУГИЕ ЯДРА (Генерация ландшафта, свет, 3D меш)
             // Жесткий лимит: не больше 2 чанков в работу за ОДИН кадр.
             int generationsThisFrame = 0;
-            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 2 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 6 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);

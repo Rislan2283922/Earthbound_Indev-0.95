@@ -1894,18 +1894,18 @@ namespace EarthBound
                     int sX = 0;
                     int sZ = 0;
                     for (int y = 120; y > 0; y--)
-                    {
-                        BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
-                        if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                         {
-                            BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
-                            BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
-
-                            if (up1 != BlockType.LOG && up2 != BlockType.LOG)
+                            BlockType b = world.GetBlock(new Vector3(sX, y, sZ));
+                            if (b != BlockType.AIR && b != BlockType.WATER && b != BlockType.LEAVES && b != BlockType.LOG)
                             {
-                                camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
-                                break;
-                            }
+                                BlockType up1 = world.GetBlock(new Vector3(sX, y + 1, sZ));
+                                BlockType up2 = world.GetBlock(new Vector3(sX, y + 2, sZ));
+
+                                if (up1 != BlockType.LOG && up2 != BlockType.LOG)
+                                {
+                                    camera.position = new Vector3(sX + 0.5f, y + 2, sZ + 0.5f);
+                                    break;
+                                }
                         }
                     }
 

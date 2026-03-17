@@ -302,16 +302,6 @@ namespace EarthBound.World
                     }
 
                     if (caveY < 0) continue;
-
-                    float entranceNoise = GetNoise3D(wx * 5f, 0f, wz * 5f, 0.08f, 1);
-                    if (entranceNoise < 0.78f) continue;
-
-                    for (int ey = caveY + 1; ey <= surfaceY; ey++)
-                    {
-                        BlockType eb = chunk.GetBlockType(x, ey, z);
-                        if (eb != BlockType.AIR && eb != BlockType.WATER && eb != BlockType.BEDROCK)
-                            chunk.SetBlock(x, ey, z, BlockType.AIR);
-                    }
                 }
             }
         }
