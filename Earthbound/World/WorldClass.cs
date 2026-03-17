@@ -924,6 +924,13 @@ namespace EarthBound.World
             return 0;
         }
 
+        public void ResetUniformCache()
+        {
+            _chunkPosLocSolid = -1;
+            _chunkPosLocWater = -1;
+            _useSSBOLoc = -1;
+        }
+
         public void QueueUpdatePublic(Vector2i coord) => QueueUpdate(coord);
         private void QueueUpdate(Vector2i coord)
         {

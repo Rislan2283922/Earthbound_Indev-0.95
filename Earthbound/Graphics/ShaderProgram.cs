@@ -117,6 +117,24 @@ namespace EarthBound.Graphics
             GL.DeleteProgram(ID);
         }
 
+        public void Reload(string vertexShaderFilepath, string fragmentShaderFilepath)
+        {
+            int newProg = GL.CreateProgram();
+            int vs = CompileShader(ShaderType.VertexShader, vertexShaderFilepath);
+            int fs = CompileShader(ShaderType.FragmentShader, fragmentShaderFilepath);
+            if (vs == -1 || fs == -1) { GL.DeleteProgram(newProg); return; }
+            GL.AttachShader(newProg, vs); GL.AttachShader(newProg, fs);
+            GL.LinkProgram(newProg);
+            GL.GetProgram(newProg, GetProgramParameterName.LinkStatus, out int ok);
+            if (ok == 0) { GL.DeleteProgram(newProg); return; }
+            GL.DetachShader(newProg, vs); GL.DetachShader(newProg, fs);
+            GL.DeleteShader(vs); GL.DeleteShader(fs);
+            GL.DeleteProgram(ID);
+            ID = newProg;
+            _uniformCache.Clear(); // —брасываем кеш uniform локаций
+            Console.WriteLine($"[SHADER RELOAD OK] {vertexShaderFilepath}");
+        }
+
         public static string LoadShaderSource(string filePath)
         {
             string fullPath = "../../../Shaders/" + filePath;

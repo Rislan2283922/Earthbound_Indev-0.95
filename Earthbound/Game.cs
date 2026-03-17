@@ -576,13 +576,21 @@ namespace EarthBound
                 showChunkBorders = !showChunkBorders;
             if (KeyboardState.IsKeyPressed(Keys.F9) && Settings.DevModeEnabled)
             {
-                // Перезагрузка мира — сброс всех мешей
+                // 1. Перекомпилируем все шейдеры с диска
+                shader.Reload("Default.vert", "Default.frag");
+                cloudShader.Reload("Clouds.vert", "Clouds.frag");
+                weatherShader.Reload("Weather.vert", "Weather.frag");
+                // Сбрасываем кеш локаций в WorldClass
+                world?.ResetUniformCache();
+
+                // 2. Ребилдим все меши чанков
                 if (world != null)
                 {
                     foreach (var c in world.Chunks.Values)
                         world.QueueUpdatePublic(c.Coord);
-                    notifSystem.Add("Dev", "Shaders/chunks reloaded", NotifIcon.Success);
                 }
+
+                notifSystem.Add("Dev", "Shaders recompiled + chunks rebuilt", NotifIcon.Success);
             }
             // --- DEV MENU TOGGLE (F2) ---
             if (KeyboardState.IsKeyPressed(Keys.F2) && Settings.DevModeEnabled)
@@ -2137,7 +2145,7 @@ namespace EarthBound
             // тут удалено 4 строки хз зач
 
 
-                
+
             {
                 Matrix4 viewProj = view * projection;
 
@@ -2180,8 +2188,108 @@ namespace EarthBound
                 {
                     RenderSelectionOutline(hit.BlockPos);
                 }
-            
-            if (isBreaking && crackInit)
+                // --- CHUNK BORDERS (F6) ---
+                if (showChunkBorders && Settings.DevModeEnabled)
+                {
+                    GL.Enable(EnableCap.Blend);
+                    GL.Disable(EnableCap.CullFace);
+                    GL.Enable(EnableCap.DepthTest);
+
+                    var bv = new List<Vector3>();
+                    var bc = new List<Vector3>();
+
+                    int bCx = (int)MathF.Floor(camera.position.X / Chunk.SIZE);
+                    int bCz = (int)MathF.Floor(camera.position.Z / Chunk.SIZE);
+                    int rad = Math.Min(Settings.RenderDistance, 8);
+
+                    // Цвета: жёлтый для обычных границ, красный для чанка игрока
+                    Vector3 colNormal = new Vector3(1f, 0.85f, 0f);
+                    Vector3 colPlayer = new Vector3(1f, 0.2f, 0.2f);
+
+                    void AddWallLine(Vector3 a, Vector3 b, Vector3 col)
+                    {
+                        bv.Add(a); bc.Add(col);
+                        bv.Add(b); bc.Add(col);
+                    }
+
+                    for (int bx = bCx - rad; bx <= bCx + rad; bx++)
+                    {
+                        for (int bz = bCz - rad; bz <= bCz + rad; bz++)
+                        {
+                            var coord = new OpenTK.Mathematics.Vector2i(bx, bz);
+                            if (!world.Chunks.ContainsKey(coord)) continue;
+
+                            float wx = bx * Chunk.SIZE;
+                            float wz = bz * Chunk.SIZE;
+                            float yMin = 0f;
+                            float yMax = Chunk.HEIGHT;
+                            bool isPlayerChunk = (bx == bCx && bz == bCz);
+                            Vector3 col = isPlayerChunk ? colPlayer : colNormal;
+
+                            // Вертикальные линии по углам
+                            AddWallLine(new Vector3(wx, yMin, wz), new Vector3(wx, yMax, wz), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, yMin, wz), new Vector3(wx + Chunk.SIZE, yMax, wz), col);
+                            AddWallLine(new Vector3(wx, yMin, wz + Chunk.SIZE), new Vector3(wx, yMax, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, yMin, wz + Chunk.SIZE), new Vector3(wx + Chunk.SIZE, yMax, wz + Chunk.SIZE), col);
+
+                            // Горизонтальные линии снизу и сверху
+                            AddWallLine(new Vector3(wx, yMin, wz), new Vector3(wx + Chunk.SIZE, yMin, wz), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, yMin, wz), new Vector3(wx + Chunk.SIZE, yMin, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, yMin, wz + Chunk.SIZE), new Vector3(wx, yMin, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx, yMin, wz + Chunk.SIZE), new Vector3(wx, yMin, wz), col);
+
+                            AddWallLine(new Vector3(wx, yMax, wz), new Vector3(wx + Chunk.SIZE, yMax, wz), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, yMax, wz), new Vector3(wx + Chunk.SIZE, yMax, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, yMax, wz + Chunk.SIZE), new Vector3(wx, yMax, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx, yMax, wz + Chunk.SIZE), new Vector3(wx, yMax, wz), col);
+
+                            // Горизонтальные линии на уровне камеры для читабельности
+                            float cy = MathHelper.Clamp(camera.position.Y, yMin + 1f, yMax - 1f);
+                            AddWallLine(new Vector3(wx, cy, wz), new Vector3(wx + Chunk.SIZE, cy, wz), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, cy, wz), new Vector3(wx + Chunk.SIZE, cy, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx + Chunk.SIZE, cy, wz + Chunk.SIZE), new Vector3(wx, cy, wz + Chunk.SIZE), col);
+                            AddWallLine(new Vector3(wx, cy, wz + Chunk.SIZE), new Vector3(wx, cy, wz), col);
+                        }
+                    }
+
+                    if (bv.Count > 0)
+                    {
+                        if (!chunkBorderInit)
+                        {
+                            chunkBorderVAO = new VAO(); chunkBorderVAO.Bind();
+                            chunkBorderVBO = new VBO(bv);
+                            chunkBorderVAO.LinkToVAO(0, 3, chunkBorderVBO);
+                            var cVBO = new VBO(bc);
+                            chunkBorderVAO.LinkToVAO(2, 3, cVBO); // aColor = slot 2
+                            chunkBorderVAO.Unbind();
+                            chunkBorderInit = true;
+                        }
+                        else
+                        {
+                            chunkBorderVBO.UpdateData(bv);
+                        }
+
+                        shader.Bind();
+                        GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+                        GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+                        GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), 0.0f);
+                        GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), Vector3.One);
+                        Matrix4 bm = Matrix4.Identity;
+                        GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref bm);
+                        GL.LineWidth(1.5f);
+                        chunkBorderVAO.Bind();
+                        GL.DrawArrays(PrimitiveType.Lines, 0, bv.Count);
+                        chunkBorderVAO.Unbind();
+                        GL.LineWidth(1.0f);
+                        // Восстанавливаем туман и свет
+                        GL.Uniform1(GL.GetUniformLocation(shader.ID, "fogDensity"), baseFog);
+                        GL.Uniform3(GL.GetUniformLocation(shader.ID, "globalLight"), globalLight);
+                    }
+
+                    GL.Enable(EnableCap.CullFace);
+                }
+            }
+                if (isBreaking && crackInit)
             {
                 BlockType targetType = world.GetBlock(new Vector3(breakingTarget.X, breakingTarget.Y, breakingTarget.Z));
                 float hardness = BlocksManager.GetBlock(targetType).Hardness;
