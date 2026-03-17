@@ -1,0 +1,542 @@
+﻿using EarthBound.Graphics;
+using OpenTK.Graphics.OpenGL4;
+using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using EarthBound.World.Blocks;
+
+namespace EarthBound.World
+{
+    public class Chunk
+    {
+        // Fast 1D array index calculation[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private int GetIndex(int x, int y, int z)
+        {
+            return (y * SIZE * SIZE) + (z * SIZE) + x;
+        }
+        public const int SIZE = 16;
+        public const int HEIGHT = 256;
+        public const int SEA_LEVEL = 64;
+
+        public Vector2i Coord;
+        public Vector3 Position;
+        public Box3 AABB;
+        public int PoolSlotSolid = -1;
+        public int PoolSlotWater = -1;
+
+        // Now storing compressed uints instead of heavy Vertex structs
+        private uint[] solidVertexData;
+        private uint[] solidIndexData;
+        private uint[] waterVertexData;
+        private uint[] waterIndexData;
+        public int MinSolidY = 0;
+        public int MaxSolidY = 255;
+
+        private int ssboSolid = -1;
+        private int ssboWater = -1;
+        private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
+
+        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
+        internal VAO modelVAO;
+        internal VBO modelVBO_Pos, modelVBO_UV, modelVBO_Color, modelVBO_Light;
+        internal IBO modelIBO;
+        public int modelIndexCount = 0;
+        public bool HasModelMesh = false;
+
+        private List<Vector3> threadModelVerts, threadModelUVs, threadModelColors;
+        private List<Vector2> threadModelLights;
+        private List<uint> threadModelIndices; [ThreadStatic] private static List<Vector3> ts_modelVerts;
+        [ThreadStatic] private static List<Vector3> ts_modelUVs;
+        [ThreadStatic] private static List<Vector3> ts_modelColors;
+        [ThreadStatic] private static List<Vector2> ts_modelLights;
+        [ThreadStatic] private static List<uint> ts_modelIndices;
+
+        // --- THREAD MEMORY POOLS (No GC garbage!) ---
+        [ThreadStatic] private static List<Vector3> ts_solidVerts;
+        [ThreadStatic] private static List<Vector3> ts_solidUVs; [ThreadStatic] private static List<Vector3> ts_solidColors;
+        [ThreadStatic] private static List<Vector2> ts_solidLights;
+        [ThreadStatic] private static List<uint> ts_solidIndices;
+
+        [ThreadStatic] private static List<Vector3> ts_waterVerts; [ThreadStatic] private static List<Vector3> ts_waterUVs;
+        [ThreadStatic] private static List<Vector3> ts_waterColors;
+        [ThreadStatic] private static List<Vector2> ts_waterLights;
+        [ThreadStatic] private static List<uint> ts_waterIndices;
+
+        private IBO iboSolid, iboWater;
+        private ChunkBlock[] chunkBlocks;
+
+        public Chunk(Vector2i coord)
+        {
+            this.Coord = coord;
+            this.Position = new Vector3(coord.X * SIZE, 0, coord.Y * SIZE);
+            // 1D array of size 16 * 256 * 16 = 65536
+            chunkBlocks = new ChunkBlock[SIZE * HEIGHT * SIZE];
+            AABB = new Box3(Position, Position + new Vector3(SIZE, HEIGHT, SIZE));
+        }
+
+        public bool HasFire = false;
+        public bool HasSolidMesh = false;
+        public bool HasWaterMesh = false;
+        public bool HasTransparentMesh => HasWaterMesh; // алиас — оба теперь одно поле
+
+        public bool IsQueuedForRemesh = false; // Protection against infinite updates
+        private readonly object meshLock = new object(); // Lock for threads
+
+        private BlockType[] CreateLocalCache(WorldClass world)
+        {
+            int cacheWidth = SIZE + 2;
+            int cacheHeight = HEIGHT + 2;
+            int cacheDepth = SIZE + 2;
+            BlockType[] cache = new BlockType[cacheWidth * cacheHeight * cacheDepth];
+
+            // Fill with air by default
+            for (int i = 0; i < cache.Length; i++) cache[i] = BlockType.AIR;
+
+            int wpx = (int)Position.X;
+            int wpz = (int)Position.Z;
+
+            // Query world ONLY at edges (neighbors)
+            for (int x = -1; x <= SIZE; x++)
+            {
+                for (int y = -1; y <= HEIGHT; y++)
+                {
+                    for (int z = -1; z <= SIZE; z++)
+                    {
+                        bool isInside = x >= 0 && x < SIZE && y >= 0 && y < HEIGHT && z >= 0 && z < SIZE;
+
+                        BlockType type;
+                        if (isInside)
+                        {
+                            type = GetBlockType(x, y, z);
+                        }
+                        else
+                        {
+                            // Take edges from the world
+                            if (y < 0 || y >= HEIGHT) type = BlockType.AIR;
+                            else type = world.GetBlock(new Vector3(wpx + x, y, wpz + z));
+                        }
+
+                        int cacheIdx = ((y + 1) * cacheWidth * cacheDepth) + ((z + 1) * cacheWidth) + (x + 1);
+                        cache[cacheIdx] = type;
+                    }
+                }
+            }
+            return cache;
+        }
+
+        public byte[] Serialize()
+        {
+            using (MemoryStream output = new MemoryStream())
+            {
+                byte[] rawData = new byte[SIZE * HEIGHT * SIZE * 3];
+                int i = 0;
+                for (int x = 0; x < SIZE; x++)
+                    for (int z = 0; z < SIZE; z++)
+                        for (int y = 0; y < HEIGHT; y++)
+                        {
+                            int idx = GetIndex(x, y, z);
+                            rawData[i] = (byte)chunkBlocks[idx].Type;
+                            rawData[i + 1] = chunkBlocks[idx].Data;
+                            rawData[i + 2] = chunkBlocks[idx].Light;
+                            i += 3;
+                        }
+                using (GZipStream dstream = new GZipStream(output, CompressionLevel.Optimal))
+                {
+                    dstream.Write(rawData, 0, rawData.Length);
+                }
+                return output.ToArray();
+            }
+        }
+
+        public void Deserialize(byte[] data)
+        {
+            try
+            {
+                using (MemoryStream input = new MemoryStream(data))
+                using (GZipStream dstream = new GZipStream(input, CompressionMode.Decompress))
+                using (MemoryStream output = new MemoryStream())
+                {
+                    dstream.CopyTo(output);
+                    ApplyRawData(output.ToArray());
+                }
+            }
+            catch { ApplyRawData(data); }
+        }
+
+        private void ApplyRawData(byte[] data)
+        {
+            int i = 0;
+            bool hasLight = data.Length >= (SIZE * HEIGHT * SIZE * 3);
+            int step = hasLight ? 3 : 2;
+            for (int x = 0; x < SIZE; x++)
+                for (int z = 0; z < SIZE; z++)
+                    for (int y = 0; y < HEIGHT; y++)
+                    {
+                        if (i + 1 >= data.Length) break;
+                        BlockType type = (BlockType)data[i];
+                        byte meta = data[i + 1];
+                        byte light = hasLight ? data[i + 2] : (byte)0;
+
+                        int idx = GetIndex(x, y, z);
+                        chunkBlocks[idx] = new ChunkBlock(type, meta);
+                        chunkBlocks[idx].Light = light;
+                        i += step;
+                    }
+        }
+
+        public void SetBlock(int x, int y, int z, BlockType type, byte data = 0)
+        {
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)] = new ChunkBlock(type, data);
+        }
+
+        public ChunkBlock GetChunkBlockData(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return new ChunkBlock(BlockType.AIR);
+            return chunkBlocks[GetIndex(x, y, z)];
+        }
+
+        public BlockType GetBlockType(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return BlockType.AIR;
+            return chunkBlocks[GetIndex(x, y, z)].Type;
+        }
+
+        public byte GetBlockData(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
+            return chunkBlocks[GetIndex(x, y, z)].Data;
+        }
+
+        public void SetSunLight(int x, int y, int z, int val)
+        {
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)].SetSunLight(val);
+        }
+
+        public int GetSunLight(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 15;
+            return chunkBlocks[GetIndex(x, y, z)].GetSunLight();
+        }
+
+        public void SetBlockLight(int x, int y, int z, int val)
+        {
+            if (x >= 0 && x < SIZE && z >= 0 && z < SIZE && y >= 0 && y < HEIGHT)
+                chunkBlocks[GetIndex(x, y, z)].SetBlockLight(val);
+        }
+
+        public int GetBlockLight(int x, int y, int z)
+        {
+            if (x < 0 || x >= SIZE || z < 0 || z >= SIZE || y < 0 || y >= HEIGHT) return 0;
+            return chunkBlocks[GetIndex(x, y, z)].GetBlockLight();
+        }
+
+        public void GenerateBlocks(WorldClass world)
+        {
+            // Now TerrainGenerator does all the work
+            // It will calculate density, caves, biomes and place trees itself.
+            world.Generator.FillChunk(this);
+        }
+
+        public void BuildMesh(WorldClass world)
+        {
+            // Считаем реальный диапазон Y для culling
+            int minY = Chunk.HEIGHT, maxY = 0;
+            for (int bx = 0; bx < SIZE; bx++)
+                for (int bz = 0; bz < SIZE; bz++)
+                    for (int by = 0; by < HEIGHT; by++)
+                        if (GetBlockType(bx, by, bz) != BlockType.AIR)
+                        { if (by < minY) minY = by; if (by > maxY) maxY = by; }
+
+            MinSolidY = minY == HEIGHT ? 0 : minY;
+            MaxSolidY = maxY;
+            // 1. Initialize pools for the current thread (Once for the entire game!)
+            if (ts_solidVerts == null)
+            {
+                ts_solidVerts = new List<Vector3>(8192);
+                ts_solidUVs = new List<Vector3>(8192);
+                ts_solidColors = new List<Vector3>(8192);
+                ts_solidLights = new List<Vector2>(8192);
+                ts_solidIndices = new List<uint>(12288);
+
+                ts_waterVerts = new List<Vector3>(4096);
+                ts_waterUVs = new List<Vector3>(4096);
+                ts_waterColors = new List<Vector3>(4096);
+                ts_waterLights = new List<Vector2>(4096);
+                ts_waterIndices = new List<uint>(6144);
+                ts_modelVerts = new List<Vector3>(1024); ts_modelUVs = new List<Vector3>(1024);
+                ts_modelColors = new List<Vector3>(1024); ts_modelLights = new List<Vector2>(1024);
+                ts_modelIndices = new List<uint>(3072);
+            }
+            ts_modelVerts.Clear(); ts_modelUVs.Clear(); ts_modelColors.Clear(); ts_modelLights.Clear(); ts_modelIndices.Clear();
+
+            // 2. Clear lists (memory is not deleted, just the counter is reset)
+            ts_solidVerts.Clear();
+            ts_solidUVs.Clear();
+            ts_solidColors.Clear();
+            ts_solidLights.Clear();
+            ts_solidIndices.Clear();
+
+            ts_waterVerts.Clear();
+            ts_waterUVs.Clear();
+            ts_waterColors.Clear();
+            ts_waterLights.Clear();
+            ts_waterIndices.Clear();
+
+            bool tHasFire = false;
+            uint tSolidIndexCount = 0;
+            uint tWaterIndexCount = 0;
+            uint waterLayer = (uint)BlocksManager.GetBlock(BlockType.WATER).GetTextureLayer(Faces.TOP, 0);
+            uint lavaLayer = (uint)BlocksManager.GetBlock(BlockType.LAVA).GetTextureLayer(Faces.TOP, 0);
+
+            for (int x = 0; x < SIZE; x++)
+            {
+                for (int y = 0; y < HEIGHT; y++)
+                {
+                    for (int z = 0; z < SIZE; z++)
+                    {
+                        ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
+                        if (data.Type == BlockType.AIR) continue;
+                        if (data.Type == BlockType.FIRE) tHasFire = true;
+
+                        Block blockLogic = BlocksManager.GetBlock(data.Type);
+                        Vector3 wPos = Position + new Vector3(x, y, z);
+                        Vector3i lPos = new Vector3i(x, y, z);
+
+                        if (blockLogic.IsModel)
+                        {
+                            uint startV = (uint)ts_modelVerts.Count;
+                            blockLogic.GenerateModelVertices(this, lPos, wPos, ts_modelVerts, ts_modelUVs, ts_modelColors, ts_modelLights, ts_modelIndices, startV, world);
+                        }
+                        else if (blockLogic.IsTransparent && (data.Type == BlockType.WATER || data.Type == BlockType.LAVA || data.Type == BlockType.ICE || data.Type == BlockType.GLASS))
+
+                        {
+                            int startV = ts_waterVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_waterVerts, ts_waterUVs, ts_waterColors, ts_waterLights, world);
+                            int added = ts_waterVerts.Count - startV;
+
+                            for (int i = 0; i < added; i += 4)
+                            {
+                                ts_waterIndices.Add(tWaterIndexCount + 0);
+                                ts_waterIndices.Add(tWaterIndexCount + 1);
+                                ts_waterIndices.Add(tWaterIndexCount + 2);
+                                ts_waterIndices.Add(tWaterIndexCount + 2);
+                                ts_waterIndices.Add(tWaterIndexCount + 3);
+                                ts_waterIndices.Add(tWaterIndexCount + 0);
+                                tWaterIndexCount += 4;
+                            }
+                        }
+                        else
+                        {
+                            int startV = ts_solidVerts.Count;
+                            blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_solidVerts, ts_solidUVs, ts_solidColors, ts_solidLights, world);
+                            int added = ts_solidVerts.Count - startV;
+
+                            for (int i = 0; i < added; i += 4)
+                            {
+                                ts_solidIndices.Add(tSolidIndexCount + 0);
+                                ts_solidIndices.Add(tSolidIndexCount + 1);
+                                ts_solidIndices.Add(tSolidIndexCount + 2);
+                                ts_solidIndices.Add(tSolidIndexCount + 2);
+                                ts_solidIndices.Add(tSolidIndexCount + 3);
+                                ts_solidIndices.Add(tSolidIndexCount + 0);
+                                tSolidIndexCount += 4;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. PACKING INTO SUPER-COMPRESSED FORMAT (Vertex Pulling SSBO)
+            uint[] finalSolidVerts = new uint[ts_solidVerts.Count * 2];
+            for (int i = 0; i < ts_solidVerts.Count; i++)
+            {
+                Vector3 p = ts_solidVerts[i];
+                Vector3 uv = ts_solidUVs[i];
+                Vector3 c = ts_solidColors[i];
+                Vector2 l = ts_solidLights[i];
+
+                uint x = (uint)Math.Clamp(MathF.Round((p.X - Position.X + 1.0f) * 8f), 0, 255);
+                uint y = (uint)Math.Clamp(MathF.Round(p.Y * 8f), 0, 4095);
+                uint z = (uint)Math.Clamp(MathF.Round((p.Z - Position.Z + 1.0f) * 8f), 0, 255);
+                uint u = uv.X > 0.5f ? 1u : 0u;
+                uint v = uv.Y > 0.5f ? 1u : 0u;
+
+                // Fix precision errors
+                float cleanZ = (float)Math.Round(uv.Z, 2);
+                uint layer = (uint)MathF.Floor(cleanZ);
+                uint isWater = 0u; // Solid blocks do not animate
+
+                uint r = (uint)Math.Clamp(c.X * 15f, 0, 15);
+                uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
+                uint b = (uint)Math.Clamp(c.Z * 15f, 0, 15);
+                uint sl = (uint)Math.Clamp(l.X, 0, 15);
+                uint bl = (uint)Math.Clamp(l.Y, 0, 15);
+
+                finalSolidVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30);
+                finalSolidVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20);
+            }
+            uint[] finalSolidIndices = ts_solidIndices.ToArray();
+
+            // SIMILARLY FOR WATER (waterVertexData and waterIndexData)
+            uint[] finalWaterVerts = new uint[ts_waterVerts.Count * 2];
+            for (int i = 0; i < ts_waterVerts.Count; i++)
+            {
+                Vector3 p = ts_waterVerts[i];
+                Vector3 uv = ts_waterUVs[i];
+                Vector3 c = ts_waterColors[i];
+                Vector2 l = ts_waterLights[i];
+
+                uint x = (uint)Math.Clamp(MathF.Round((p.X - Position.X + 1.0f) * 8f), 0, 255);
+                uint y = (uint)Math.Clamp(MathF.Round(p.Y * 8f), 0, 4095);
+                uint z = (uint)Math.Clamp(MathF.Round((p.Z - Position.Z + 1.0f) * 8f), 0, 255);
+                uint u = uv.X > 0.5f ? 1u : 0u;
+                uint v = uv.Y > 0.5f ? 1u : 0u;
+
+                float cleanZ = (float)Math.Round(uv.Z, 2);
+                uint layer = (uint)MathF.Floor(cleanZ);
+                float frac = cleanZ - layer;
+                uint isWater = (frac > 0.05f) ? 1u : 0u;
+
+                // --- FLOW CALCULATION ---
+                uint flowData = 5; // Default center
+                if (isWater == 1u)
+                {
+                    int bx = (int)MathF.Floor(p.X - Position.X);
+                    int by = (int)MathF.Floor(p.Y);
+                    int bz = (int)MathF.Floor(p.Z - Position.Z);
+
+                    if (bx >= 0 && bx < SIZE && by >= 0 && by < HEIGHT && bz >= 0 && bz < SIZE)
+                    {
+                        byte myData = chunkBlocks[GetIndex(bx, by, bz)].Data;
+                        byte myLevel = (myData == 0 || myData == 8) ? (byte)8 : (myData > 8 ? (byte)(myData - 8) : myData);
+
+                        if (myLevel < 8)
+                        {
+                            int fx = 0, fz = 0;
+
+                            byte pX = bx > 0 ? chunkBlocks[GetIndex(bx - 1, by, bz)].Data : (byte)0;
+                            byte nX = bx < SIZE - 1 ? chunkBlocks[GetIndex(bx + 1, by, bz)].Data : (byte)0;
+                            byte pZ = bz > 0 ? chunkBlocks[GetIndex(bx, by, bz - 1)].Data : (byte)0;
+                            byte nZ = bz < SIZE - 1 ? chunkBlocks[GetIndex(bx, by, bz + 1)].Data : (byte)0;
+
+                            pX = (pX == 0 && chunkBlocks[GetIndex(bx - 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (pX > 8 ? (byte)(pX - 8) : pX);
+                            nX = (nX == 0 && chunkBlocks[GetIndex(bx + 1, by, bz)].Type == BlockType.WATER) ? (byte)8 : (nX > 8 ? (byte)(nX - 8) : nX);
+                            pZ = (pZ == 0 && chunkBlocks[GetIndex(bx, by, bz - 1)].Type == BlockType.WATER) ? (byte)8 : (pZ > 8 ? (byte)(pZ - 8) : pZ);
+                            nZ = (nZ == 0 && chunkBlocks[GetIndex(bx, by, bz + 1)].Type == BlockType.WATER) ? (byte)8 : (nZ > 8 ? (byte)(nZ - 8) : nZ);
+
+                            if (pX > myLevel) fx += 1;
+                            if (nX > myLevel) fx -= 1;
+                            if (pZ > myLevel) fz += 1;
+                            if (nZ > myLevel) fz -= 1;
+
+                            flowData = (uint)((fx + 1) | ((fz + 1) << 2));
+                        }
+                    }
+                }
+
+                uint r = (uint)Math.Clamp(c.X * 15f, 0, 15);
+                uint g = (uint)Math.Clamp(c.Y * 15f, 0, 15);
+                uint b = (uint)Math.Clamp(c.Z * 15f, 0, 15);
+                uint sl = (uint)Math.Clamp(l.X, 0, 15);
+                uint bl = (uint)Math.Clamp(l.Y, 0, 15);
+
+                // Проверяем, лава это или вода
+                uint isLava = (chunkBlocks[GetIndex((int)(p.X - Position.X), (int)p.Y, (int)(p.Z - Position.Z))].Type == BlockType.LAVA) ? 1u : 0u;
+
+                finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30) | (isLava << 31);
+
+                finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20) | (flowData << 28);
+            }
+            uint[] finalWaterIndices = ts_waterIndices.ToArray();
+
+            // Safely pass generated arrays
+            lock (meshLock)
+            {
+                solidVertexData = finalSolidVerts;
+                solidIndexData = finalSolidIndices;
+                waterVertexData = finalWaterVerts;
+                waterIndexData = finalWaterIndices;
+                HasFire = tHasFire;
+                this.threadModelVerts = new List<Vector3>(ts_modelVerts);
+                this.threadModelUVs = new List<Vector3>(ts_modelUVs);
+                this.threadModelColors = new List<Vector3>(ts_modelColors);
+                this.threadModelLights = new List<Vector2>(ts_modelLights);
+                this.threadModelIndices = new List<uint>(ts_modelIndices);
+            }
+        }
+
+        public static void BindChunkTexture(TextureArray array) { array.Bind(); }
+
+        public void UploadBuffers(WorldClass world)
+        {
+            lock (meshLock)
+            {
+                HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
+                HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
+
+                // Загружаем Solid
+                if (HasSolidMesh)
+                {
+                    if (PoolSlotSolid == -1) PoolSlotSolid = world.GeoPoolSolid.AllocateSlot(solidVertexData, solidIndexData);
+                    else world.GeoPoolSolid.UpdateSlot(PoolSlotSolid, solidVertexData, solidIndexData);
+                }
+                else if (PoolSlotSolid != -1)
+                {
+                    world.GeoPoolSolid.FreeSlot(PoolSlotSolid);
+                    PoolSlotSolid = -1;
+                }
+
+                // Загружаем Water
+                if (HasWaterMesh)
+                {
+                    if (PoolSlotWater == -1) PoolSlotWater = world.GeoPoolWater.AllocateSlot(waterVertexData, waterIndexData);
+                    else world.GeoPoolWater.UpdateSlot(PoolSlotWater, waterVertexData, waterIndexData);
+                }
+                else if (PoolSlotWater != -1)
+                {
+                    world.GeoPoolWater.FreeSlot(PoolSlotWater);
+                    PoolSlotWater = -1;
+                }
+
+                // Логику моделей (modelVAO) пока оставляем как есть, их мало.
+                HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
+                if (HasModelMesh)
+                {
+                    if (modelVAO == null)
+                    {
+                        modelVAO = new VAO(); modelVAO.Bind();
+                        modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
+                        modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
+                        modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
+                        modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
+                        modelIBO = new IBO(threadModelIndices);
+                        modelVAO.Unbind();
+                    }
+                    else
+                    {
+                        modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
+                        modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
+                        modelIBO.UpdateData(threadModelIndices);
+                    }
+                    modelIndexCount = threadModelIndices.Count;
+                }
+            }
+        }
+
+            public void RenderModels(ShaderProgram program)
+        {
+            if (!HasModelMesh || modelVAO == null) return;
+            Matrix4 modelMat = Matrix4.Identity; // Координаты уже мировые
+            GL.UniformMatrix4(GL.GetUniformLocation(program.ID, "model"), true, ref modelMat);
+            modelVAO.Bind();
+            modelIBO.Bind();
+            GL.DrawElements(PrimitiveType.Triangles, modelIndexCount, DrawElementsType.UnsignedInt, 0);
+            modelVAO.Unbind();
+        }
+    }
+}
+

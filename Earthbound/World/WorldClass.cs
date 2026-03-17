@@ -943,12 +943,21 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), Vector3.Zero);
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
             _visibleSolid.Clear();
+            List<int> solidSlotsToDraw = new List<int>();
+
+            // --- SMART CAVE CULLING ---
+            int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
+            // Мы в глубокой пещере, если свет неба = 0 и мы ниже уровня моря
+            bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
+            // Мы на поверхности, если свет неба максимальный (или почти) и мы выше уровня земли
+            bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
 
             foreach (var kvp in Chunks)
             {
@@ -959,24 +968,25 @@ namespace EarthBound.World
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                float camY = camPos.Y;
-                if (c.MaxSolidY < camY - 40f) continue;
-                if (c.MinSolidY > camY + 60f) continue;
+                // УМНОЕ ОТСЕЧЕНИЕ:
+                // Если мы глубоко в пещере - не рендерим горы и поверхность (выше уровня моря + запас)
+                if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
+
+                // Если мы на поверхности - не рендерим глубокие шахты (оставляем только самый верхний слой пещер)
+                if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
                 {
                     _visibleSolid.Add(c);
+                    solidSlotsToDraw.Add(c.PoolSlotSolid);
                 }
             }
 
-            // БИНДИМ ЕДИНЫЙ БУФЕР ОДИН РАЗ! (Это убирает 99% лагов)
             GeoPoolSolid.BindBuffers();
             int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
 
-            // БЫСТРЫЙ ЦИКЛ ОТРИСОВКИ
             foreach (var c in _visibleSolid)
             {
-                // Передаем позицию чанка и сразу рисуем его кусок из мега-буфера
                 GL.Uniform3(chunkPosLoc, c.Position);
                 GeoPoolSolid.DrawSlot(c.PoolSlotSolid);
             }
@@ -992,11 +1002,17 @@ namespace EarthBound.World
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), Vector3.Zero);
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
             List<Chunk> visibleChunks = new List<Chunk>();
+
+            // --- SMART CAVE CULLING ---
+            int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
+            bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
+            bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
 
             foreach (var kvp in Chunks)
             {
@@ -1006,6 +1022,9 @@ namespace EarthBound.World
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
+
+                if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
+                if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
                 if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
             }

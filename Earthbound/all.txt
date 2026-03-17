@@ -4930,6 +4930,25 @@ namespace EarthBound.Audio
 }
 "
 
+START OF FILE "DrawElementsIndirectCommand.cs"
+Graphics\DrawElementsIndirectCommand.cs
+"
+﻿using System.Runtime.InteropServices;
+
+namespace EarthBound.Graphics
+{
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DrawElementsIndirectCommand
+    {
+        public uint Count;         // Количество индексов для отрисовки
+        public uint InstanceCount; // Количество инстансов (у нас 1)
+        public uint FirstIndex;    // Смещение в индексном буфере
+        public uint BaseVertex;    // Смещение вершин (оставим 0, т.к. индексы глобальные)
+        public uint BaseInstance;  // Смещение инстансов (0)
+    }
+}
+"
+
 START OF FILE "IBO.cs"
 Graphics\IBO.cs
 "
@@ -6463,6 +6482,108 @@ namespace EarthBound.Graphics
             {
                 Console.WriteLine($"[TEXTURE LOAD FAILED FROM MEMORY] {key}: {ex.Message}");
                 return 0;
+            }
+        }
+    }
+}
+"
+
+START OF FILE "UnifiedGeometryPool.cs"
+Graphics\UnifiedGeometryPool.cs
+"
+﻿using System;
+using System.Collections.Concurrent;
+using OpenTK.Graphics.OpenGL4;
+
+namespace EarthBound.Graphics
+{
+    public class UnifiedGeometryPool
+    {
+        private int ssboId;
+        private int eboId;
+        private int vaoId;
+
+        public int MaxChunks { get; private set; }
+        public int MaxVerticesPerChunk { get; private set; }
+        public int MaxIndicesPerChunk { get; private set; }
+
+        private ConcurrentQueue<int> freeSlots = new ConcurrentQueue<int>();
+        private int[] indexCounts;
+
+        public UnifiedGeometryPool(int maxChunks, int maxVertsPerChunk = 25000, int maxIndsPerChunk = 35000)
+        {
+            MaxChunks = maxChunks;
+            MaxVerticesPerChunk = maxVertsPerChunk;
+            MaxIndicesPerChunk = maxIndsPerChunk;
+            indexCounts = new int[maxChunks];
+
+            for (int i = 0; i < maxChunks; i++) freeSlots.Enqueue(i);
+
+            vaoId = GL.GenVertexArray();
+
+            ssboId = GL.GenBuffer();
+            GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboId);
+            long ssboSize = (long)maxChunks * maxVertsPerChunk * 2 * sizeof(uint);
+            GL.BufferData(BufferTarget.ShaderStorageBuffer, (IntPtr)ssboSize, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+
+            eboId = GL.GenBuffer();
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, eboId);
+            long eboSize = (long)maxChunks * maxIndsPerChunk * sizeof(uint);
+            GL.BufferData(BufferTarget.ElementArrayBuffer, (IntPtr)eboSize, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+        }
+
+        public int AllocateSlot(uint[] vertices, uint[] indices)
+        {
+            if (vertices.Length / 2 > MaxVerticesPerChunk || indices.Length > MaxIndicesPerChunk)
+            {
+                Console.WriteLine($"[POOL ERROR] Chunk too big! Verts: {vertices.Length / 2}/{MaxVerticesPerChunk}, Inds: {indices.Length}/{MaxIndicesPerChunk}");
+                return -1;
+            }
+            if (freeSlots.TryDequeue(out int slotId))
+            {
+                UpdateSlot(slotId, vertices, indices);
+                return slotId;
+            }
+            return -1;
+        }
+
+        public void UpdateSlot(int slotId, uint[] vertices, uint[] indices)
+        {
+            indexCounts[slotId] = indices.Length;
+
+            uint vertexOffset = (uint)(slotId * MaxVerticesPerChunk);
+            uint[] offsetIndices = new uint[indices.Length];
+            for (int i = 0; i < indices.Length; i++) offsetIndices[i] = indices[i] + vertexOffset;
+
+            GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboId);
+            IntPtr vOffset = (IntPtr)(slotId * MaxVerticesPerChunk * 2 * sizeof(uint));
+            GL.BufferSubData(BufferTarget.ShaderStorageBuffer, vOffset, vertices.Length * sizeof(uint), vertices);
+
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, eboId);
+            IntPtr iOffset = (IntPtr)(slotId * MaxIndicesPerChunk * sizeof(uint));
+            GL.BufferSubData(BufferTarget.ElementArrayBuffer, iOffset, offsetIndices.Length * sizeof(uint), offsetIndices);
+        }
+
+        public void FreeSlot(int slotId)
+        {
+            if (slotId >= 0) freeSlots.Enqueue(slotId);
+        }
+
+        // Биндим мега-буфер ОДИН раз за кадр!
+        public void BindBuffers()
+        {
+            GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, ssboId);
+            GL.BindVertexArray(vaoId);
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, eboId);
+        }
+
+        // Моментальный вызов отрисовки со смещением
+        public void DrawSlot(int slotId)
+        {
+            if (indexCounts[slotId] > 0)
+            {
+                IntPtr indexOffset = (IntPtr)(slotId * MaxIndicesPerChunk * sizeof(uint));
+                GL.DrawElements(PrimitiveType.Triangles, indexCounts[slotId], DrawElementsType.UnsignedInt, indexOffset);
             }
         }
     }
@@ -9757,6 +9878,8 @@ namespace EarthBound.World
         public Vector2i Coord;
         public Vector3 Position;
         public Box3 AABB;
+        public int PoolSlotSolid = -1;
+        public int PoolSlotWater = -1;
 
         // Now storing compressed uints instead of heavy Vertex structs
         private uint[] solidVertexData;
@@ -10203,89 +10326,62 @@ namespace EarthBound.World
 
         public static void BindChunkTexture(TextureArray array) { array.Bind(); }
 
-        public void UploadBuffers()
+        public void UploadBuffers(WorldClass world)
         {
             lock (meshLock)
             {
                 HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
-                // Помечаем чанк как имеющий прозрачный меш если есть ЛЮБЫЕ прозрачные блоки
-                // (вода, лёд, стекло, лава)
                 HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
 
-                // Empty VAO is required by OpenGL for SSBO
-                if (dummyVAO == null)
-                {
-                    dummyVAO = new VAO();
-                }
-
+                // Загружаем Solid
                 if (HasSolidMesh)
                 {
-                    if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
-                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-                    GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.StaticDraw);
-
-                    if (iboSolid == null) iboSolid = new IBO(new List<uint>(solidIndexData));
-                    else iboSolid.UpdateData(new List<uint>(solidIndexData));
+                    if (PoolSlotSolid == -1) PoolSlotSolid = world.GeoPoolSolid.AllocateSlot(solidVertexData, solidIndexData);
+                    else world.GeoPoolSolid.UpdateSlot(PoolSlotSolid, solidVertexData, solidIndexData);
+                }
+                else if (PoolSlotSolid != -1)
+                {
+                    world.GeoPoolSolid.FreeSlot(PoolSlotSolid);
+                    PoolSlotSolid = -1;
                 }
 
+                // Загружаем Water
                 if (HasWaterMesh)
                 {
-                    if (ssboWater == -1) ssboWater = GL.GenBuffer();
-                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-                    GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.StaticDraw);
+                    if (PoolSlotWater == -1) PoolSlotWater = world.GeoPoolWater.AllocateSlot(waterVertexData, waterIndexData);
+                    else world.GeoPoolWater.UpdateSlot(PoolSlotWater, waterVertexData, waterIndexData);
+                }
+                else if (PoolSlotWater != -1)
+                {
+                    world.GeoPoolWater.FreeSlot(PoolSlotWater);
+                    PoolSlotWater = -1;
+                }
 
-                    if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
-                    else iboWater.UpdateData(new List<uint>(waterIndexData));
-
-                    HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
-                    if (HasModelMesh)
+                // Логику моделей (modelVAO) пока оставляем как есть, их мало.
+                HasModelMesh = threadModelIndices != null && threadModelIndices.Count > 0;
+                if (HasModelMesh)
+                {
+                    if (modelVAO == null)
                     {
-                        if (modelVAO == null)
-                        {
-                            modelVAO = new VAO(); modelVAO.Bind();
-                            modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
-                            modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
-                            modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
-                            modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
-                            modelIBO = new IBO(threadModelIndices);
-                            modelVAO.Unbind();
-                        }
-                        else
-                        {
-                            modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
-                            modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
-                            modelIBO.UpdateData(threadModelIndices);
-                        }
-                        modelIndexCount = threadModelIndices.Count;
-
+                        modelVAO = new VAO(); modelVAO.Bind();
+                        modelVBO_Pos = new VBO(threadModelVerts); modelVAO.LinkToVAO(0, 3, modelVBO_Pos);
+                        modelVBO_UV = new VBO(threadModelUVs); modelVAO.LinkToVAO(1, 3, modelVBO_UV);
+                        modelVBO_Color = new VBO(threadModelColors); modelVAO.LinkToVAO(2, 3, modelVBO_Color);
+                        modelVBO_Light = new VBO(threadModelLights); modelVAO.LinkToVAO(3, 2, modelVBO_Light);
+                        modelIBO = new IBO(threadModelIndices);
+                        modelVAO.Unbind();
                     }
+                    else
+                    {
+                        modelVBO_Pos.UpdateData(threadModelVerts); modelVBO_UV.UpdateData(threadModelUVs);
+                        modelVBO_Color.UpdateData(threadModelColors); modelVBO_Light.UpdateData(threadModelLights);
+                        modelIBO.UpdateData(threadModelIndices);
+                    }
+                    modelIndexCount = threadModelIndices.Count;
                 }
             }
         }
 
-        public void RenderSolid(ShaderProgram program)
-        {
-            if (!HasSolidMesh || ssboSolid == -1) return;
-
-            GL.Uniform3(GL.GetUniformLocation(program.ID, "chunkPos"), Position);
-            GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, ssboSolid);
-
-            dummyVAO.Bind();
-            iboSolid.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, solidIndexData.Length, DrawElementsType.UnsignedInt, 0);
-        }
-
-        public void RenderWater(ShaderProgram program)
-        {
-            if (!HasWaterMesh || ssboWater == -1) return;
-
-            GL.Uniform3(GL.GetUniformLocation(program.ID, "chunkPos"), Position);
-            GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, ssboWater);
-
-            dummyVAO.Bind();
-            iboWater.Bind();
-            GL.DrawElements(PrimitiveType.Triangles, waterIndexData.Length, DrawElementsType.UnsignedInt, 0);
-        }
             public void RenderModels(ShaderProgram program)
         {
             if (!HasModelMesh || modelVAO == null) return;
@@ -12058,36 +12154,32 @@ namespace EarthBound.World
 
                     float surfaceHeight = CalculateHeightSC(wx, wz);
 
-                    // --- КАНЬОН: вычисляем один раз на колонку ---
+                    // --- КАНЬОН: Сделали реже (0.015f вместо 0.06f) ---
                     float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
-                    // Каньон там где шум близко к 0 (изолиния)
                     float canyonEdge = MathF.Abs(canyonNoise);
-                    bool inCanyon = canyonEdge < 0.06f;
+                    bool inCanyon = canyonEdge < 0.015f;
                     float canyonDepth = inCanyon
-                        ? MathHelper.Lerp(30f, 8f, canyonEdge / 0.06f) // 8..30 блоков глубины
+                        ? MathHelper.Lerp(45f, 15f, canyonEdge / 0.015f) // Глубже и круче
                         : 0f;
-                    // Каньоны только на материке, не под водой
+
                     if (surfaceHeight < OceanLevel + 5f) inCanyon = false;
 
                     for (int y = 1; y < Chunk.HEIGHT; y++)
                     {
                         float depth = surfaceHeight - y;
 
-                        // --- КАНЬОН ---
-                        if (inCanyon && y > surfaceHeight - canyonDepth && y <= (int)surfaceHeight - 1)
+                        // --- КАНЬОН: Пробиваем до самого неба (surfaceHeight + 5) ---
+                        if (inCanyon && y > surfaceHeight - canyonDepth && y <= (int)surfaceHeight + 5)
                         {
                             BlockType cb = chunk.GetBlockType(x, y, z);
                             if (cb != BlockType.AIR && cb != BlockType.WATER && cb != BlockType.BEDROCK)
                             {
-                                // Стены каньона — слегка неровные через доп шум
                                 float wallNoise = GetNoise3D(wx, y, wz, 0.06f, 1);
-                                float halfW = MathHelper.Lerp(1.5f, 3.5f, canyonDepth / 30f);
-                                // ширина у дна уже, у верха шире
+                                float halfW = MathHelper.Lerp(1.5f, 4.5f, canyonDepth / 45f);
                                 float yRatio = (y - (surfaceHeight - canyonDepth)) / canyonDepth;
                                 float width = halfW * yRatio + wallNoise * 1.5f;
-                                // Используем canyonEdge как "расстояние до центра" — 
-                                // режем только если мы реально в теле каньона
-                                if (canyonEdge < width * 0.06f / halfW)
+
+                                if (canyonEdge < width * 0.015f / halfW)
                                     chunk.SetBlock(x, y, z, BlockType.AIR);
                             }
                             continue;
@@ -12101,15 +12193,12 @@ namespace EarthBound.World
 
                         float depthFactor = MathUtils.Clamp(depth / 40.0f, 0f, 1f);
 
-                        // --- БОЛЬШИЕ ЗАЛЫ (новый низкочастотный шум) ---
                         float nHall = GetNoise3D(wx, y * 0.7f, wz, 0.007f, 2);
                         bool isHall = nHall > MathHelper.Lerp(0.96f, 0.72f, depthFactor);
 
-                        // --- ОБЫЧНЫЕ ПЕЩЕРЫ ---
                         float n1 = GetNoise3D(wx, y * 1.5f, wz, 0.015f, 2);
                         bool isBigCave = n1 > MathHelper.Lerp(0.95f, 0.53f, depthFactor);
 
-                        // --- ТОННЕЛИ ---
                         float n2 = GetNoise3D(wx + 123, y, wz + 456, 0.035f, 1);
                         float worm = 0.03f * depthFactor;
                         bool isTunnel = n2 > 0.7f - worm && n2 < 0.7f + worm;
@@ -12119,43 +12208,37 @@ namespace EarthBound.World
                             chunk.SetBlock(x, y, z, BlockType.AIR);
                             if (y < 9) chunk.SetBlock(x, y, z, BlockType.LAVA);
 
-                            // --- СТАЛАКТИТЫ И СТАЛАГМИТЫ в залах ---
                             if (isHall && y > 15)
                             {
-                                // Сталактит сверху
                                 float stNoise = GetNoise3D(wx * 3f, y, wz * 3f, 0.12f, 1);
                                 if (stNoise > 0.72f && y + 1 < Chunk.HEIGHT)
                                 {
                                     BlockType above = chunk.GetBlockType(x, y + 1, z);
                                     if (above == BlockType.STONE)
                                     {
-                                        int len = (int)(stNoise * 4f) - 1; // 1..2 блока
+                                        int len = (int)(stNoise * 4f) - 1;
                                         for (int s = 1; s <= len && y - s > 0; s++)
                                             if (chunk.GetBlockType(x, y - s, z) == BlockType.AIR)
                                                 chunk.SetBlock(x, y - s, z, BlockType.STONE);
                                     }
                                 }
-                                // Сталагмит снизу
                                 float sgNoise = GetNoise3D(wx * 3f + 77, y, wz * 3f + 77, 0.12f, 1);
                                 if (sgNoise > 0.75f && y > 1)
                                 {
                                     BlockType below = chunk.GetBlockType(x, y - 1, z);
                                     if (below == BlockType.STONE)
                                     {
-                                        chunk.SetBlock(x, y, z, BlockType.STONE); // не вырезаем этот блок
+                                        chunk.SetBlock(x, y, z, BlockType.STONE);
                                     }
                                 }
                             }
                         }
                     }
 
-                    // --- ВХОДЫ В ПЕЩЕРЫ ---
-                    // Ищем: есть ли пещера неглубоко под поверхностью?
                     int surfaceY = (int)surfaceHeight;
                     if (surfaceY <= 0 || surfaceY >= Chunk.HEIGHT - 2) continue;
-                    if (surfaceHeight < OceanLevel + 3f) continue; // Не под водой
+                    if (surfaceHeight < OceanLevel + 3f) continue;
 
-                    // Проверяем есть ли воздух в 4..14 блоках под поверхностью
                     int caveY = -1;
                     for (int scanY = surfaceY - 4; scanY >= surfaceY - 14 && scanY > 2; scanY--)
                     {
@@ -12168,12 +12251,9 @@ namespace EarthBound.World
 
                     if (caveY < 0) continue;
 
-                    // Рандом на вход — не каждая колонка над пещерой становится входом
-                    // Используем детерминированный рандом от координат
                     float entranceNoise = GetNoise3D(wx * 5f, 0f, wz * 5f, 0.08f, 1);
                     if (entranceNoise < 0.78f) continue;
 
-                    // Прокапываем шахт от поверхности до пещеры
                     for (int ey = caveY + 1; ey <= surfaceY; ey++)
                     {
                         BlockType eb = chunk.GetBlockType(x, ey, z);
@@ -12863,7 +12943,11 @@ namespace EarthBound.World
     }
 
     public class WorldClass
-    {
+    { 
+        // спасение фпс мб 
+        public UnifiedGeometryPool GeoPoolSolid;
+        public UnifiedGeometryPool GeoPoolWater;
+
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private float lavaTimer = 0.0f;
@@ -12904,6 +12988,11 @@ namespace EarthBound.World
             this.worldName = worldName;
             lighting = new LightingEngine(this);
             Generator = new TerrainGenerator(seed);
+
+            // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
+            // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
+            GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
+            GeoPoolWater = new UnifiedGeometryPool(1024, 40000, 60000);
         }
 
 
@@ -13080,7 +13169,7 @@ namespace EarthBound.World
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
-                c.UploadBuffers();
+                c.UploadBuffers(this);
             }
         }
 
@@ -13098,7 +13187,7 @@ namespace EarthBound.World
             int uploadsThisFrame = 0;
             while (uploadsThisFrame < 2 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
-                readyChunk.UploadBuffers();
+                readyChunk.UploadBuffers(this);
                 uploadsThisFrame++;
             }
 
@@ -13176,6 +13265,32 @@ namespace EarthBound.World
                         System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                     }
                 });
+                // --- УДАЛЕНИЕ СТАРЫХ ЧАНКОВ (ОСВОБОЖДЕНИЕ ПУЛА) ---
+                List<Vector2i> toRemove = new List<Vector2i>();
+                // Удаляем чанки, которые на 2 чанка дальше, чем RenderDistance
+                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
+                unloadDistSq *= unloadDistSq;
+
+                foreach (var kvp in Chunks)
+                {
+                    float dx = playerPos.X - (kvp.Value.Position.X + 8f);
+                    float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
+                    if (dx * dx + dz * dz > unloadDistSq)
+                    {
+                        toRemove.Add(kvp.Key);
+                    }
+                }
+
+                foreach (var coord in toRemove)
+                {
+                    if (Chunks.TryRemove(coord, out Chunk c))
+                    {
+                        // Освобождаем место в видеокарте для новых чанков!
+                        if (c.PoolSlotSolid != -1) GeoPoolSolid.FreeSlot(c.PoolSlotSolid);
+                        if (c.PoolSlotWater != -1) GeoPoolWater.FreeSlot(c.PoolSlotWater);
+                        if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
+                    }
+                }
             }
         }
 
@@ -13748,51 +13863,54 @@ namespace EarthBound.World
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), Vector3.Zero);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
+
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            // 1. Собираем только те чанки, что попали в камеру (Frustum)
             _visibleSolid.Clear();
+            List<int> solidSlotsToDraw = new List<int>();
 
-            _visibleSolid.Clear();
+            // --- SMART CAVE CULLING ---
+            int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
+            // Мы в глубокой пещере, если свет неба = 0 и мы ниже уровня моря
+            bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
+            // Мы на поверхности, если свет неба максимальный (или почти) и мы выше уровня земли
+            bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
+
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasSolidMesh) continue;
+                if (!c.HasSolidMesh || c.PoolSlotSolid == -1) continue;
 
-                float centerX = c.Position.X + 8f;
-                float centerZ = c.Position.Z + 8f;
-                float dx = camPos.X - centerX;
-                float dz = camPos.Z - centerZ;
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                // Y-culling: чанк высотой 256, но рендерим только если
-                // его "активная зона" пересекается с видимым диапазоном игрока
-                // Не рендерим то что гарантированно выше или ниже взгляда+буфер
-                float camY = camPos.Y;
-                if (c.MaxSolidY < camY - 40f) continue;  // всё ниже горизонта игрока
-                if (c.MinSolidY > camY + 60f) continue;  // всё выше (высокие горы за спиной не важны)
+                // УМНОЕ ОТСЕЧЕНИЕ:
+                // Если мы глубоко в пещере - не рендерим горы и поверхность (выше уровня моря + запас)
+                if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
+
+                // Если мы на поверхности - не рендерим глубокие шахты (оставляем только самый верхний слой пещер)
+                if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
+                {
                     _visibleSolid.Add(c);
+                    solidSlotsToDraw.Add(c.PoolSlotSolid);
+                }
             }
 
-            // 2. OCCLUSION CULLING: Сортировка Front-to-Back.
-            // Рендерим от ближних к дальним. Видеокарта сама отсечет невидимые блоки за стенами.
-            _visibleSolid.Sort((a, b) => {
-                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
-                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
-                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return distA.CompareTo(distB);
-            });
+            GeoPoolSolid.BindBuffers();
+            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
 
-            // 3. Финальный рендер
             foreach (var c in _visibleSolid)
             {
-                c.RenderSolid(shader);
+                GL.Uniform3(chunkPosLoc, c.Position);
+                GeoPoolSolid.DrawSlot(c.PoolSlotSolid);
             }
-            // Рендер 3D моделей БЕЗ сжатия SSBO
+
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
             foreach (var c in _visibleSolid)
             {
@@ -13804,42 +13922,48 @@ namespace EarthBound.World
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
+            GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), Vector3.Zero);
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
             List<Chunk> visibleChunks = new List<Chunk>();
 
+            // --- SMART CAVE CULLING ---
+            int headSkyLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
+            bool inDeepCave = (headSkyLight == 0 && camPos.Y <= TerrainGenerator.OceanLevel);
+            bool onSurface = (headSkyLight >= 13 && camPos.Y >= TerrainGenerator.OceanLevel - 5);
+
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
-                if (!c.HasTransparentMesh) continue;
+                if (!c.HasWaterMesh || c.PoolSlotWater == -1) continue;
 
-                float centerX = c.Position.X + 8f;
-                float centerZ = c.Position.Z + 8f;
-                float dx = camPos.X - centerX;
-                float dz = camPos.Z - centerZ;
+                float dx = camPos.X - (c.Position.X + 8f);
+                float dz = camPos.Z - (c.Position.Z + 8f);
+                if (dx * dx + dz * dz > maxDistSq) continue;
 
-                if ((dx * dx + dz * dz) > maxDistSq) continue;
+                if (inDeepCave && c.MinSolidY > TerrainGenerator.OceanLevel + 10) continue;
+                if (onSurface && c.MaxSolidY < TerrainGenerator.OceanLevel - 25) continue;
 
-                if (viewFrustum.Intersects(c.AABB))
-                {
-                    visibleChunks.Add(c);
-                }
+                if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
             }
 
-            // Прозрачные чанки ВСЕГДА сортируем от ДАЛЬНИХ к БЛИЖНИМ (Back-to-Front)
             visibleChunks.Sort((a, b) => {
                 float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
                               (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
                               (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return distB.CompareTo(distA); // Обратная сортировка
+                return distB.CompareTo(distA);
             });
+
+            GeoPoolWater.BindBuffers();
+            int chunkPosLoc = GL.GetUniformLocation(shader.ID, "chunkPos");
 
             foreach (var c in visibleChunks)
             {
-                c.RenderWater(shader);
+                GL.Uniform3(chunkPosLoc, c.Position);
+                GeoPoolWater.DrawSlot(c.PoolSlotWater);
             }
         }
 

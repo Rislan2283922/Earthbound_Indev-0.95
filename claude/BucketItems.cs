@@ -1,0 +1,13 @@
+﻿using System.Collections.Generic;
+using OpenTK.Mathematics;
+
+namespace EarthBound.World.Blocks
+{
+    public class WoodenBucketItem : Block { public const int Index = 44; public override bool IsSolid => false; public override bool IsTransparent => true; public override bool IsItem => true; public override string DisplayName => "Wooden Bucket"; public override void GenerateTerrainVertices(Chunk c, Vector3i l, Vector3 w, List<Vector3> v, List<Vector3> uv, List<Vector3> col, List<Vector2> lgt, WorldClass wrld) { } }
+    public class WaterWoodenBucketItem : Block { public const int Index = 45; public override bool IsSolid => false; public override bool IsTransparent => true; public override bool IsItem => true; public override string DisplayName => "Water Bucket (Wood)"; public override void GenerateTerrainVertices(Chunk c, Vector3i l, Vector3 w, List<Vector3> v, List<Vector3> uv, List<Vector3> col, List<Vector2> lgt, WorldClass wrld) { } }
+    public class BurningWoodenBucketItem : Block { public const int Index = 46; public override bool IsSolid => false; public override bool IsTransparent => true; public override bool IsItem => true; public override string DisplayName => "Burning Bucket!"; public override void GenerateTerrainVertices(Chunk c, Vector3i l, Vector3 w, List<Vector3> v, List<Vector3> uv, List<Vector3> col, List<Vector2> lgt, WorldClass wrld) { } }
+
+    public class MetalBucketItem : Block { public const int Index = 47; public override bool IsSolid => false; public override bool IsTransparent => true; public override bool IsItem => true; public override string DisplayName => "Metal Bucket"; public override void GenerateTerrainVertices(Chunk c, Vector3i l, Vector3 w, List<Vector3> v, List<Vector3> uv, List<Vector3> col, List<Vector2> lgt, WorldClass wrld) { } }
+    public class WaterMetalBucketItem : Block { public const int Index = 48; public override bool IsSolid => false; public override bool IsTransparent => true; public override bool IsItem => true; public override string DisplayName => "Water Bucket"; public override void GenerateTerrainVertices(Chunk c, Vector3i l, Vector3 w, List<Vector3> v, List<Vector3> uv, List<Vector3> col, List<Vector2> lgt, WorldClass wrld) { } }
+    public class LavaMetalBucketItem : Block { public const int Index = 49; public override bool IsSolid => false; public override bool IsTransparent => true; public override bool IsItem => true; public override int LightEmission => 15; public override string DisplayName => "Lava Bucket"; public override void GenerateTerrainVertices(Chunk c, Vector3i l, Vector3 w, List<Vector3> v, List<Vector3> uv, List<Vector3> col, List<Vector2> lgt, WorldClass wrld) { } }
+}
