@@ -318,17 +318,18 @@ namespace EarthBound
             {
                 float fallDistance = airPeakY - position.Y;
 
-                // Защита от ложного урона при скольжении по краям:
-                // если скорость падения была маленькой — не считаем это падением
-                float impactSpeed = -velocity.Y; // положительное = летели вниз
-                if (impactSpeed < 3.0f) fallDistance = Math.Min(fallDistance, 3.5f);
-
                 if (fallDistance > 0.3f) { JustLanded = true; }
                 if (fallDistance > 4.0f)
                 {
                     int dmg = (int)(fallDistance - 3.0f);
                     if (dmg > 0) PendingDamage += dmg;
                 }
+                airPeakY = position.Y;
+            }
+
+            // Жестко привязываем высшую точку к текущей высоте, когда стоим на земле (убирает баг скольжения по лестницам)
+            if (onGround && !isInLiquid)
+            {
                 airPeakY = position.Y;
             }
 

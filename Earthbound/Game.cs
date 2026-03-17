@@ -2145,26 +2145,24 @@ namespace EarthBound
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);
-                // --- РЕНДЕР ПОГОДЫ ---
+                // Disable SSBO mode for clouds, outlines and everything else
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
+
+                // 1. СНАЧАЛА РЕНДЕРИМ ОБЛАКА
+                cloudShader.Bind();
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
+                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
+                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight);
+                cloudRenderer.Render(cloudShader, camera);
+
+                // 2. ВОЗВРАЩАЕМ ОСНОВНОЙ ШЕЙДЕР
+                shader.Bind();
+
+                // 3. ЗАТЕМ РЕНДЕРИМ ПОГОДУ (Чтобы дождь был поверх облаков)
                 weatherRenderer.UpdateMesh(world, camera.position);
                 weatherRenderer.Update((float)UpdateTime, world, camera.position, worldTime);
                 weatherRenderer.UpdateRainSplashes((float)UpdateTime, world, camera.position, particleEmitter, worldTime);
                 weatherRenderer.Render(weatherShader, camera, worldTime, (float)TimeSinceStart());
-
-                // Disable SSBO mode for clouds, outlines and everything else
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
-
-                // 1. Включаем специальный шейдер для облаков
-                cloudShader.Bind();
-
-                // 2. Передаем ему настройки тумана И ГЛОБАЛЬНЫЙ СВЕТ
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "fogColor"), finalFogColor);
-                GL.Uniform1(GL.GetUniformLocation(cloudShader.ID, "fogDensity"), isUnderwater ? 0.15f : 0.007f);
-                GL.Uniform3(GL.GetUniformLocation(cloudShader.ID, "globalLight"), globalLight); // <-- ФИКС СВЕТА
-
-                // 3. Рендерим облака
-                cloudRenderer.Render(cloudShader, camera);
 
                 // 4. ОЧЕНЬ ВАЖНО: Включаем основной шейдер обратно! 
                 // Иначе обводка блоков и рука в инвентаре сломаются.

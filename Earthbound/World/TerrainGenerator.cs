@@ -209,7 +209,7 @@ namespace EarthBound.World
                     // --- КАНЬОН: Сделали реже (0.015f вместо 0.06f) ---
                     float canyonNoise = GetNoiseSC(wx * 0.8f, wz * 0.8f, 0.004f, 2);
                     float canyonEdge = MathF.Abs(canyonNoise);
-                    bool inCanyon = canyonEdge < 0.015f;
+                    bool inCanyon = canyonEdge < 0.003f; // Сделали их в 5 раз реже!
                     float canyonDepth = inCanyon
                         ? MathHelper.Lerp(45f, 15f, canyonEdge / 0.015f) // Глубже и круче
                         : 0f;

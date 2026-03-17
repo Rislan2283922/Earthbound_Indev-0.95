@@ -72,7 +72,7 @@ namespace EarthBound.World
             // УВЕЛИЧИЛИ ЛИМИТЫ! 100 000 вершин и 150 000 индексов на чанк.
             // На GTX 1650 это займет около 2 ГБ видеопамяти, что идеально.
             GeoPoolSolid = new UnifiedGeometryPool(1024, 100000, 150000);
-            GeoPoolWater = new UnifiedGeometryPool(1024, 40000, 60000);
+            GeoPoolWater = new UnifiedGeometryPool(1024, 80000, 120000);
         }
 
 
@@ -271,19 +271,31 @@ namespace EarthBound.World
                 uploadsThisFrame++;
             }
 
-            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Только сканируем)
+            // 2. ИЩЕМ, КАКИХ ЧАНКОВ НЕ ХВАТАЕТ (Спиральная генерация из центра)
+            List<Vector2i> missingChunks = new List<Vector2i>();
             for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
             {
                 for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                 {
                     Vector2i coord = new Vector2i(x, z);
-                    // Если чанка нет и он еще не в процессе генерации
                     if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
                     {
-                        chunksBeingProcessed.TryAdd(coord, 1);
-                        chunksToGenerate.Enqueue(coord);
+                        missingChunks.Add(coord);
                     }
                 }
+            }
+
+            // Сортируем чанки по дистанции до игрока (ближайшие генерируются первыми!)
+            missingChunks.Sort((a, b) => {
+                int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
+                int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
+                return distA.CompareTo(distB);
+            });
+
+            foreach (var coord in missingChunks)
+            {
+                chunksBeingProcessed.TryAdd(coord, 1);
+                chunksToGenerate.Enqueue(coord);
             }
 
             // --- ОБНОВЛЕНИЕ УЖЕ СУЩЕСТВУЮЩИХ ЧАНКОВ (если сломали/поставили блок) ---
