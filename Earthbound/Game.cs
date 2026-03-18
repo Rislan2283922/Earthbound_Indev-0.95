@@ -76,6 +76,7 @@ namespace EarthBound
         private bool showDebugInfo = false; // Переключатель F3
         private bool showWireframe = false;
         private bool showChunkBorders = false;
+        private bool showFloodDebug = false;
 
         // VAO для границ чанков
         private VAO chunkBorderVAO;
@@ -572,6 +573,8 @@ namespace EarthBound
             }
             if (KeyboardState.IsKeyPressed(Keys.F5) && Settings.DevModeEnabled)
                 showWireframe = !showWireframe;
+            if (KeyboardState.IsKeyPressed(Keys.F11) && Settings.DevModeEnabled)
+                showFloodDebug = !showFloodDebug;
             if (KeyboardState.IsKeyPressed(Keys.F6) && Settings.DevModeEnabled)
                 showChunkBorders = !showChunkBorders;
             if (KeyboardState.IsKeyPressed(Keys.F9) && Settings.DevModeEnabled)
@@ -2184,6 +2187,8 @@ namespace EarthBound
                 // Enable SSBO mode for solid chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 world.RenderSolid(shader, cullViewProj, renderCam.position, globalTextureArray);
+                if (showFloodDebug)
+                    world.RenderFloodDebug(shader, cullViewProj, renderCam.position);
 
                 // --- WIREFRAME OVERLAY (F5) ---
                 if (showWireframe)

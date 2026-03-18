@@ -1130,6 +1130,55 @@ namespace EarthBound.World
                 chunk.RenderModels(shader);
         }
 
+        public void RenderFloodDebug(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos)
+        {
+            viewFrustum.Update(viewProjection);
+            int camX = (int)MathF.Floor(camPos.X / Chunk.SIZE);
+            int camZ = (int)MathF.Floor(camPos.Z / Chunk.SIZE);
+            int offset = 32;
+
+            GL.Enable(EnableCap.Blend);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Line);
+            GL.LineWidth(2.0f);
+
+            GL.BindVertexArray(ssboVaoId);
+            foreach (var kvp in Chunks)
+            {
+                Chunk chunk = kvp.Value;
+                if (chunk.State != Chunk.ChunkState.Ready || !chunk.HasSolidMesh || chunk.ssboSolid == -1) continue;
+
+                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, chunk.ssboSolid);
+                GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), chunk.Position);
+                chunk.iboSolid.Bind();
+
+                int arrX = chunk.Coord.X - camX + offset;
+                int arrZ = chunk.Coord.Y - camZ + offset;
+
+                for (int band = 0; band < 16; band++)
+                {
+                    if (chunk.SolidBandCounts[band] == 0) continue;
+
+                    bool visited = (arrX >= 0 && arrX < 64 && arrZ >= 0 && arrZ < 64)
+                        && _visitedArray[arrX, band, arrZ];
+
+                    // Зелёный = flood fill прошёл (рендерится)
+                    // Красный = flood fill НЕ прошёл (не должно рендериться)
+                    Vector4 color = visited
+                        ? new Vector4(0f, 1f, 0f, 0.5f)
+                        : new Vector4(1f, 0f, 0f, 0.5f);
+
+                    GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), color);
+                    GL.DrawElements(PrimitiveType.Triangles, chunk.SolidBandCounts[band],
+                        DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
+                }
+            }
+            GL.BindVertexArray(0);
+            GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+            GL.Disable(EnableCap.Blend);
+        }
+
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             shader.Bind();
