@@ -99,7 +99,7 @@ namespace EarthBound.World
                     if (_visitedArray[arrX, ny, arrZ]) continue;
 
                     if (!Chunks.TryGetValue(new Vector2i(nx, nz), out Chunk neighborChunk)) continue;
-                    if (!neighborChunk.IsOcclusionReady) { _visitedArray[arrX, ny, arrZ] = true; continue; }
+                    if (!neighborChunk.IsOcclusionReady) continue;
 
                     bool canExit = (curChunk.BandOpenFaces[cur.Y] & (1 << exitBit[d])) != 0;
                     bool canEnter = (neighborChunk.BandOpenFaces[ny] & (1 << enterBit[d])) != 0;

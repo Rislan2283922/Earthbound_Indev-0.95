@@ -10237,42 +10237,70 @@ namespace EarthBound.World
         {
             IsOcclusionReady = false;
 
+            int[] dx = { 1, -1, 0, 0, 0, 0 };
+            int[] dy = { 0, 0, 0, 0, 1, -1 };
+            int[] dz = { 0, 0, 1, -1, 0, 0 };
+
             for (int band = 0; band < 16; band++)
             {
-                byte faces = 0;
                 int startY = band * 16;
-                int endY = startY + 16;
+                bool[,,] visited = new bool[16, 16, 16];
+                bool[] reached = new bool[6];
+                Queue<(int x, int y, int z)> q = new Queue<(int, int, int)>();
 
-                // Проверяем Y+ (Верх этой секции)
-                if (endY < HEIGHT)
+                // Стартуем с ВСЕХ воздушных блоков на границах секции
+                for (int a = 0; a < 16; a++)
+                    for (int b = 0; b < 16; b++)
+                    {
+                        TryAdd(15, a, b, visited, q, startY);
+                        TryAdd(0, a, b, visited, q, startY);
+                        TryAdd(a, b, 15, visited, q, startY);
+                        TryAdd(a, b, 0, visited, q, startY);
+                        TryAdd(a, 15, b, visited, q, startY);
+                        TryAdd(a, 0, b, visited, q, startY);
+                    }
+
+                while (q.Count > 0)
                 {
-                    for (int x = 0; x < SIZE && (faces & 16) == 0; x++)
-                        for (int z = 0; z < SIZE && (faces & 16) == 0; z++)
-                            if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, endY - 1, z)).IsSolid) faces |= 16;
+                    var (x, y, z) = q.Dequeue();
+
+                    if (x == 15) reached[0] = true;
+                    if (x == 0) reached[1] = true;
+                    if (z == 15) reached[2] = true;
+                    if (z == 0) reached[3] = true;
+                    if (y == 15) reached[4] = true;
+                    if (y == 0) reached[5] = true;
+
+                    for (int d = 0; d < 6; d++)
+                    {
+                        int nx = x + dx[d];
+                        int ny = y + dy[d];
+                        int nz = z + dz[d];
+                        if (nx < 0 || nx > 15 || ny < 0 || ny > 15 || nz < 0 || nz > 15) continue;
+                        TryAdd(nx, ny, nz, visited, q, startY);
+                    }
                 }
-                else faces |= 16; // Небо всегда открыто
 
-                // Проверяем Y- (Низ этой секции)
-                if (startY > 0)
-                {
-                    for (int x = 0; x < SIZE && (faces & 32) == 0; x++)
-                        for (int z = 0; z < SIZE && (faces & 32) == 0; z++)
-                            if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, startY, z)).IsSolid) faces |= 32;
-                } // Бедрок (0) всегда закрыт
-
-                // Проверяем боковые грани (X+, X-, Z+, Z-) внутри текущего слоя
-                for (int y = startY; y < endY; y++)
-                {
-                    for (int z = 0; z < SIZE && (faces & 1) == 0; z++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(SIZE - 1, y, z)).IsSolid) faces |= 1;
-                    for (int z = 0; z < SIZE && (faces & 2) == 0; z++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(0, y, z)).IsSolid) faces |= 2;
-                    for (int x = 0; x < SIZE && (faces & 4) == 0; x++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, y, SIZE - 1)).IsSolid) faces |= 4;
-                    for (int x = 0; x < SIZE && (faces & 8) == 0; x++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, y, 0)).IsSolid) faces |= 8;
-                }
+                byte faces = 0;
+                if (reached[0]) faces |= 1;
+                if (reached[1]) faces |= 2;
+                if (reached[2]) faces |= 4;
+                if (reached[3]) faces |= 8;
+                if (reached[4]) faces |= 16;
+                if (reached[5]) faces |= 32;
 
                 BandOpenFaces[band] = faces;
             }
 
             IsOcclusionReady = true;
+        }
+
+        private void TryAdd(int x, int y, int z, bool[,,] visited, Queue<(int, int, int)> q, int startY)
+        {
+            if (visited[x, y, z]) return;
+            if (BlocksManager.GetBlock(GetBlockType(x, startY + y, z)).IsSolid) return;
+            visited[x, y, z] = true;
+            q.Enqueue((x, y, z));
         }
 
         // Стадии жизни чанк
@@ -13407,7 +13435,7 @@ namespace EarthBound.World
                     if (_visitedArray[arrX, ny, arrZ]) continue;
 
                     if (!Chunks.TryGetValue(new Vector2i(nx, nz), out Chunk neighborChunk)) continue;
-                    if (!neighborChunk.IsOcclusionReady) { _visitedArray[arrX, ny, arrZ] = true; continue; }
+                    if (!neighborChunk.IsOcclusionReady) continue;
 
                     bool canExit = (curChunk.BandOpenFaces[cur.Y] & (1 << exitBit[d])) != 0;
                     bool canEnter = (neighborChunk.BandOpenFaces[ny] & (1 << enterBit[d])) != 0;
