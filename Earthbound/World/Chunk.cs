@@ -35,6 +35,8 @@ namespace EarthBound.World
         // (СЛОИ) ---
         public int[] SolidBandCounts = new int[16];
         public IntPtr[] SolidBandOffsets = new IntPtr[16];
+        // Среднее sunLight в каждом band (считается при BuildMesh)
+        public byte[] BandAvgSunLight = new byte[16];
         public int[] WaterBandCounts = new int[16];
         public IntPtr[] WaterBandOffsets = new IntPtr[16];
         [ThreadStatic] private static List<uint>[] ts_waterBandIndices;
