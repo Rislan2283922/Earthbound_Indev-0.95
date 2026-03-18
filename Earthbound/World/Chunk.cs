@@ -88,46 +88,53 @@ namespace EarthBound.World
         public bool HasFire = false;
         public bool HasSolidMesh = false;
         public bool HasWaterMesh = false;
-        // Flood Fill Occlusion: какие грани чанка "открыты" (есть воздух на границе с соседом)
-        // Биты: 0=X+ 1=X- 2=Z+ 3=Z- 4=Y+ 5=Y-
-        public byte OpenFaces = 0b111111; // По умолчанию все открыты
+        // 3D Flood Fill: Битовые маски для КАЖДОЙ из 16 секций в высоту
+        // Биты: 0=X+, 1=X-, 2=Z+, 3=Z-, 4=Y+ (Вверх), 5=Y- (Вниз)
+        public byte[] BandOpenFaces = new byte[16];
         public bool IsOcclusionReady = false;
 
         public void ComputeOpenFaces()
         {
-            byte result = 0;
+            IsOcclusionReady = false;
 
-            // X+ грань (x=15)
-            for (int y = 0; y < HEIGHT && (result & 1) == 0; y++)
-                for (int z = 0; z < SIZE && (result & 1) == 0; z++)
-                    if (GetBlockType(SIZE - 1, y, z) == BlockType.AIR) result |= 1;
+            for (int band = 0; band < 16; band++)
+            {
+                byte faces = 0;
+                int startY = band * 16;
+                int endY = startY + 16;
 
-            // X- грань (x=0)
-            for (int y = 0; y < HEIGHT && (result & 2) == 0; y++)
-                for (int z = 0; z < SIZE && (result & 2) == 0; z++)
-                    if (GetBlockType(0, y, z) == BlockType.AIR) result |= 2;
+                // Проверяем Y+ (Верх этой секции)
+                if (endY < HEIGHT)
+                {
+                    for (int x = 0; x < SIZE && (faces & 16) == 0; x++)
+                        for (int z = 0; z < SIZE && (faces & 16) == 0; z++)
+                            if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, endY - 1, z)).IsSolid) faces |= 16;
+                }
+                else faces |= 16; // Небо всегда открыто
 
-            // Z+ грань (z=15)
-            for (int y = 0; y < HEIGHT && (result & 4) == 0; y++)
-                for (int x = 0; x < SIZE && (result & 4) == 0; x++)
-                    if (GetBlockType(x, y, SIZE - 1) == BlockType.AIR) result |= 4;
+                // Проверяем Y- (Низ этой секции)
+                if (startY > 0)
+                {
+                    for (int x = 0; x < SIZE && (faces & 32) == 0; x++)
+                        for (int z = 0; z < SIZE && (faces & 32) == 0; z++)
+                            if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, startY, z)).IsSolid) faces |= 32;
+                } // Бедрок (0) всегда закрыт
 
-            // Z- грань (z=0)
-            for (int y = 0; y < HEIGHT && (result & 8) == 0; y++)
-                for (int x = 0; x < SIZE && (result & 8) == 0; x++)
-                    if (GetBlockType(x, y, 0) == BlockType.AIR) result |= 8;
+                // Проверяем боковые грани (X+, X-, Z+, Z-) внутри текущего слоя
+                for (int y = startY; y < endY; y++)
+                {
+                    for (int z = 0; z < SIZE && (faces & 1) == 0; z++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(SIZE - 1, y, z)).IsSolid) faces |= 1;
+                    for (int z = 0; z < SIZE && (faces & 2) == 0; z++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(0, y, z)).IsSolid) faces |= 2;
+                    for (int x = 0; x < SIZE && (faces & 4) == 0; x++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, y, SIZE - 1)).IsSolid) faces |= 4;
+                    for (int x = 0; x < SIZE && (faces & 8) == 0; x++) if (!EarthBound.World.Blocks.BlocksManager.GetBlock(GetBlockType(x, y, 0)).IsSolid) faces |= 8;
+                }
 
-            // Y+ грань (y=255) — почти всегда открыта
-            for (int x = 0; x < SIZE && (result & 16) == 0; x++)
-                for (int z = 0; z < SIZE && (result & 16) == 0; z++)
-                    if (GetBlockType(x, HEIGHT - 1, z) == BlockType.AIR) result |= 16;
+                BandOpenFaces[band] = faces;
+            }
 
-            // Y- грань (y=0) — bedrock, всегда закрыта
-            result &= 0b101111; // бит 4 (Y-) всегда 0
-
-            OpenFaces = result;
             IsOcclusionReady = true;
         }
+
         // Стадии жизни чанк
         public enum ChunkState
         {
