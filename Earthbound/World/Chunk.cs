@@ -46,12 +46,13 @@ namespace EarthBound.World
         public int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
 
-        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
+        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ --- и для прочей пизды
         internal VAO modelVAO;
         internal VBO modelVBO_Pos, modelVBO_UV, modelVBO_Color, modelVBO_Light;
         internal IBO modelIBO;
         public int modelIndexCount = 0;
         public bool HasModelMesh = false;
+        public int SurfaceY = 0; // Максимальная Y поверхности в этом чанке
 
         private List<Vector3> threadModelVerts, threadModelUVs, threadModelColors;
         private List<Vector2> threadModelLights;
@@ -311,6 +312,35 @@ namespace EarthBound.World
 
             MinSolidY = minY == HEIGHT ? 0 : minY;
             MaxSolidY = maxY;
+
+            // Ищем поверхность — первый блок сверху с sunLight > 0 снизу которого sunLight == 0
+            int surfaceY = 0;
+            for (int bx = 0; bx < SIZE; bx++)
+                for (int bz = 0; bz < SIZE; bz++)
+                    for (int by = HEIGHT - 1; by > 0; by--)
+                        if (GetBlockType(bx, by, bz) != BlockType.AIR &&
+                            GetChunkBlockData(bx, by, bz).GetSunLight() == 0 &&
+                            GetChunkBlockData(bx, by + 1 < HEIGHT ? by + 1 : by, bz).GetSunLight() > 0)
+                        {
+                            if (by > surfaceY) surfaceY = by;
+                            break;
+                        }
+            SurfaceY = surfaceY;
+
+            // Считаем среднее sunLight каждого band
+            for (int band = 0; band < 16; band++)
+            {
+                int bandY0 = band * 16;
+                int total = 0, count = 0;
+                for (int bx = 0; bx < SIZE; bx++)
+                    for (int bz = 0; bz < SIZE; bz++)
+                        for (int by = bandY0; by < bandY0 + 16; by++)
+                        {
+                            total += GetChunkBlockData(bx, by, bz).GetSunLight();
+                            count++;
+                        }
+                BandAvgSunLight[band] = (byte)(total / count);
+            }
 
             if (ts_solidVerts == null)
             {

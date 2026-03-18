@@ -1046,7 +1046,6 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            // Flood Fill: получаем только достижимые чанки
             var floodVisible = ComputeFloodFillVisible(camPos);
 
             _visibleSolid.Clear();
@@ -1059,7 +1058,6 @@ namespace EarthBound.World
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                // Flood Fill отсечение: чанк не достижим через воздух — пропускаем
                 if (!floodVisible.Contains(c.Coord)) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
@@ -1072,21 +1070,42 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
+            int camSunLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
+            bool playerOnSurface = camSunLight >= 4;
+            bool playerUnderground = camSunLight == 0 && camPos.Y < TerrainGenerator.OceanLevel;
+            int camBand = (int)(camPos.Y / 16f);
+
             GL.BindVertexArray(ssboVaoId);
-            foreach (var c in _visibleSolid)
+            foreach (var chunk in _visibleSolid)
             {
-                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboSolid);
-                GL.Uniform3(_chunkPosLocSolid, c.Position);
-                c.iboSolid.Bind();
+                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, chunk.ssboSolid);
+                GL.Uniform3(_chunkPosLocSolid, chunk.Position);
+                chunk.iboSolid.Bind();
 
                 for (int band = 0; band < 16; band++)
                 {
-                    if (c.SolidBandCounts[band] == 0) continue;
-                    float minY = band * 16;
-                    float maxY = minY + 16;
-                    if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z, c.Position.X + 16, maxY, c.Position.Z + 16))
+                    if (chunk.SolidBandCounts[band] == 0) continue;
+
+                    float minY = band * 16f;
+                    float maxY = minY + 16f;
+
+                    if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z,
+                        chunk.Position.X + 16, maxY, chunk.Position.Z + 16))
                         continue;
-                    GL.DrawElements(PrimitiveType.Triangles, c.SolidBandCounts[band], DrawElementsType.UnsignedInt, c.SolidBandOffsets[band]);
+
+                    if (playerOnSurface)
+                    {
+                        if (chunk.BandAvgSunLight[band] == 0 && band < camBand - 2)
+                            continue;
+                    }
+                    else if (playerUnderground)
+                    {
+                        if (chunk.BandAvgSunLight[band] >= 13 && band > camBand + 4)
+                            continue;
+                    }
+
+                    GL.DrawElements(PrimitiveType.Triangles, chunk.SolidBandCounts[band],
+                        DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
                 }
             }
             GL.BindVertexArray(0);

@@ -10175,6 +10175,8 @@ namespace EarthBound.World
         // (СЛОИ) ---
         public int[] SolidBandCounts = new int[16];
         public IntPtr[] SolidBandOffsets = new IntPtr[16];
+        // Среднее sunLight в каждом band (считается при BuildMesh)
+        public byte[] BandAvgSunLight = new byte[16];
         public int[] WaterBandCounts = new int[16];
         public IntPtr[] WaterBandOffsets = new IntPtr[16];
         [ThreadStatic] private static List<uint>[] ts_waterBandIndices;
@@ -10184,12 +10186,13 @@ namespace EarthBound.World
         public int ssboWater = -1;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
 
-        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ ---
+        // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ --- и для прочей пизды
         internal VAO modelVAO;
         internal VBO modelVBO_Pos, modelVBO_UV, modelVBO_Color, modelVBO_Light;
         internal IBO modelIBO;
         public int modelIndexCount = 0;
         public bool HasModelMesh = false;
+        public int SurfaceY = 0; // Максимальная Y поверхности в этом чанке
 
         private List<Vector3> threadModelVerts, threadModelUVs, threadModelColors;
         private List<Vector2> threadModelLights;
@@ -10449,6 +10452,35 @@ namespace EarthBound.World
 
             MinSolidY = minY == HEIGHT ? 0 : minY;
             MaxSolidY = maxY;
+
+            // Ищем поверхность — первый блок сверху с sunLight > 0 снизу которого sunLight == 0
+            int surfaceY = 0;
+            for (int bx = 0; bx < SIZE; bx++)
+                for (int bz = 0; bz < SIZE; bz++)
+                    for (int by = HEIGHT - 1; by > 0; by--)
+                        if (GetBlockType(bx, by, bz) != BlockType.AIR &&
+                            GetChunkBlockData(bx, by, bz).GetSunLight() == 0 &&
+                            GetChunkBlockData(bx, by + 1 < HEIGHT ? by + 1 : by, bz).GetSunLight() > 0)
+                        {
+                            if (by > surfaceY) surfaceY = by;
+                            break;
+                        }
+            SurfaceY = surfaceY;
+
+            // Считаем среднее sunLight каждого band
+            for (int band = 0; band < 16; band++)
+            {
+                int bandY0 = band * 16;
+                int total = 0, count = 0;
+                for (int bx = 0; bx < SIZE; bx++)
+                    for (int bz = 0; bz < SIZE; bz++)
+                        for (int by = bandY0; by < bandY0 + 16; by++)
+                        {
+                            total += GetChunkBlockData(bx, by, bz).GetSunLight();
+                            count++;
+                        }
+                BandAvgSunLight[band] = (byte)(total / count);
+            }
 
             if (ts_solidVerts == null)
             {
@@ -14315,7 +14347,6 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            // Flood Fill: получаем только достижимые чанки
             var floodVisible = ComputeFloodFillVisible(camPos);
 
             _visibleSolid.Clear();
@@ -14328,7 +14359,6 @@ namespace EarthBound.World
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
-                // Flood Fill отсечение: чанк не достижим через воздух — пропускаем
                 if (!floodVisible.Contains(c.Coord)) continue;
 
                 if (viewFrustum.Intersects(c.AABB))
@@ -14341,21 +14371,42 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
+            int camSunLight = GetSunLight((int)camPos.X, (int)camPos.Y, (int)camPos.Z);
+            bool playerOnSurface = camSunLight >= 4;
+            bool playerUnderground = camSunLight == 0 && camPos.Y < TerrainGenerator.OceanLevel;
+            int camBand = (int)(camPos.Y / 16f);
+
             GL.BindVertexArray(ssboVaoId);
-            foreach (var c in _visibleSolid)
+            foreach (var chunk in _visibleSolid)
             {
-                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboSolid);
-                GL.Uniform3(_chunkPosLocSolid, c.Position);
-                c.iboSolid.Bind();
+                GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, chunk.ssboSolid);
+                GL.Uniform3(_chunkPosLocSolid, chunk.Position);
+                chunk.iboSolid.Bind();
 
                 for (int band = 0; band < 16; band++)
                 {
-                    if (c.SolidBandCounts[band] == 0) continue;
-                    float minY = band * 16;
-                    float maxY = minY + 16;
-                    if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z, c.Position.X + 16, maxY, c.Position.Z + 16))
+                    if (chunk.SolidBandCounts[band] == 0) continue;
+
+                    float minY = band * 16f;
+                    float maxY = minY + 16f;
+
+                    if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z,
+                        chunk.Position.X + 16, maxY, chunk.Position.Z + 16))
                         continue;
-                    GL.DrawElements(PrimitiveType.Triangles, c.SolidBandCounts[band], DrawElementsType.UnsignedInt, c.SolidBandOffsets[band]);
+
+                    if (playerOnSurface)
+                    {
+                        if (chunk.BandAvgSunLight[band] == 0 && band < camBand - 2)
+                            continue;
+                    }
+                    else if (playerUnderground)
+                    {
+                        if (chunk.BandAvgSunLight[band] >= 13 && band > camBand + 4)
+                            continue;
+                    }
+
+                    GL.DrawElements(PrimitiveType.Triangles, chunk.SolidBandCounts[band],
+                        DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
                 }
             }
             GL.BindVertexArray(0);
