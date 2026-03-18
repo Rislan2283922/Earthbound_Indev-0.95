@@ -40,6 +40,8 @@ namespace EarthBound
         private const string GAME_VERSION = "Earthbound Indev 0.90";
         ShaderProgram shader;
         Camera camera;
+        Camera debugCamera;
+        bool isDebugCam = false;
         WorldClass world;
         UIRenderer uiRenderer;
         TextRenderer textRenderer;
@@ -437,6 +439,7 @@ namespace EarthBound
             // Load License Button Icon (Document)
             texBtnDocument = new Texture("UI/Buttons/document.png");
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
+            debugCamera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
 
 
@@ -896,7 +899,32 @@ namespace EarthBound
                         }
 
                         // 3. Обновление камеры и аудио (Камера должна быть плавной, оставляем в Update)
-                        camera.Update(KeyboardState, MouseState, args, world, false);
+                        // --- FREE CAM (F10) ---
+                        if (KeyboardState.IsKeyPressed(Keys.F10) && Settings.DevModeEnabled)
+                        {
+                            isDebugCam = !isDebugCam;
+                            if (isDebugCam)
+                            {
+                                debugCamera.position = camera.position;
+                                debugCamera.rawRotation = camera.rawRotation;
+                                debugCamera.smoothRotation = camera.smoothRotation;
+                                debugCamera.ResetMouse();
+                                notifSystem.Add("Dev", "FreeCam: ON", NotifIcon.Custom);
+                            }
+                            else { camera.ResetMouse(); notifSystem.Add("Dev", "FreeCam: OFF", NotifIcon.Custom); }
+                        }
+
+                        if (isDebugCam)
+                        {
+                            bool oldNoClip = Settings.NoClip;
+                            Settings.NoClip = true; // Форсируем полет (без гравитации)
+                            debugCamera.Update(KeyboardState, MouseState, args, null, false);
+                            Settings.NoClip = oldNoClip;
+                        }
+                        else
+                        {
+                            camera.Update(KeyboardState, MouseState, args, world, false);
+                        }
 
                         // Правильный математический расчет вектора "Макушки" (Up) для 3D эмбиента
                         Vector3 camRight = Vector3.Normalize(Vector3.Cross(camera.Front, Vector3.UnitY));
@@ -2132,9 +2160,14 @@ namespace EarthBound
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, flash));
             GL.Uniform1(GL.GetUniformLocation(shader.ID, "isCrack"), 0);
 
+            Camera renderCam = isDebugCam ? debugCamera : camera;
+
             Matrix4 model = Matrix4.Identity;
-            Matrix4 view = camera.GetViewMatrix();
-            Matrix4 projection = camera.GetProjectionMatrix();
+            Matrix4 view = renderCam.GetViewMatrix();
+            Matrix4 projection = renderCam.GetProjectionMatrix();
+
+            // ЗАМОРОЖЕННАЯ МАТРИЦА ИГРОКА ДЛЯ КУЛЛИНГА
+            Matrix4 cullViewProj = camera.GetViewMatrix() * camera.GetProjectionMatrix();
 
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
@@ -2150,7 +2183,7 @@ namespace EarthBound
 
                 // Enable SSBO mode for solid chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
-                world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
+                world.RenderSolid(shader, cullViewProj, renderCam.position, globalTextureArray);
 
                 // --- WIREFRAME OVERLAY (F5) ---
                 if (showWireframe)
@@ -2162,7 +2195,7 @@ namespace EarthBound
                     GL.Enable(EnableCap.PolygonOffsetLine);
                     GL.PolygonOffset(-1.0f, -1.0f);
                     GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0.0f, 1.0f, 0.8f, 0.4f));
-                    world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
+                    world.RenderSolid(shader, cullViewProj, renderCam.position, globalTextureArray);
                     GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
                     GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
                     GL.Disable(EnableCap.PolygonOffsetLine);
@@ -2180,8 +2213,8 @@ namespace EarthBound
 
                 // Enable SSBO mode for transparent chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
-                GL.DepthMask(false); // Вода не пишет в depth buffer — убирает артефакты
-                world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
+                GL.DepthMask(false);
+                world.RenderTransparent(shader, cullViewProj, renderCam.position, globalTextureArray);
                 GL.DepthMask(true);
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
