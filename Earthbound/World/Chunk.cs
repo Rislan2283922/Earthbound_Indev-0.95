@@ -35,6 +35,10 @@ namespace EarthBound.World
         // (СЛОИ) ---
         public int[] SolidBandCounts = new int[16];
         public IntPtr[] SolidBandOffsets = new IntPtr[16];
+        public int[] WaterBandCounts = new int[16];
+        public IntPtr[] WaterBandOffsets = new IntPtr[16];
+        [ThreadStatic] private static List<uint>[] ts_waterBandIndices;
+
         [ThreadStatic] private static List<uint>[] ts_solidBandIndices;
         public int ssboSolid = -1;
         public int ssboWater = -1;
@@ -81,6 +85,46 @@ namespace EarthBound.World
         public bool HasFire = false;
         public bool HasSolidMesh = false;
         public bool HasWaterMesh = false;
+        // Flood Fill Occlusion: какие грани чанка "открыты" (есть воздух на границе с соседом)
+        // Биты: 0=X+ 1=X- 2=Z+ 3=Z- 4=Y+ 5=Y-
+        public byte OpenFaces = 0b111111; // По умолчанию все открыты
+        public bool IsOcclusionReady = false;
+
+        public void ComputeOpenFaces()
+        {
+            byte result = 0;
+
+            // X+ грань (x=15)
+            for (int y = 0; y < HEIGHT && (result & 1) == 0; y++)
+                for (int z = 0; z < SIZE && (result & 1) == 0; z++)
+                    if (GetBlockType(SIZE - 1, y, z) == BlockType.AIR) result |= 1;
+
+            // X- грань (x=0)
+            for (int y = 0; y < HEIGHT && (result & 2) == 0; y++)
+                for (int z = 0; z < SIZE && (result & 2) == 0; z++)
+                    if (GetBlockType(0, y, z) == BlockType.AIR) result |= 2;
+
+            // Z+ грань (z=15)
+            for (int y = 0; y < HEIGHT && (result & 4) == 0; y++)
+                for (int x = 0; x < SIZE && (result & 4) == 0; x++)
+                    if (GetBlockType(x, y, SIZE - 1) == BlockType.AIR) result |= 4;
+
+            // Z- грань (z=0)
+            for (int y = 0; y < HEIGHT && (result & 8) == 0; y++)
+                for (int x = 0; x < SIZE && (result & 8) == 0; x++)
+                    if (GetBlockType(x, y, 0) == BlockType.AIR) result |= 8;
+
+            // Y+ грань (y=255) — почти всегда открыта
+            for (int x = 0; x < SIZE && (result & 16) == 0; x++)
+                for (int z = 0; z < SIZE && (result & 16) == 0; z++)
+                    if (GetBlockType(x, HEIGHT - 1, z) == BlockType.AIR) result |= 16;
+
+            // Y- грань (y=0) — bedrock, всегда закрыта
+            result &= 0b101111; // бит 4 (Y-) всегда 0
+
+            OpenFaces = result;
+            IsOcclusionReady = true;
+        }
         // Стадии жизни чанк
         public enum ChunkState
         {
@@ -287,12 +331,15 @@ namespace EarthBound.World
                 // Инициализация слоев для оптимизации пещер
                 ts_solidBandIndices = new List<uint>[16];
                 for (int i = 0; i < 16; i++) ts_solidBandIndices[i] = new List<uint>(2048);
+                ts_waterBandIndices = new List<uint>[16];
+                for (int i = 0; i < 16; i++) ts_waterBandIndices[i] = new List<uint>(1024);
             }
 
             ts_modelVerts.Clear(); ts_modelUVs.Clear(); ts_modelColors.Clear(); ts_modelLights.Clear(); ts_modelIndices.Clear();
             ts_solidVerts.Clear(); ts_solidUVs.Clear(); ts_solidColors.Clear(); ts_solidLights.Clear(); ts_solidIndices.Clear();
             ts_waterVerts.Clear(); ts_waterUVs.Clear(); ts_waterColors.Clear(); ts_waterLights.Clear(); ts_waterIndices.Clear();
             for (int i = 0; i < 16; i++) ts_solidBandIndices[i].Clear();
+            for (int i = 0; i < 16; i++) ts_waterBandIndices[i].Clear();
 
             bool tHasFire = false;
             uint tSolidVertexCount = 0; // Считаем ВЕРШИНЫ, а не индексы
@@ -323,14 +370,15 @@ namespace EarthBound.World
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_waterVerts, ts_waterUVs, ts_waterColors, ts_waterLights, world);
                             int added = ts_waterVerts.Count - startV;
 
+                            int band = y / 16;
                             for (int i = 0; i < added; i += 4)
                             {
-                                ts_waterIndices.Add(tWaterIndexCount + 0);
-                                ts_waterIndices.Add(tWaterIndexCount + 1);
-                                ts_waterIndices.Add(tWaterIndexCount + 2);
-                                ts_waterIndices.Add(tWaterIndexCount + 2);
-                                ts_waterIndices.Add(tWaterIndexCount + 3);
-                                ts_waterIndices.Add(tWaterIndexCount + 0);
+                                ts_waterBandIndices[band].Add(tWaterIndexCount + 0);
+                                ts_waterBandIndices[band].Add(tWaterIndexCount + 1);
+                                ts_waterBandIndices[band].Add(tWaterIndexCount + 2);
+                                ts_waterBandIndices[band].Add(tWaterIndexCount + 2);
+                                ts_waterBandIndices[band].Add(tWaterIndexCount + 3);
+                                ts_waterBandIndices[band].Add(tWaterIndexCount + 0);
                                 tWaterIndexCount += 4;
                             }
                         }
@@ -443,12 +491,26 @@ namespace EarthBound.World
                 finalWaterVerts[i * 2] = x | (y << 8) | (z << 20) | (u << 28) | (v << 29) | (isWater << 30) | (isLava << 31);
                 finalWaterVerts[i * 2 + 1] = r | (g << 4) | (b << 8) | (sl << 12) | (bl << 16) | (layer << 20) | (flowData << 28);
             }
-            uint[] finalWaterIndices = ts_waterIndices.ToArray();
+            // Склеиваем water bands
+            int[] tWaterBandCounts = new int[16];
+            IntPtr[] tWaterBandOffsets = new IntPtr[16];
+            int waterOffset = 0;
+            List<uint> flatWaterIndices = new List<uint>();
+            for (int i = 0; i < 16; i++)
+            {
+                tWaterBandCounts[i] = ts_waterBandIndices[i].Count;
+                tWaterBandOffsets[i] = (IntPtr)(waterOffset * sizeof(uint));
+                flatWaterIndices.AddRange(ts_waterBandIndices[i]);
+                waterOffset += ts_waterBandIndices[i].Count;
+            }
+            uint[] finalWaterIndices = flatWaterIndices.ToArray();
 
             lock (meshLock)
             {
                 SolidBandCounts = tBandCounts;
                 SolidBandOffsets = tBandOffsets;
+                WaterBandCounts = tWaterBandCounts;
+                WaterBandOffsets = tWaterBandOffsets;
                 solidVertexData = finalSolidVerts;
                 solidIndexData = finalSolidIndices;
                 waterVertexData = finalWaterVerts;

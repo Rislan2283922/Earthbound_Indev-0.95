@@ -37,6 +37,62 @@ namespace EarthBound.World
         private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
         // OPTIMISM
         private List<Chunk> _visibleSolid = new List<Chunk>(256);
+        private HashSet<Vector2i> _floodVisited = new HashSet<Vector2i>(256);
+        private Queue<Vector2i> _floodQueue = new Queue<Vector2i>(256);
+
+        // Возвращает HashSet видимых чанков через Flood Fill от позиции камеры
+        private HashSet<Vector2i> ComputeFloodFillVisible(Vector3 camPos)
+        {
+            _floodVisited.Clear();
+            _floodQueue.Clear();
+
+            int startX = (int)MathF.Floor(camPos.X / Chunk.SIZE);
+            int startZ = (int)MathF.Floor(camPos.Z / Chunk.SIZE);
+            Vector2i start = new Vector2i(startX, startZ);
+
+            if (!Chunks.ContainsKey(start)) return _floodVisited;
+
+            _floodQueue.Enqueue(start);
+            _floodVisited.Add(start);
+
+            // Направления: X+, X-, Z+, Z-
+            // openFace бит чтобы ВЫЙТИ из чанка: X+=0, X-=1, Z+=2, Z-=3
+            // openFace бит чтобы ВОЙТИ в соседа (противоположная грань): X+=1, X-=0, Z+=3, Z-=2
+            Span<Vector2i> dirs = stackalloc Vector2i[4]
+            {
+        new Vector2i(1, 0),
+        new Vector2i(-1, 0),
+        new Vector2i(0, 1),
+        new Vector2i(0, -1)
+    };
+            int[] exitBit = { 0, 1, 2, 3 };
+            int[] enterBit = { 1, 0, 3, 2 };
+
+            while (_floodQueue.Count > 0)
+            {
+                Vector2i cur = _floodQueue.Dequeue();
+                if (!Chunks.TryGetValue(cur, out Chunk curChunk)) continue;
+
+                for (int d = 0; d < 4; d++)
+                {
+                    Vector2i neighbor = cur + dirs[d];
+                    if (_floodVisited.Contains(neighbor)) continue;
+                    if (!Chunks.TryGetValue(neighbor, out Chunk neighborChunk)) continue;
+                    if (!neighborChunk.IsOcclusionReady) { _floodVisited.Add(neighbor); continue; }
+
+                    // Проходимо если: из текущего можно выйти через эту грань И в соседа можно войти
+                    bool canExit = (curChunk.OpenFaces & (1 << exitBit[d])) != 0;
+                    bool canEnter = (neighborChunk.OpenFaces & (1 << enterBit[d])) != 0;
+
+                    if (canExit && canEnter)
+                    {
+                        _floodVisited.Add(neighbor);
+                        _floodQueue.Enqueue(neighbor);
+                    }
+                }
+            }
+            return _floodVisited;
+        }
 
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
@@ -313,6 +369,7 @@ namespace EarthBound.World
                         if (Chunks.ContainsKey(cToUpdate.Coord))
                         {
                             cToUpdate.BuildMesh(this);
+                            cToUpdate.ComputeOpenFaces();
                             chunksReadyToUpload.Enqueue(cToUpdate);
                         }
                     }
@@ -371,6 +428,7 @@ namespace EarthBound.World
 
                         // Стадия 3: Lit → Meshed
                         c.BuildMesh(this);
+                        c.ComputeOpenFaces();
                         c.State = Chunk.ChunkState.Meshed;
 
                         // Стадия 4: Meshed → Ready (в главном потоке через очередь)
@@ -983,15 +1041,15 @@ namespace EarthBound.World
 
             if (_chunkPosLocSolid == -1) _chunkPosLocSolid = GL.GetUniformLocation(shader.ID, "chunkPos");
             if (_useSSBOLoc == -1) _useSSBOLoc = GL.GetUniformLocation(shader.ID, "useSSBO");
-
             GL.Uniform1(_useSSBOLoc, 1);
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            _visibleSolid.Clear();
+            // Flood Fill: получаем только достижимые чанки
+            var floodVisible = ComputeFloodFillVisible(camPos);
 
-            // 1. Грубый отбор чанков
+            _visibleSolid.Clear();
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
@@ -1001,17 +1059,17 @@ namespace EarthBound.World
                 float dz = camPos.Z - (c.Position.Z + 8f);
                 if (dx * dx + dz * dz > maxDistSq) continue;
 
+                // Flood Fill отсечение: чанк не достижим через воздух — пропускаем
+                if (!floodVisible.Contains(c.Coord)) continue;
+
                 if (viewFrustum.Intersects(c.AABB))
                     _visibleSolid.Add(c);
             }
 
-            // Сортировка от ближних к дальним (Помогает видеокарте отсекать перекрытые пиксели)
             _visibleSolid.Sort((a, b) => {
-                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
-                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
-                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return distA.CompareTo(distB);
+                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return dA.CompareTo(dB);
             });
 
             GL.BindVertexArray(ssboVaoId);
@@ -1021,19 +1079,13 @@ namespace EarthBound.World
                 GL.Uniform3(_chunkPosLocSolid, c.Position);
                 c.iboSolid.Bind();
 
-                // 2. ТОЧНЫЙ ОТБОР СЛОЕВ (SUB-CHUNKS)
                 for (int band = 0; band < 16; band++)
                 {
-                    if (c.SolidBandCounts[band] == 0) continue; // Пустой слой пропускаем
-
+                    if (c.SolidBandCounts[band] == 0) continue;
                     float minY = band * 16;
                     float maxY = minY + 16;
-
-                    // Если этот слой (например, пещера) не попадает в камеру - НЕ РИСУЕМ ЕГО!
                     if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z, c.Position.X + 16, maxY, c.Position.Z + 16))
                         continue;
-
-                    // Рисуем только кусок индексного буфера, относящийся к этому слою
                     GL.DrawElements(PrimitiveType.Triangles, c.SolidBandCounts[band], DrawElementsType.UnsignedInt, c.SolidBandOffsets[band]);
                 }
             }
@@ -1048,7 +1100,6 @@ namespace EarthBound.World
         {
             shader.Bind();
             Chunk.BindChunkTexture(array);
-            GL.Uniform3(GL.GetUniformLocation(shader.ID, "chunkPos"), Vector3.Zero);
 
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
@@ -1066,24 +1117,30 @@ namespace EarthBound.World
                 if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
             }
 
-            // Сортировка back-to-front для прозрачности
+            // Сортировка back-to-front
             visibleChunks.Sort((a, b) => {
-                float distA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) +
-                              (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float distB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) +
-                              (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return distB.CompareTo(distA);
+                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                return dB.CompareTo(dA);
             });
 
             if (_chunkPosLocWater == -1) _chunkPosLocWater = GL.GetUniformLocation(shader.ID, "chunkPos");
-            int chunkPosLoc = _chunkPosLocWater;
             GL.BindVertexArray(ssboVaoId);
             foreach (var c in visibleChunks)
             {
                 GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, c.ssboWater);
-                GL.Uniform3(chunkPosLoc, c.Position);
+                GL.Uniform3(_chunkPosLocWater, c.Position);
                 c.iboWater.Bind();
-                GL.DrawElements(PrimitiveType.Triangles, c.WaterIndexCount, DrawElementsType.UnsignedInt, 0);
+
+                for (int band = 0; band < 16; band++)
+                {
+                    if (c.WaterBandCounts[band] == 0) continue;
+                    float minY = band * 16f;
+                    float maxY = minY + 16f;
+                    if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z, c.Position.X + 16, maxY, c.Position.Z + 16))
+                        continue;
+                    GL.DrawElements(PrimitiveType.Triangles, c.WaterBandCounts[band], DrawElementsType.UnsignedInt, c.WaterBandOffsets[band]);
+                }
             }
             GL.BindVertexArray(0);
         }
@@ -1223,31 +1280,21 @@ namespace EarthBound.World
             if (y < 0) return 0;
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
-            Vector2i coord = new Vector2i(cx, cz);
-            if (Chunks.ContainsKey(coord))
-            {
-                int lx = x - (cx * Chunk.SIZE);
-                int lz = z - (cz * Chunk.SIZE);
-                if (lx < 0) lx += Chunk.SIZE;
-                if (lz < 0) lz += Chunk.SIZE;
-                return Chunks[coord].GetSunLight(lx, y, lz);
-            }
-            return 0; // ИСПРАВЛЕНИЕ: Было 15. Теперь 0, чтобы пустота не светилась.
+            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
+            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
+            return Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c) ? c.GetSunLight(lx, y, lz) : 0;
         }
-
         public void SetSunLight(int x, int y, int z, int val)
         {
             if (y >= Chunk.HEIGHT || y < 0) return;
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
+            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
             Vector2i coord = new Vector2i(cx, cz);
-            if (Chunks.ContainsKey(coord))
+            if (Chunks.TryGetValue(coord, out Chunk c))
             {
-                int lx = x - (cx * Chunk.SIZE);
-                int lz = z - (cz * Chunk.SIZE);
-                if (lx < 0) lx += Chunk.SIZE;
-                if (lz < 0) lz += Chunk.SIZE;
-                Chunks[coord].SetSunLight(lx, y, lz, val);
+                c.SetSunLight(lx, y, lz, val);
                 QueueUpdate(coord);
             }
         }
@@ -1257,16 +1304,9 @@ namespace EarthBound.World
             if (y >= Chunk.HEIGHT || y < 0) return 0;
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
-            Vector2i coord = new Vector2i(cx, cz);
-            if (Chunks.ContainsKey(coord))
-            {
-                int lx = x - (cx * Chunk.SIZE);
-                int lz = z - (cz * Chunk.SIZE);
-                if (lx < 0) lx += Chunk.SIZE;
-                if (lz < 0) lz += Chunk.SIZE;
-                return Chunks[coord].GetBlockLight(lx, y, lz);
-            }
-            return 0;
+            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
+            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
+            return Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c) ? c.GetBlockLight(lx, y, lz) : 0;
         }
 
         public void SetBlockLight(int x, int y, int z, int val)
@@ -1274,14 +1314,12 @@ namespace EarthBound.World
             if (y >= Chunk.HEIGHT || y < 0) return;
             int cx = (int)Math.Floor((float)x / Chunk.SIZE);
             int cz = (int)Math.Floor((float)z / Chunk.SIZE);
+            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
+            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
             Vector2i coord = new Vector2i(cx, cz);
-            if (Chunks.ContainsKey(coord))
+            if (Chunks.TryGetValue(coord, out Chunk c))
             {
-                int lx = x - (cx * Chunk.SIZE);
-                int lz = z - (cz * Chunk.SIZE);
-                if (lx < 0) lx += Chunk.SIZE;
-                if (lz < 0) lz += Chunk.SIZE;
-                Chunks[coord].SetBlockLight(lx, y, lz, val);
+                c.SetBlockLight(lx, y, lz, val);
                 QueueUpdate(coord);
             }
         }
