@@ -565,61 +565,74 @@ START OF FILE "Earthbound.csproj"
 Earthbound.csproj
 "
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup>
-	<OutputType>Exe</OutputType>
-	<TargetFramework>net8.0</TargetFramework>
-	<ImplicitUsings>enable</ImplicitUsings>
-	<Nullable>enable</Nullable>
-	<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-            <ApplicationIcon>earthbound.ico</ApplicationIcon>
-</PropertyGroup>
 
-<ItemGroup>
-	<PackageReference Include="OpenAL.NETCore" Version="1.0.3" />
-	<PackageReference Include="OpenTK" Version="4.9.4" />
-	<PackageReference Include="SharpGLTF.Core" Version="1.0.6" />
-	<PackageReference Include="StbImageSharp" Version="2.30.15" />
-	<PackageReference Include="System.Drawing.Common" Version="8.0.0" />
-            <!-- Added NVorbis for OGG support -->
-            <PackageReference Include="NVorbis" Version="0.10.5" />
-</ItemGroup>
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>earthbound.ico</ApplicationIcon>
+  </PropertyGroup>
 
-<ItemGroup>
-  <None Update="assets\models\milstone.glb">
-    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-  </None>
-  <None Update="assets\models\mortar_and_pestle.glb">
-    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-  </None>
-  <None Update="assets\models\shadow.png">
-    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-  </None>
-  <None Update="assets\models\tomolka.png">
-    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-  </None>
-  <None Update="assets\UI\HUD\inventory\hotbar.png">
-    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-  </None>
-  <None Update="assets\UI\HUD\inventory\inventory_grid_8x6.png">
-    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-  </None>
-      <None Update="earthbound.ico">
-<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-</None>
-<None Update="assets\UI\HUD\inventory\slot.png">
-<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-</None>
-<!-- Copy Audio Assets -->
-<None Update="assets\audio\**">
-<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-</None>
-<!-- Copy UI Assets including document -->
-<None Update="assets\UI\Buttons\document.png">
-<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-</None>
-</ItemGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Optimize>true</Optimize>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <EnvironmentVariables>
+      <DOTNET_TieredPGO>1</DOTNET_TieredPGO>
+    </EnvironmentVariables>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenAL.NETCore" Version="1.0.3" />
+    <PackageReference Include="OpenTK" Version="4.9.4" />
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.6" />
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
+    <PackageReference Include="NVorbis" Version="0.10.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="assets\models\milstone.glb">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="assets\models\mortar_and_pestle.glb">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="assets\models\shadow.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="assets\models\tomolka.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="assets\UI\HUD\inventory\hotbar.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="assets\UI\HUD\inventory\inventory_grid_8x6.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="assets\UI\HUD\inventory\slot.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+
+    <None Update="earthbound.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+
+    <None Update="assets\audio\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+
+    <None Update="assets\UI\Buttons\document.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>
-
 "
 
 START OF FILE "Game.cs"
@@ -5210,140 +5223,6 @@ namespace EarthBound.Graphics
         public uint FirstIndex;    // Смещение в индексном буфере
         public uint BaseVertex;    // Смещение вершин (оставим 0, т.к. индексы глобальные)
         public uint BaseInstance;  // Смещение инстансов (0)
-    }
-}
-"
-
-START OF FILE "HzbOccluder.cs"
-Graphics\HzbOccluder.cs
-"
-﻿using OpenTK.Mathematics;
-using System;
-
-namespace EarthBound.World
-{
-    /// <summary>
-    /// CPU-side Hierarchical Z-Buffer аппроксимация.
-    /// Хранит грубую 2D-сетку минимальных глубин (ближайшие непрозрачные чанки),
-    /// и отсекает чанки, которые полностью за ними.
-    /// </summary>
-    public class HzbOccluder
-    {
-        private const int GRID_W = 32;
-        private const int GRID_H = 18;
-
-        // Минимальная глубина (ближайший чанк) в каждой ячейке экранного грида
-        private float[] _minDepth = new float[GRID_W * GRID_H];
-        private bool[] _opaque = new bool[GRID_W * GRID_H];
-
-        private Matrix4 _viewProj;
-        private float _screenW, _screenH;
-
-        public void Begin(Matrix4 viewProjection, float screenW, float screenH)
-        {
-            _viewProj = viewProjection;
-            _screenW = screenW;
-            _screenH = screenH;
-
-            Array.Fill(_minDepth, float.MaxValue);
-            Array.Fill(_opaque, false);
-        }
-
-        /// <summary>
-        /// Регистрируем ближний непрозрачный чанк как окклюдер.
-        /// Вызывать front-to-back ПЕРЕД проверкой дальних.
-        /// </summary>
-        public void AddOccluder(Vector3 chunkMin, Vector3 chunkMax, float distSq)
-        {
-            if (!ProjectAABB(chunkMin, chunkMax, out int x0, out int y0, out int x1, out int y1, out float depth))
-                return;
-
-            for (int y = y0; y <= y1; y++)
-                for (int x = x0; x <= x1; x++)
-                {
-                    int idx = y * GRID_W + x;
-                    if (depth < _minDepth[idx])
-                    {
-                        _minDepth[idx] = depth;
-                        _opaque[idx] = true;
-                    }
-                }
-        }
-
-        /// <summary>
-        /// Возвращает true если чанк ГАРАНТИРОВАННО окклюдирован (можно скипать).
-        /// </summary>
-        public bool IsOccluded(Vector3 chunkMin, Vector3 chunkMax, float distSq)
-        {
-            // Ближние чанки никогда не отсекаем (они сами окклюдеры)
-            if (distSq < (32f * 32f)) return false;
-
-            if (!ProjectAABB(chunkMin, chunkMax, out int x0, out int y0, out int x1, out int y1, out float depth))
-                return false;
-
-            // Чанк окклюдирован только если ВСЕ ячейки покрыты ближайшим непрозрачным
-            for (int y = y0; y <= y1; y++)
-                for (int x = x0; x <= x1; x++)
-                {
-                    int idx = y * GRID_W + x;
-                    if (!_opaque[idx] || _minDepth[idx] >= depth)
-                        return false;
-                }
-            return true;
-        }
-
-        private bool ProjectAABB(Vector3 min, Vector3 max,
-            out int gx0, out int gy0, out int gx1, out int gy1, out float minDepth)
-        {
-            gx0 = gy0 = gx1 = gy1 = 0;
-            minDepth = float.MaxValue;
-
-            // Проецируем все 8 углов AABB
-            ReadOnlySpan<Vector3> corners = stackalloc Vector3[8]
-            {
-                new(min.X, min.Y, min.Z), new(max.X, min.Y, min.Z),
-                new(min.X, max.Y, min.Z), new(max.X, max.Y, min.Z),
-                new(min.X, min.Y, max.Z), new(max.X, min.Y, max.Z),
-                new(min.X, max.Y, max.Z), new(max.X, max.Y, max.Z),
-            };
-
-            float sxMin = float.MaxValue, sxMax = float.MinValue;
-            float syMin = float.MaxValue, syMax = float.MinValue;
-            bool anyVisible = false;
-
-            foreach (var c in corners)
-            {
-                Vector4 clip = new Vector4(c, 1.0f) * _viewProj;
-                if (clip.W <= 0.001f) continue; // За камерой
-
-                float invW = 1.0f / clip.W;
-                float ndcX = clip.X * invW;
-                float ndcY = clip.Y * invW;
-                float ndcZ = clip.Z * invW;
-
-                if (ndcZ > 1.0f) continue; // За far plane
-
-                float sx = (ndcX * 0.5f + 0.5f) * GRID_W;
-                float sy = (1.0f - (ndcY * 0.5f + 0.5f)) * GRID_H;
-
-                sxMin = MathF.Min(sxMin, sx);
-                sxMax = MathF.Max(sxMax, sx);
-                syMin = MathF.Min(syMin, sy);
-                syMax = MathF.Max(syMax, sy);
-
-                minDepth = MathF.Min(minDepth, ndcZ);
-                anyVisible = true;
-            }
-
-            if (!anyVisible) return false;
-
-            gx0 = Math.Clamp((int)MathF.Floor(sxMin), 0, GRID_W - 1);
-            gx1 = Math.Clamp((int)MathF.Ceiling(sxMax), 0, GRID_W - 1);
-            gy0 = Math.Clamp((int)MathF.Floor(syMin), 0, GRID_H - 1);
-            gy1 = Math.Clamp((int)MathF.Ceiling(syMax), 0, GRID_H - 1);
-
-            return gx0 <= gx1 && gy0 <= gy1;
-        }
     }
 }
 "
@@ -13509,8 +13388,6 @@ namespace EarthBound.World
         private int _chunkPosLocSolid = -1;
         private int _chunkPosLocWater = -1;
         private int _useSSBOLoc = -1;
-        private readonly HzbOccluder _hzb = new HzbOccluder();
-        private bool _hzbReady = false;
         private Vector3 _lastCamPos = Vector3.Zero;
         // Flood FIll ниче пока шо
 
@@ -14619,9 +14496,6 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
-            _hzb.Begin(viewProjection, 1280, 720);
-            _hzbReady = false;
-
             int camX = (int)MathF.Floor(camPos.X / Chunk.SIZE);
             int camZ = (int)MathF.Floor(camPos.Z / Chunk.SIZE);
 
@@ -14689,13 +14563,6 @@ foreach (var chunk in _visibleSolid)
             DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
         anyBandRendered = true;
     }
-
-    if (anyBandRendered && distSq < 64f * 64f)
-    {
-        Vector3 cMin = chunk.Position;
-        Vector3 cMax = chunk.Position + new Vector3(16, Chunk.HEIGHT, 16);
-        _hzb.AddOccluder(cMin, cMax, distSq);
-    }
 }
 
 GL.DepthFunc(DepthFunction.Less); // Возвращаем дефолт
@@ -14730,18 +14597,8 @@ GL.BindVertexArray(0);
                         DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
                     anyBandRendered = true;
                 }
-
-                if (anyBandRendered && distSq < 64f * 64f)
-                {
-                    Vector3 cMin = chunk.Position;
-                    Vector3 cMax = chunk.Position + new Vector3(16, Chunk.HEIGHT, 16);
-                    _hzb.AddOccluder(cMin, cMax, distSq);
-                }
             }
             GL.BindVertexArray(0);
-
-            _hzbReady = true;
-
             GL.Uniform1(_useSSBOLoc, 0);
             foreach (var chunk in _visibleSolid)
                 chunk.RenderModels(shader);
@@ -14826,14 +14683,6 @@ GL.BindVertexArray(0);
                 if (distSq > maxDistSq) continue;
 
                 if (!viewFrustum.Intersects(c.AABB)) continue;
-
-                // HZB: жидкость чуть выше дна чанка — используем верхнюю половину AABB
-                if (_hzbReady)
-                {
-                    Vector3 wMin = c.Position;
-                    Vector3 wMax = c.Position + new Vector3(16, Chunk.HEIGHT, 16);
-                    if (_hzb.IsOccluded(wMin, wMax, distSq)) continue;
-                }
 
                 visibleChunks.Add(c);
             }

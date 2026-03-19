@@ -27,8 +27,6 @@ namespace EarthBound.World
         private int _chunkPosLocSolid = -1;
         private int _chunkPosLocWater = -1;
         private int _useSSBOLoc = -1;
-        private readonly HzbOccluder _hzb = new HzbOccluder();
-        private bool _hzbReady = false;
         private Vector3 _lastCamPos = Vector3.Zero;
         // Flood FIll ниче пока шо
 
@@ -1137,9 +1135,6 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
-            _hzb.Begin(viewProjection, 1280, 720);
-            _hzbReady = false;
-
             int camX = (int)MathF.Floor(camPos.X / Chunk.SIZE);
             int camZ = (int)MathF.Floor(camPos.Z / Chunk.SIZE);
 
@@ -1207,13 +1202,6 @@ foreach (var chunk in _visibleSolid)
             DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
         anyBandRendered = true;
     }
-
-    if (anyBandRendered && distSq < 64f * 64f)
-    {
-        Vector3 cMin = chunk.Position;
-        Vector3 cMax = chunk.Position + new Vector3(16, Chunk.HEIGHT, 16);
-        _hzb.AddOccluder(cMin, cMax, distSq);
-    }
 }
 
 GL.DepthFunc(DepthFunction.Less); // Возвращаем дефолт
@@ -1248,18 +1236,8 @@ GL.BindVertexArray(0);
                         DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
                     anyBandRendered = true;
                 }
-
-                if (anyBandRendered && distSq < 64f * 64f)
-                {
-                    Vector3 cMin = chunk.Position;
-                    Vector3 cMax = chunk.Position + new Vector3(16, Chunk.HEIGHT, 16);
-                    _hzb.AddOccluder(cMin, cMax, distSq);
-                }
             }
             GL.BindVertexArray(0);
-
-            _hzbReady = true;
-
             GL.Uniform1(_useSSBOLoc, 0);
             foreach (var chunk in _visibleSolid)
                 chunk.RenderModels(shader);
@@ -1344,14 +1322,6 @@ GL.BindVertexArray(0);
                 if (distSq > maxDistSq) continue;
 
                 if (!viewFrustum.Intersects(c.AABB)) continue;
-
-                // HZB: жидкость чуть выше дна чанка — используем верхнюю половину AABB
-                if (_hzbReady)
-                {
-                    Vector3 wMin = c.Position;
-                    Vector3 wMax = c.Position + new Vector3(16, Chunk.HEIGHT, 16);
-                    if (_hzb.IsOccluded(wMin, wMax, distSq)) continue;
-                }
 
                 visibleChunks.Add(c);
             }
