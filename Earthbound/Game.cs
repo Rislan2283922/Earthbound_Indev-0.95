@@ -2186,9 +2186,9 @@ namespace EarthBound
 
                 // Enable SSBO mode for solid chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
-                world.RenderSolid(shader, cullViewProj, renderCam.position, globalTextureArray);
+                world.RenderSolid(shader, cullViewProj, camera.position, globalTextureArray); // Считаем от ТЕЛА!
                 if (showFloodDebug)
-                    world.RenderFloodDebug(shader, cullViewProj, renderCam.position);
+                    world.RenderFloodDebug(shader, cullViewProj, camera.position); // Считаем от ТЕЛА!
 
                 // --- WIREFRAME OVERLAY (F5) ---
                 if (showWireframe)
@@ -2219,8 +2219,7 @@ namespace EarthBound
                 // Enable SSBO mode for transparent chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 GL.DepthMask(false);
-                world.RenderTransparent(shader, cullViewProj, renderCam.position, globalTextureArray);
-                GL.DepthMask(true);
+                world.RenderTransparent(shader, cullViewProj, camera.position, globalTextureArray); // Считаем от ТЕЛА!
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);

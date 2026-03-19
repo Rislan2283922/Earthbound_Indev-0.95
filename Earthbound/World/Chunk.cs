@@ -90,13 +90,13 @@ namespace EarthBound.World
         public bool HasWaterMesh = false;
         // 3D Flood Fill: Битовые маски для КАЖДОЙ из 16 секций в высоту
         // Биты: 0=X+, 1=X-, 2=Z+, 3=Z-, 4=Y+ (Вверх), 5=Y- (Вниз)
-        public byte[] BandOpenFaces = new byte[16];
+        // 3D Flood Fill: 36-БИТНАЯ МАТРИЦА СВЯЗНОСТИ
+        public ulong[] BandOpenFaces = new ulong[16];
         public bool IsOcclusionReady = false;
 
         public void ComputeOpenFaces()
         {
             IsOcclusionReady = false;
-
             int[] dx = { 1, -1, 0, 0, 0, 0 };
             int[] dy = { 0, 0, 0, 0, 1, -1 };
             int[] dz = { 0, 0, 1, -1, 0, 0 };
@@ -104,54 +104,62 @@ namespace EarthBound.World
             for (int band = 0; band < 16; band++)
             {
                 int startY = band * 16;
-                bool[,,] visited = new bool[16, 16, 16];
-                bool[] reached = new bool[6];
-                Queue<(int x, int y, int z)> q = new Queue<(int, int, int)>();
+                ulong matrix = 0;
 
-                // Стартуем с ВСЕХ воздушных блоков на границах секции
-                for (int a = 0; a < 16; a++)
-                    for (int b = 0; b < 16; b++)
+                // Для каждой из 6 граней запускаем поиск путей
+                for (int face = 0; face < 6; face++)
+                {
+                    bool[,,] visited = new bool[16, 16, 16];
+                    Queue<(int, int, int)> q = new Queue<(int, int, int)>();
+
+                    // Заходим только с ОДНОЙ грани
+                    for (int a = 0; a < 16; a++)
                     {
-                        TryAdd(15, a, b, visited, q, startY);
-                        TryAdd(0, a, b, visited, q, startY);
-                        TryAdd(a, b, 15, visited, q, startY);
-                        TryAdd(a, b, 0, visited, q, startY);
-                        TryAdd(a, 15, b, visited, q, startY);
-                        TryAdd(a, 0, b, visited, q, startY);
+                        for (int b = 0; b < 16; b++)
+                        {
+                            if (face == 0) TryAdd(15, a, b, visited, q, startY);
+                            else if (face == 1) TryAdd(0, a, b, visited, q, startY);
+                            else if (face == 2) TryAdd(a, b, 15, visited, q, startY);
+                            else if (face == 3) TryAdd(a, b, 0, visited, q, startY);
+                            else if (face == 4) TryAdd(a, 15, b, visited, q, startY);
+                            else if (face == 5) TryAdd(a, 0, b, visited, q, startY);
+                        }
                     }
 
-                while (q.Count > 0)
-                {
-                    var (x, y, z) = q.Dequeue();
+                    bool[] reached = new bool[6];
 
-                    if (x == 15) reached[0] = true;
-                    if (x == 0) reached[1] = true;
-                    if (z == 15) reached[2] = true;
-                    if (z == 0) reached[3] = true;
-                    if (y == 15) reached[4] = true;
-                    if (y == 0) reached[5] = true;
-
-                    for (int d = 0; d < 6; d++)
+                    while (q.Count > 0)
                     {
-                        int nx = x + dx[d];
-                        int ny = y + dy[d];
-                        int nz = z + dz[d];
-                        if (nx < 0 || nx > 15 || ny < 0 || ny > 15 || nz < 0 || nz > 15) continue;
-                        TryAdd(nx, ny, nz, visited, q, startY);
+                        var (x, y, z) = q.Dequeue();
+
+                        if (x == 15) reached[0] = true;
+                        if (x == 0) reached[1] = true;
+                        if (z == 15) reached[2] = true;
+                        if (z == 0) reached[3] = true;
+                        if (y == 15) reached[4] = true;
+                        if (y == 0) reached[5] = true;
+
+                        for (int d = 0; d < 6; d++)
+                        {
+                            int nx = x + dx[d];
+                            int ny = y + dy[d];
+                            int nz = z + dz[d];
+                            if (nx < 0 || nx > 15 || ny < 0 || ny > 15 || nz < 0 || nz > 15) continue;
+                            TryAdd(nx, ny, nz, visited, q, startY);
+                        }
+                    }
+
+                    // Записываем до каких граней мы смогли дойти из ЭТОЙ грани
+                    for (int outFace = 0; outFace < 6; outFace++)
+                    {
+                        if (reached[outFace])
+                        {
+                            matrix |= (1UL << (face * 6 + outFace));
+                        }
                     }
                 }
-
-                byte faces = 0;
-                if (reached[0]) faces |= 1;
-                if (reached[1]) faces |= 2;
-                if (reached[2]) faces |= 4;
-                if (reached[3]) faces |= 8;
-                if (reached[4]) faces |= 16;
-                if (reached[5]) faces |= 32;
-
-                BandOpenFaces[band] = faces;
+                BandOpenFaces[band] = matrix;
             }
-
             IsOcclusionReady = true;
         }
 

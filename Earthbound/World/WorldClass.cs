@@ -27,6 +27,11 @@ namespace EarthBound.World
         private int _chunkPosLocSolid = -1;
         private int _chunkPosLocWater = -1;
         private int _useSSBOLoc = -1;
+        private readonly HzbOccluder _hzb = new HzbOccluder();
+        private bool _hzbReady = false;
+        private Vector3 _lastCamPos = Vector3.Zero;
+        // Flood FIll ниче пока шо
+
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private float lavaTimer = 0.0f;
@@ -39,23 +44,33 @@ namespace EarthBound.World
         private List<Chunk> _visibleSolid = new List<Chunk>(256);
         // УЛЬТРА ОПТИМИЗАЦИЯ FLOOD FILL
         private bool[,,] _visitedArray = new bool[64, 16, 64];
-        private Queue<Vector3i> _floodQueue3D = new Queue<Vector3i>(2048);
-        private Vector3i _lastFloodCamPos = new Vector3i(-99999, -99999, -99999);
+
+        private struct FloodNode
+        {
+            public Vector3i Pos;
+            public int EntryFace; // Камера (-1), X+ (0) ...
+        }
+
+        private Queue<FloodNode> _floodQueue3D = new Queue<FloodNode>(2048);
+
+        // --- ФИКС ФПС: ТАЙМЕР ---
+        private double _lastFloodTime = 0;
         public bool ForceFloodFillUpdate = true;
 
-        // Возвращает HashSet видимых чанков через Flood Fill от позиции камеры
+        // Возвращает массив видимых секций чанков через Flood Fill от позиции камеры
         private void Compute3DFloodFillVisible(Vector3 camPos)
         {
+            // ФИКС ФПС: Вызываем алгоритм не чаще 20 раз в секунду (каждые 0.05 сек)
+            double currentTime = OpenTK.Windowing.GraphicsLibraryFramework.GLFW.GetTime();
+            if (currentTime - _lastFloodTime < 0.05 && !ForceFloodFillUpdate) return;
+
+            _lastFloodTime = currentTime;
+            ForceFloodFillUpdate = false;
+
             int camX = (int)MathF.Floor(camPos.X / Chunk.SIZE);
             int camY = Math.Clamp((int)MathF.Floor(camPos.Y / 16f), 0, 15);
             int camZ = (int)MathF.Floor(camPos.Z / Chunk.SIZE);
             Vector3i currentCamPos = new Vector3i(camX, camY, camZ);
-
-            // КЭШИРОВАНИЕ: Не пересчитываем, если мы в той же секции и блоки не ломались
-            if (currentCamPos == _lastFloodCamPos && !ForceFloodFillUpdate) return;
-
-            _lastFloodCamPos = currentCamPos;
-            ForceFloodFillUpdate = false;
 
             Array.Clear(_visitedArray, 0, _visitedArray.Length);
             _floodQueue3D.Clear();
@@ -63,32 +78,41 @@ namespace EarthBound.World
             Vector2i startChunkCoord = new Vector2i(camX, camZ);
             if (!Chunks.ContainsKey(startChunkCoord)) return;
 
-            _floodQueue3D.Enqueue(currentCamPos);
-
-            int offset = 32; // Смещение для безопасного индекса массива
+            int offset = 32;
             _visitedArray[offset, camY, offset] = true;
+
+            // --- ФИКС ПРОСВЕТА МИРА (ГОЛОВА В СТЕНЕ) ---
+            // Если камера находится внутри сплошного блока, мы тупо выключаем поиск. 
+            // Рендерим только текущую секцию, чтобы мир не просвечивал сквозь землю.
+            if (IsBlockSolid(camPos.X, camPos.Y, camPos.Z))
+            {
+                return;
+            }
+
+            // Стартуем от камеры (EntryFace = -1, значит мы ВНУТРИ)
+            _floodQueue3D.Enqueue(new FloodNode { Pos = currentCamPos, EntryFace = -1 });
 
             int[] dx = { 1, -1, 0, 0, 0, 0 };
             int[] dy = { 0, 0, 0, 0, 1, -1 };
             int[] dz = { 0, 0, 1, -1, 0, 0 };
-            int[] exitBit = { 0, 1, 2, 3, 4, 5 };
-            int[] enterBit = { 1, 0, 3, 2, 5, 4 };
+            int[] oppositeFace = { 1, 0, 3, 2, 5, 4 };
 
             int maxDist = Settings.RenderDistance;
             int iterations = 0;
 
             while (_floodQueue3D.Count > 0)
             {
-                if (iterations++ > 3500) break; // ЛИМИТ BFS (Защита от микрофризов)
+                // Лимит в 4000 итераций защитит от лагов даже при пробитии мира
+                if (iterations++ > 4000) break;
 
-                Vector3i cur = _floodQueue3D.Dequeue();
-                if (!Chunks.TryGetValue(new Vector2i(cur.X, cur.Z), out Chunk curChunk)) continue;
+                var cur = _floodQueue3D.Dequeue();
+                if (!Chunks.TryGetValue(new Vector2i(cur.Pos.X, cur.Pos.Z), out Chunk curChunk)) continue;
 
                 for (int d = 0; d < 6; d++)
                 {
-                    int nx = cur.X + dx[d];
-                    int ny = cur.Y + dy[d];
-                    int nz = cur.Z + dz[d];
+                    int nx = cur.Pos.X + dx[d];
+                    int ny = cur.Pos.Y + dy[d];
+                    int nz = cur.Pos.Z + dz[d];
 
                     if (ny < 0 || ny > 15) continue;
                     if (Math.Abs(nx - camX) > maxDist || Math.Abs(nz - camZ) > maxDist) continue;
@@ -96,18 +120,38 @@ namespace EarthBound.World
                     int arrX = nx - camX + offset;
                     int arrZ = nz - camZ + offset;
 
+                    // Жесткая защита от выхода за границы массива
+                    if (arrX < 0 || arrX >= 64 || arrZ < 0 || arrZ >= 64) continue;
+
                     if (_visitedArray[arrX, ny, arrZ]) continue;
 
                     if (!Chunks.TryGetValue(new Vector2i(nx, nz), out Chunk neighborChunk)) continue;
                     if (!neighborChunk.IsOcclusionReady) continue;
 
-                    bool canExit = (curChunk.BandOpenFaces[cur.Y] & (1 << exitBit[d])) != 0;
-                    bool canEnter = (neighborChunk.BandOpenFaces[ny] & (1 << enterBit[d])) != 0;
+                    bool canTraverse = false;
+                    if (cur.EntryFace == -1)
+                    {
+                        canTraverse = true;
+                    }
+                    else
+                    {
+                        int bitIndex = cur.EntryFace * 6 + d;
+                        canTraverse = (curChunk.BandOpenFaces[cur.Pos.Y] & (1UL << bitIndex)) != 0;
+                    }
 
-                    if (canExit && canEnter)
+                    if (!canTraverse) continue;
+
+                    // --- ФИКС ЛОГИКИ (Спасибо Клоду) ---
+                    int enterFaceNeighbor = oppositeFace[d];
+                    // Сдвигаем 6 единичек (0b111111) на позицию входа соседа. 
+                    // Проверяем: "Есть ли у соседа хоть один выход, если зайти через эту грань?"
+                    ulong mask = 0b111111UL << (enterFaceNeighbor * 6);
+                    bool neighborCanEnter = (neighborChunk.BandOpenFaces[ny] & mask) != 0;
+
+                    if (neighborCanEnter)
                     {
                         _visitedArray[arrX, ny, arrZ] = true;
-                        _floodQueue3D.Enqueue(new Vector3i(nx, ny, nz));
+                        _floodQueue3D.Enqueue(new FloodNode { Pos = new Vector3i(nx, ny, nz), EntryFace = enterFaceNeighbor });
                     }
                 }
             }
@@ -1057,6 +1101,7 @@ namespace EarthBound.World
         public void RenderSolid(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
         {
             viewFrustum.Update(viewProjection);
+            _lastCamPos = camPos;
             shader.Bind();
             Chunk.BindChunkTexture(array);
 
@@ -1067,7 +1112,7 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            Compute3DFloodFillVisible(camPos); // Запускаем 3D заражение
+            Compute3DFloodFillVisible(camPos);
 
             _visibleSolid.Clear();
             foreach (var kvp in Chunks)
@@ -1085,45 +1130,135 @@ namespace EarthBound.World
 
             _visibleSolid.Sort((a, b) =>
             {
-                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X)
+                         + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X)
+                         + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
                 return dA.CompareTo(dB);
             });
+
+            _hzb.Begin(viewProjection, 1280, 720);
+            _hzbReady = false;
 
             int camX = (int)MathF.Floor(camPos.X / Chunk.SIZE);
             int camZ = (int)MathF.Floor(camPos.Z / Chunk.SIZE);
 
             GL.BindVertexArray(ssboVaoId);
+
+// --- DEPTH PREPASS ---
+GL.ColorMask(false, false, false, false); // Пишем только в depth, не в цвет
+GL.DepthFunc(DepthFunction.Less);
+
+foreach (var chunk in _visibleSolid)
+{
+    int arrX = chunk.Coord.X - camX + 32;
+    int arrZ = chunk.Coord.Y - camZ + 32;
+
+    GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, chunk.ssboSolid);
+    GL.Uniform3(_chunkPosLocSolid, chunk.Position);
+    chunk.iboSolid.Bind();
+
+    for (int band = 0; band < 16; band++)
+    {
+        if (chunk.SolidBandCounts[band] == 0) continue;
+        if (arrX >= 0 && arrX < 64 && arrZ >= 0 && arrZ < 64)
+           if (!_visitedArray[arrX, band, arrZ]) continue;
+
+        float minY = band * 16f;
+        float maxY = minY + 16f;
+        if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z,
+            chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
+
+        GL.DrawElements(PrimitiveType.Triangles, chunk.SolidBandCounts[band],
+            DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
+    }
+}
+
+// --- COLOR PASS ---
+GL.ColorMask(true, true, true, true);
+GL.DepthFunc(DepthFunction.Lequal); // Equal чтобы не перезаписывать depth
+
+foreach (var chunk in _visibleSolid)
+{
+    float dx     = camPos.X - (chunk.Position.X + 8f);
+    float dz     = camPos.Z - (chunk.Position.Z + 8f);
+    float distSq = dx * dx + dz * dz;
+
+    int arrX = chunk.Coord.X - camX + 32;
+    int arrZ = chunk.Coord.Y - camZ + 32;
+
+    GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, chunk.ssboSolid);
+    GL.Uniform3(_chunkPosLocSolid, chunk.Position);
+    chunk.iboSolid.Bind();
+
+    bool anyBandRendered = false;
+    for (int band = 0; band < 16; band++)
+    {
+        if (chunk.SolidBandCounts[band] == 0) continue;
+       if (arrX >= 0 && arrX < 64 && arrZ >= 0 && arrZ < 64)
+           if (!_visitedArray[arrX, band, arrZ]) continue;
+
+        float minY = band * 16f;
+        float maxY = minY + 16f;
+        if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z,
+            chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
+
+        GL.DrawElements(PrimitiveType.Triangles, chunk.SolidBandCounts[band],
+            DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
+        anyBandRendered = true;
+    }
+
+    if (anyBandRendered && distSq < 64f * 64f)
+    {
+        Vector3 cMin = chunk.Position;
+        Vector3 cMax = chunk.Position + new Vector3(16, Chunk.HEIGHT, 16);
+        _hzb.AddOccluder(cMin, cMax, distSq);
+    }
+}
+
+GL.DepthFunc(DepthFunction.Less); // Возвращаем дефолт
+GL.BindVertexArray(0);
             foreach (var chunk in _visibleSolid)
             {
+                float dx = camPos.X - (chunk.Position.X + 8f);
+                float dz = camPos.Z - (chunk.Position.Z + 8f);
+                float distSq = dx * dx + dz * dz;
+
                 GL.BindBufferBase(BufferRangeTarget.ShaderStorageBuffer, 0, chunk.ssboSolid);
                 GL.Uniform3(_chunkPosLocSolid, chunk.Position);
                 chunk.iboSolid.Bind();
 
+                bool anyBandRendered = false;
                 for (int band = 0; band < 16; band++)
                 {
                     if (chunk.SolidBandCounts[band] == 0) continue;
 
-                    // Читаем из сверхбыстрого кэш-массива
                     int arrX = chunk.Coord.X - camX + 32;
                     int arrZ = chunk.Coord.Y - camZ + 32;
                     if (arrX >= 0 && arrX < 64 && arrZ >= 0 && arrZ < 64)
-                    {
                         if (!_visitedArray[arrX, band, arrZ]) continue;
-                    }
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z,
                         chunk.Position.X + 16, maxY, chunk.Position.Z + 16))
                         continue;
 
                     GL.DrawElements(PrimitiveType.Triangles, chunk.SolidBandCounts[band],
                         DrawElementsType.UnsignedInt, chunk.SolidBandOffsets[band]);
+                    anyBandRendered = true;
+                }
+
+                if (anyBandRendered && distSq < 64f * 64f)
+                {
+                    Vector3 cMin = chunk.Position;
+                    Vector3 cMax = chunk.Position + new Vector3(16, Chunk.HEIGHT, 16);
+                    _hzb.AddOccluder(cMin, cMax, distSq);
                 }
             }
             GL.BindVertexArray(0);
+
+            _hzbReady = true;
 
             GL.Uniform1(_useSSBOLoc, 0);
             foreach (var chunk in _visibleSolid)
@@ -1141,6 +1276,12 @@ namespace EarthBound.World
             GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
             GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Line);
             GL.LineWidth(2.0f);
+
+            // ФИКС ИСЧЕЗАЮЩИХ ЛИНИЙ: Сдвигаем их поверх блоков и отключаем отсечение
+            GL.Enable(EnableCap.PolygonOffsetLine);
+            GL.PolygonOffset(-1.0f, -1.0f);
+            GL.Disable(EnableCap.CullFace);
+            GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1); // Принудительно включаем режим SSBO
 
             GL.BindVertexArray(ssboVaoId);
             foreach (var kvp in Chunks)
@@ -1174,9 +1315,13 @@ namespace EarthBound.World
                 }
             }
             GL.BindVertexArray(0);
+
+            // ВОЗВРАЩАЕМ КАК БЫЛО
             GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
             GL.Disable(EnableCap.Blend);
+            GL.Disable(EnableCap.PolygonOffsetLine);
+            GL.Enable(EnableCap.CullFace);
         }
 
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array)
@@ -1195,15 +1340,28 @@ namespace EarthBound.World
 
                 float dx = camPos.X - (c.Position.X + 8f);
                 float dz = camPos.Z - (c.Position.Z + 8f);
-                if (dx * dx + dz * dz > maxDistSq) continue;
+                float distSq = dx * dx + dz * dz;
+                if (distSq > maxDistSq) continue;
 
-                if (viewFrustum.Intersects(c.AABB)) visibleChunks.Add(c);
+                if (!viewFrustum.Intersects(c.AABB)) continue;
+
+                // HZB: жидкость чуть выше дна чанка — используем верхнюю половину AABB
+                if (_hzbReady)
+                {
+                    Vector3 wMin = c.Position;
+                    Vector3 wMax = c.Position + new Vector3(16, Chunk.HEIGHT, 16);
+                    if (_hzb.IsOccluded(wMin, wMax, distSq)) continue;
+                }
+
+                visibleChunks.Add(c);
             }
 
-            // Сортировка back-to-front
+            // Сортировка back-to-front для прозрачности
             visibleChunks.Sort((a, b) => {
-                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X)
+                         + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
+                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X)
+                         + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
                 return dB.CompareTo(dA);
             });
 
@@ -1223,20 +1381,19 @@ namespace EarthBound.World
                 {
                     if (c.WaterBandCounts[band] == 0) continue;
 
-                    // Отсекаем невидимую воду за стенами
                     int arrX = c.Coord.X - camX + 32;
                     int arrZ = c.Coord.Y - camZ + 32;
                     if (arrX >= 0 && arrX < 64 && arrZ >= 0 && arrZ < 64)
-                    {
                         if (!_visitedArray[arrX, band, arrZ]) continue;
-                    }
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z, c.Position.X + 16, maxY, c.Position.Z + 16))
+                    if (!viewFrustum.IsBoxVisible(c.Position.X, minY, c.Position.Z,
+                        c.Position.X + 16, maxY, c.Position.Z + 16))
                         continue;
 
-                    GL.DrawElements(PrimitiveType.Triangles, c.WaterBandCounts[band], DrawElementsType.UnsignedInt, c.WaterBandOffsets[band]);
+                    GL.DrawElements(PrimitiveType.Triangles, c.WaterBandCounts[band],
+                        DrawElementsType.UnsignedInt, c.WaterBandOffsets[band]);
                 }
             }
             GL.BindVertexArray(0);

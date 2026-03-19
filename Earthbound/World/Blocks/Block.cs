@@ -166,11 +166,18 @@ namespace EarthBound.World.Blocks
                 int checkX = (int)MathF.Floor(worldPos.X) + neighborOffset.X;
                 int checkZ = (int)MathF.Floor(worldPos.Z) + neighborOffset.Z;
 
-                if (!world.IsChunkLoaded(checkX, checkZ)) return;
-
-                Vector3 nWorldPos = worldPos + new Vector3(neighborOffset.X, neighborOffset.Y, neighborOffset.Z);
-                BlockType nt = world.GetBlock(nWorldPos);
-                neighborBlock = BlocksManager.GetBlock(nt);
+                if (!world.IsChunkLoaded(checkX, checkZ))
+                {
+                    // ФИКС ДЫР НА ГРАНИЦАХ: Если соседний чанк не загружен, 
+                    // притворяемся, что там Воздух, чтобы движок ОБЯЗАТЕЛЬНО нарисовал стену!
+                    neighborBlock = BlocksManager.GetBlock(BlockType.AIR);
+                }
+                else
+                {
+                    Vector3 nWorldPos = worldPos + new Vector3(neighborOffset.X, neighborOffset.Y, neighborOffset.Z);
+                    BlockType nt = world.GetBlock(nWorldPos);
+                    neighborBlock = BlocksManager.GetBlock(nt);
+                }
             }
 
             if (ShouldDrawFace(neighborBlock))
