@@ -12,13 +12,6 @@ namespace EarthBound.World
         [ThreadStatic]
         private static FastNoiseLite _threadNoise;
 
-        private FastNoiseLite GetSafeNoise()
-        {
-            if (_threadNoise == null) _threadNoise = new FastNoiseLite(m_seed);
-            _threadNoise.SetSeed(m_seed);
-            return _threadNoise;
-        }
-
         // Константы из Survivalcraft (Оригинальные значения)
         public const int OceanLevel = 64;
         private const float TGDensityBias = 57f;
@@ -315,6 +308,16 @@ namespace EarthBound.World
             int chunkX = (int)chunk.Position.X;
             int chunkZ = (int)chunk.Position.Z;
 
+            // Кешируем temp/hum для всех 256 колонок чанка заранее
+            float[,] tempCache = new float[Chunk.SIZE, Chunk.SIZE];
+            float[,] humCache = new float[Chunk.SIZE, Chunk.SIZE];
+            for (int x = 0; x < Chunk.SIZE; x++)
+                for (int z = 0; z < Chunk.SIZE; z++)
+                {
+                    tempCache[x, z] = GetTemperature(chunkX + x, chunkZ + z);
+                    humCache[x, z] = GetHumidity(chunkX + x, chunkZ + z);
+                }
+
             for (int x = 0; x < Chunk.SIZE; x++)
             {
                 for (int z = 0; z < Chunk.SIZE; z++)
@@ -322,12 +325,14 @@ namespace EarthBound.World
                     int wx = chunkX + x;
                     int wz = chunkZ + z;
 
-                    float temp = GetTemperature(wx, wz);
-                    float hum = GetHumidity(wx, wz);
+                    float temp = tempCache[x, z];
+                    float hum = humCache[x, z];
 
                     // Ищем верхний камень
+                    int approxSurface = (int)CalculateHeightSC(wx, wz) + 10;
+                    if (approxSurface >= Chunk.HEIGHT) approxSurface = Chunk.HEIGHT - 1;
                     int surfaceY = -1;
-                    for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+                    for (int y = approxSurface; y >= 0; y--)
                     {
                         BlockType t = chunk.GetBlockType(x, y, z);
                         if (t != BlockType.AIR && t != BlockType.WATER)
@@ -644,37 +649,68 @@ namespace EarthBound.World
             return m_oceanCorner.Y + 100f * GetNoise(0f, x, 0.005f, 4);
         }
 
-        // --- WRAPPERS ---
         // --- WRAPPERS (ПОТОКОБЕЗОПАСНЫЕ) ---
-        private float GetNoise(float x, float z, float freq, int octaves)
+        [ThreadStatic] private static FastNoiseLite _noise2D_2oct;
+        [ThreadStatic] private static FastNoiseLite _noise2D_3oct;
+        [ThreadStatic] private static FastNoiseLite _noise2D_4oct;
+        [ThreadStatic] private static FastNoiseLite _noise3D_1oct;
+        [ThreadStatic] private static FastNoiseLite _noise3D_2oct;
+        [ThreadStatic] private static bool _noisesInitialized;
+
+        private void EnsureNoises()
         {
-            var noise = GetSafeNoise(); // Берем личный шум ядра
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(freq);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(octaves);
-            return (noise.GetNoise(x, z) + 1f) * 0.5f;
+            if (_noisesInitialized) return;
+
+            _noise2D_2oct = new FastNoiseLite(m_seed);
+            _noise2D_2oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise2D_2oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise2D_2oct.SetFractalOctaves(2);
+
+            _noise2D_3oct = new FastNoiseLite(m_seed);
+            _noise2D_3oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise2D_3oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise2D_3oct.SetFractalOctaves(3);
+
+            _noise2D_4oct = new FastNoiseLite(m_seed);
+            _noise2D_4oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise2D_4oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise2D_4oct.SetFractalOctaves(4);
+
+            _noise3D_1oct = new FastNoiseLite(m_seed);
+            _noise3D_1oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise3D_1oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise3D_1oct.SetFractalOctaves(1);
+
+            _noise3D_2oct = new FastNoiseLite(m_seed);
+            _noise3D_2oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise3D_2oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise3D_2oct.SetFractalOctaves(2);
+
+            _noisesInitialized = true;
         }
 
-        // Возвращает от -1 до 1
+        private float GetNoise(float x, float z, float freq, int octaves)
+        {
+            EnsureNoises();
+            var n = octaves <= 2 ? _noise2D_2oct : (octaves <= 3 ? _noise2D_3oct : _noise2D_4oct);
+            n.SetFrequency(freq);
+            return (n.GetNoise(x, z) + 1f) * 0.5f;
+        }
+
         private float GetNoiseSC(float x, float z, float freq, int octaves)
         {
-            var noise = GetSafeNoise();
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(freq);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(octaves);
-            return noise.GetNoise(x, z);
+            EnsureNoises();
+            var n = octaves <= 2 ? _noise2D_2oct : (octaves <= 3 ? _noise2D_3oct : _noise2D_4oct);
+            n.SetFrequency(freq);
+            return n.GetNoise(x, z);
         }
 
         private float GetNoise3D(float x, float y, float z, float freq, int octaves)
         {
-            var noise = GetSafeNoise();
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(freq);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(octaves);
-            return (noise.GetNoise(x, y, z) + 1f) * 0.5f;
+            EnsureNoises();
+            var n = octaves <= 1 ? _noise3D_1oct : _noise3D_2oct;
+            n.SetFrequency(freq);
+            return (n.GetNoise(x, y, z) + 1f) * 0.5f;
         }
 
         // --- ГЕНЕРАЦИЯ РУД ---
