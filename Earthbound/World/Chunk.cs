@@ -225,6 +225,12 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
+            System.Diagnostics.Stopwatch sw = null;
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+            {
+                EarthBound.Diagnostics.AdvancedProfiler.LogChunkStart(this.Coord);
+                sw = System.Diagnostics.Stopwatch.StartNew();
+            }
             int minY = Chunk.HEIGHT, maxY = 0;
             for (int bx = 0; bx < SIZE; bx++)
                 for (int bz = 0; bz < SIZE; bz++)
@@ -475,6 +481,11 @@ namespace EarthBound.World
                 this.threadModelColors = new List<Vector3>(ts_modelColors);
                 this.threadModelLights = new List<Vector2>(ts_modelLights);
                 this.threadModelIndices = new List<uint>(ts_modelIndices);
+            }
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && sw != null)
+            {
+                sw.Stop();
+                EarthBound.Diagnostics.AdvancedProfiler.LogChunkEnd(this.Coord, sw.ElapsedMilliseconds);
             }
         }
 

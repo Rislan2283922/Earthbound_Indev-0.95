@@ -549,6 +549,8 @@ namespace EarthBound
                 // ВОЗВРАЩАЕМ ВЫВОД В КОНСОЛЬ
                 double avgUpdate = frames > 0 ? totalUpdateTimeMs / frames : 0;
                 double avgRender = frames > 0 ? totalRenderTimeMs / frames : 0;
+                // Записываем статистику в advanced_log.txt раз в 5 сек
+                EarthBound.Diagnostics.AdvancedProfiler.Update(fps, tps, camera.position);
                 Console.WriteLine($"[PERFORMANCE] FPS: {fps} | TPS: {tps} | Update: {avgUpdate:0.00}ms | Render(CPU): {avgRender:0.00}ms");
 
                 totalUpdateTimeMs = 0;
@@ -592,6 +594,11 @@ namespace EarthBound
                 }
 
                 notifSystem.Add("Dev", "Shaders recompiled + chunks rebuilt", NotifIcon.Success);
+            }
+            if (KeyboardState.IsKeyPressed(Keys.F12) && Settings.DevModeEnabled)
+            {
+                EarthBound.Diagnostics.AdvancedProfiler.Toggle();
+                notifSystem.Add("Dev", "Advanced Profiler " + (EarthBound.Diagnostics.AdvancedProfiler.IsRecording ? "STARTED" : "STOPPED"), NotifIcon.Warning);
             }
             // --- DEV MENU TOGGLE (F2) ---
             if (KeyboardState.IsKeyPressed(Keys.F2) && Settings.DevModeEnabled)

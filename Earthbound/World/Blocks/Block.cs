@@ -151,6 +151,9 @@ namespace EarthBound.World.Blocks
             List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
             Chunk chunk, WorldClass world)
         {
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+                System.Threading.Interlocked.Increment(ref EarthBound.Diagnostics.AdvancedProfiler.FacesEvaluated);
+
             int nx = localPos.X + neighborOffset.X;
             int ny = localPos.Y + neighborOffset.Y;
             int nz = localPos.Z + neighborOffset.Z;
@@ -168,8 +171,6 @@ namespace EarthBound.World.Blocks
 
                 if (!world.IsChunkLoaded(checkX, checkZ))
                 {
-                    // ФИКС ДЫР НА ГРАНИЦАХ: Если соседний чанк не загружен, 
-                    // притворяемся, что там Воздух, чтобы движок ОБЯЗАТЕЛЬНО нарисовал стену!
                     neighborBlock = BlocksManager.GetBlock(BlockType.AIR);
                 }
                 else
@@ -181,7 +182,12 @@ namespace EarthBound.World.Blocks
             }
 
             if (ShouldDrawFace(neighborBlock))
+            {
+                if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+                    System.Threading.Interlocked.Increment(ref EarthBound.Diagnostics.AdvancedProfiler.FacesDrawn);
+
                 AddFaceGeometry(face, worldPos, verts, uvs, colors, lights, chunk, localPos, world, neighborOffset);
+            }
         }
 
         protected virtual bool ShouldDrawFace(Block neighbor)
