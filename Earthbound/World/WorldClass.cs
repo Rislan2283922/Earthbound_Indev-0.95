@@ -1131,7 +1131,7 @@ namespace EarthBound.World
             }
 
             GL.BindVertexArray(0);
-        }
+        }   
 
         public void Explode(Vector3i center)
         {
