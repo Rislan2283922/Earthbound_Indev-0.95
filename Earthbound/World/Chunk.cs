@@ -91,85 +91,6 @@ namespace EarthBound.World
         // 3D Flood Fill: Битовые маски для КАЖДОЙ из 16 секций в высоту
         // Биты: 0=X+, 1=X-, 2=Z+, 3=Z-, 4=Y+ (Вверх), 5=Y- (Вниз)
         // 3D Flood Fill: 36-БИТНАЯ МАТРИЦА СВЯЗНОСТИ
-        public ulong[] BandOpenFaces = new ulong[16];
-        public bool IsOcclusionReady = false;
-
-        public void ComputeOpenFaces()
-        {
-            IsOcclusionReady = false;
-            int[] dx = { 1, -1, 0, 0, 0, 0 };
-            int[] dy = { 0, 0, 0, 0, 1, -1 };
-            int[] dz = { 0, 0, 1, -1, 0, 0 };
-
-            for (int band = 0; band < 16; band++)
-            {
-                int startY = band * 16;
-                ulong matrix = 0;
-
-                // Для каждой из 6 граней запускаем поиск путей
-                for (int face = 0; face < 6; face++)
-                {
-                    bool[,,] visited = new bool[16, 16, 16];
-                    Queue<(int, int, int)> q = new Queue<(int, int, int)>();
-
-                    // Заходим только с ОДНОЙ грани
-                    for (int a = 0; a < 16; a++)
-                    {
-                        for (int b = 0; b < 16; b++)
-                        {
-                            if (face == 0) TryAdd(15, a, b, visited, q, startY);
-                            else if (face == 1) TryAdd(0, a, b, visited, q, startY);
-                            else if (face == 2) TryAdd(a, b, 15, visited, q, startY);
-                            else if (face == 3) TryAdd(a, b, 0, visited, q, startY);
-                            else if (face == 4) TryAdd(a, 15, b, visited, q, startY);
-                            else if (face == 5) TryAdd(a, 0, b, visited, q, startY);
-                        }
-                    }
-
-                    bool[] reached = new bool[6];
-
-                    while (q.Count > 0)
-                    {
-                        var (x, y, z) = q.Dequeue();
-
-                        if (x == 15) reached[0] = true;
-                        if (x == 0) reached[1] = true;
-                        if (z == 15) reached[2] = true;
-                        if (z == 0) reached[3] = true;
-                        if (y == 15) reached[4] = true;
-                        if (y == 0) reached[5] = true;
-
-                        for (int d = 0; d < 6; d++)
-                        {
-                            int nx = x + dx[d];
-                            int ny = y + dy[d];
-                            int nz = z + dz[d];
-                            if (nx < 0 || nx > 15 || ny < 0 || ny > 15 || nz < 0 || nz > 15) continue;
-                            TryAdd(nx, ny, nz, visited, q, startY);
-                        }
-                    }
-
-                    // Записываем до каких граней мы смогли дойти из ЭТОЙ грани
-                    for (int outFace = 0; outFace < 6; outFace++)
-                    {
-                        if (reached[outFace])
-                        {
-                            matrix |= (1UL << (face * 6 + outFace));
-                        }
-                    }
-                }
-                BandOpenFaces[band] = matrix;
-            }
-            IsOcclusionReady = true;
-        }
-
-        private void TryAdd(int x, int y, int z, bool[,,] visited, Queue<(int, int, int)> q, int startY)
-        {
-            if (visited[x, y, z]) return;
-            if (BlocksManager.GetBlock(GetBlockType(x, startY + y, z)).IsSolid) return;
-            visited[x, y, z] = true;
-            q.Enqueue((x, y, z));
-        }
 
         // Стадии жизни чанк
         public enum ChunkState
@@ -186,48 +107,6 @@ namespace EarthBound.World
 
         public bool IsQueuedForRemesh = false; // Protection against infinite updates
         private readonly object meshLock = new object(); // Lock for threads
-
-        private BlockType[] CreateLocalCache(WorldClass world)
-        {
-            int cacheWidth = SIZE + 2;
-            int cacheHeight = HEIGHT + 2;
-            int cacheDepth = SIZE + 2;
-            BlockType[] cache = new BlockType[cacheWidth * cacheHeight * cacheDepth];
-
-            // Fill with air by default
-            for (int i = 0; i < cache.Length; i++) cache[i] = BlockType.AIR;
-
-            int wpx = (int)Position.X;
-            int wpz = (int)Position.Z;
-
-            // Query world ONLY at edges (neighbors)
-            for (int x = -1; x <= SIZE; x++)
-            {
-                for (int y = -1; y <= HEIGHT; y++)
-                {
-                    for (int z = -1; z <= SIZE; z++)
-                    {
-                        bool isInside = x >= 0 && x < SIZE && y >= 0 && y < HEIGHT && z >= 0 && z < SIZE;
-
-                        BlockType type;
-                        if (isInside)
-                        {
-                            type = GetBlockType(x, y, z);
-                        }
-                        else
-                        {
-                            // Take edges from the world
-                            if (y < 0 || y >= HEIGHT) type = BlockType.AIR;
-                            else type = world.GetBlock(new Vector3(wpx + x, y, wpz + z));
-                        }
-
-                        int cacheIdx = ((y + 1) * cacheWidth * cacheDepth) + ((z + 1) * cacheWidth) + (x + 1);
-                        cache[cacheIdx] = type;
-                    }
-                }
-            }
-            return cache;
-        }
 
         public byte[] Serialize()
         {

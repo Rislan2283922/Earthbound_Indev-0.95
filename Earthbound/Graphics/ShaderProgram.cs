@@ -70,6 +70,42 @@ namespace EarthBound.Graphics
             Console.WriteLine("========================================");
         }
 
+        public ShaderProgram(string computeShaderFilepath)
+        {
+            Console.WriteLine("========================================");
+            Console.WriteLine("Creating Compute ShaderProgram");
+            Console.WriteLine($"COMPUTE  : {computeShaderFilepath}");
+            Console.WriteLine("----------------------------------------");
+
+            ID = GL.CreateProgram();
+            int computeShader = CompileShader(ShaderType.ComputeShader, computeShaderFilepath);
+
+            if (computeShader == -1)
+            {
+                Console.WriteLine("[SHADER PROGRAM ERROR] Compute Shader compilation failed");
+                return;
+            }
+
+            GL.AttachShader(ID, computeShader);
+            GL.LinkProgram(ID);
+
+            GL.GetProgram(ID, GetProgramParameterName.LinkStatus, out int linkStatus);
+            if (linkStatus == 0)
+            {
+                string infoLog = GL.GetProgramInfoLog(ID);
+                Console.WriteLine("[LINK ERROR]");
+                Console.WriteLine(infoLog);
+            }
+            else
+            {
+                Console.WriteLine("[LINK OK] Compute ShaderProgram linked successfully");
+            }
+
+            GL.DetachShader(ID, computeShader);
+            GL.DeleteShader(computeShader);
+            Console.WriteLine("========================================");
+        }
+
         private int CompileShader(ShaderType type, string filepath)
         {
             Console.WriteLine($"Compiling {type} : {filepath}");

@@ -53,6 +53,8 @@ namespace EarthBound
         // WEATHER 
         WeatherRenderer weatherRenderer;
         ShaderProgram weatherShader;
+        // OPTIMISM
+        public HZBManager hzbManager;
 
         // --- AUDIO ---
         AudioSystem audio;
@@ -76,7 +78,6 @@ namespace EarthBound
         private bool showDebugInfo = false; // Переключатель F3
         private bool showWireframe = false;
         private bool showChunkBorders = false;
-        private bool showFloodDebug = false;
 
         // VAO для границ чанков
         private VAO chunkBorderVAO;
@@ -442,8 +443,7 @@ namespace EarthBound
             camera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             debugCamera = new Camera(Size.X, Size.Y, new Vector3(0, 100, 0));
             inventory = new InventorySystem();
-
-
+            hzbManager = new HZBManager();
 
             // Initialize Texture Array and Layers
             globalTextureArray = new TextureArray();
@@ -573,8 +573,6 @@ namespace EarthBound
             }
             if (KeyboardState.IsKeyPressed(Keys.F5) && Settings.DevModeEnabled)
                 showWireframe = !showWireframe;
-            if (KeyboardState.IsKeyPressed(Keys.F11) && Settings.DevModeEnabled)
-                showFloodDebug = !showFloodDebug;
             if (KeyboardState.IsKeyPressed(Keys.F6) && Settings.DevModeEnabled)
                 showChunkBorders = !showChunkBorders;
             if (KeyboardState.IsKeyPressed(Keys.F9) && Settings.DevModeEnabled)
@@ -2186,9 +2184,7 @@ namespace EarthBound
 
                 // Enable SSBO mode for solid chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
-                world.RenderSolid(shader, cullViewProj, camera.position, globalTextureArray); // Считаем от ТЕЛА!
-                if (showFloodDebug)
-                    world.RenderFloodDebug(shader, cullViewProj, camera.position); // Считаем от ТЕЛА!
+                world.RenderSolid(shader, cullViewProj, camera.position, globalTextureArray, hzbManager); // Считаем от ТЕЛА!
 
                 // --- WIREFRAME OVERLAY (F5) ---
                 if (showWireframe)
@@ -2200,7 +2196,7 @@ namespace EarthBound
                     GL.Enable(EnableCap.PolygonOffsetLine);
                     GL.PolygonOffset(-1.0f, -1.0f);
                     GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(0.0f, 1.0f, 0.8f, 0.4f));
-                    world.RenderSolid(shader, cullViewProj, renderCam.position, globalTextureArray);
+                    world.RenderSolid(shader, cullViewProj, renderCam.position, globalTextureArray, hzbManager);
                     GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
                     GL.PolygonMode(TriangleFace.FrontAndBack, PolygonMode.Fill);
                     GL.Disable(EnableCap.PolygonOffsetLine);
@@ -2219,7 +2215,9 @@ namespace EarthBound
                 // Enable SSBO mode for transparent chunks
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
                 GL.DepthMask(false);
-                world.RenderTransparent(shader, cullViewProj, camera.position, globalTextureArray); // Считаем от ТЕЛА!
+                // Генерируем карту глубины после рендера сплошных блоков
+                hzbManager.GenerateFromDefaultFBO(Size.X, Size.Y);
+                world.RenderTransparent(shader, cullViewProj, camera.position, globalTextureArray, hzbManager); // Считаем от ТЕЛА!
                 // Рендер частиц (после воды, чтобы они не перекрывались)
                 GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 0);
                 particleEmitter.UpdateAndRender((float)UpdateTime, world, camera, globalLight);
@@ -3286,9 +3284,8 @@ namespace EarthBound
                 GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
 
                 Matrix4 viewProj = view * projection;
-                world.RenderSolid(shader, viewProj, camera.position, globalTextureArray);
-                world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray);
-
+                world.RenderSolid(shader, viewProj, camera.position, globalTextureArray, hzbManager);
+                world.RenderTransparent(shader, viewProj, camera.position, globalTextureArray, hzbManager);
 
 
                 SaveManager.CaptureIcon(currentWorldFolder, Size.X, Size.Y);
