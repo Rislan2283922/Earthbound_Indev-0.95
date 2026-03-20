@@ -153,7 +153,7 @@ namespace EarthBound.World
 
         private void LoadOrGenerateChunk(Vector2i coord)
         {
-            if (Chunks.ContainsKey(coord)) return;
+            if (Chunks.ContainsKey(coord) && Chunks[coord].State >= Chunk.ChunkState.Lit) return;
 
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
@@ -187,9 +187,14 @@ namespace EarthBound.World
             // 1. Рассчитываем вертикальный солнечный свет внутри чанка
             if (needsLightCalc) lighting.InitializeSunlight(Chunks[coord]);
 
-            // 2. ФИКС ЧЕРНЫХ ДЫР:
+            // === ТОТ САМЫЙ ФИКС ЧЕРНОЙ ДЫРЫ ===
+            // Обязательно даем чанку статус Lit, иначе QueueUpdate просто 
+            // откажется генерировать ему меш и он останется невидимым навсегда!
+            Chunks[coord].State = Chunk.ChunkState.Lit;
+            // ==================================
+
+            // 2. ФИКС СВЕТА НА ГРАНИЦАХ:
             // После генерации принудительно обновляем свет на границах с соседями.
-            // Мы просто говорим движку света: "Эй, пересчитай свет на стыке этих чанков".
             if (justCreated)
             {
                 UpdateBorderLight(coord, new Vector2i(1, 0));  // X+
