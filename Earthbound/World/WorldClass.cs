@@ -1016,7 +1016,6 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
-            // --- 1. BUILD AABB BUFFER FOR HZB CULLING ---
             int cullCount = 0;
             List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
@@ -1028,39 +1027,17 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
+                    // CPU Culling - работает моментально
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
-
-                    int idx = cullCount * 8;
-                    _aabbUploadBuffer[idx + 0] = chunk.Position.X;
-                    _aabbUploadBuffer[idx + 1] = minY;
-                    _aabbUploadBuffer[idx + 2] = chunk.Position.Z;
-                    _aabbUploadBuffer[idx + 3] = 1.0f;
-
-                    _aabbUploadBuffer[idx + 4] = chunk.Position.X + 16f;
-                    _aabbUploadBuffer[idx + 5] = maxY;
-                    _aabbUploadBuffer[idx + 6] = chunk.Position.Z + 16f;
-                    _aabbUploadBuffer[idx + 7] = 1.0f;
 
                     drawList.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // --- 2. DISPATCH HZB ---
-            if (cullCount > 0)
-            {
-                hzb.BindAABBBuffer();
-                GL.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 32, _aabbUploadBuffer);
-                hzb.DispatchCull(cullCount, viewProjection);
-
-                // --- 3. READBACK VISIBILITY ---
-                hzb.BindVisBuffer();
-                GL.GetBufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 4, _visBufferReadback);
-            }
-
-            // --- 4. RENDER VISIBLE BANDS ---
+            // РЕНДЕР БЕЗ ОЖИДАНИЯ GPU (HZB READBACK ОТКЛЮЧЕН РАДИ FPS)
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
@@ -1068,8 +1045,6 @@ namespace EarthBound.World
 
             for (int i = 0; i < cullCount; i++)
             {
-                if (_visBufferReadback[i] == 0) continue; // HZB Occluded!
-
                 var item = drawList[i];
                 if (currentBound != item.chunk)
                 {
@@ -1081,6 +1056,7 @@ namespace EarthBound.World
                 GL.DrawElements(PrimitiveType.Triangles, currentBound.SolidBandCounts[item.band], DrawElementsType.UnsignedInt, currentBound.SolidBandOffsets[item.band]);
             }
         }
+
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array, HZBManager hzb)
         {
             viewFrustum.Update(viewProjection);
@@ -1106,14 +1082,13 @@ namespace EarthBound.World
                 visibleChunks.Add(c);
             }
 
-            // Сортировка от дальних к ближним (Back-to-Front) для правильной прозрачности воды
+            // Сортировка от дальних к ближним (Back-to-Front)
             visibleChunks.Sort((a, b) => {
                 float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
                 return dB.CompareTo(dA);
             });
 
-            // --- 1. BUILD AABB BUFFER FOR HZB CULLING ---
             int cullCount = 0;
             List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
@@ -1125,39 +1100,17 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
+                    // CPU Culling
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
-
-                    int idx = cullCount * 8;
-                    _aabbUploadBuffer[idx + 0] = chunk.Position.X;
-                    _aabbUploadBuffer[idx + 1] = minY;
-                    _aabbUploadBuffer[idx + 2] = chunk.Position.Z;
-                    _aabbUploadBuffer[idx + 3] = 1.0f;
-
-                    _aabbUploadBuffer[idx + 4] = chunk.Position.X + 16f;
-                    _aabbUploadBuffer[idx + 5] = maxY;
-                    _aabbUploadBuffer[idx + 6] = chunk.Position.Z + 16f;
-                    _aabbUploadBuffer[idx + 7] = 1.0f;
 
                     drawList.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // --- 2. DISPATCH HZB ---
-            if (cullCount > 0)
-            {
-                hzb.BindAABBBuffer();
-                GL.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 32, _aabbUploadBuffer);
-                hzb.DispatchCull(cullCount, viewProjection);
-
-                // --- 3. READBACK VISIBILITY ---
-                hzb.BindVisBuffer();
-                GL.GetBufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 4, _visBufferReadback);
-            }
-
-            // --- 4. RENDER VISIBLE WATER BANDS ---
+            // РЕНДЕР ВОДЫ БЕЗ HZB READBACK
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
@@ -1165,8 +1118,6 @@ namespace EarthBound.World
 
             for (int i = 0; i < cullCount; i++)
             {
-                if (_visBufferReadback[i] == 0) continue; // Вода за горой отсечена HZB!
-
                 var item = drawList[i];
                 if (currentBound != item.chunk)
                 {
