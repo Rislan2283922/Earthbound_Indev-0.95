@@ -507,8 +507,8 @@ namespace EarthBound.World
                         solidVertexData.Length * sizeof(uint), solidVertexData,
                         BufferUsageHint.DynamicDraw);
 
-                    if (iboSolid == null) iboSolid = new IBO(new List<uint>(solidIndexData));
-                    else iboSolid.UpdateData(new List<uint>(solidIndexData));
+                    if (iboSolid == null) iboSolid = new IBO(solidIndexData);
+                    else iboSolid.UpdateData(solidIndexData);
                     SolidIndexCount = solidIndexData.Length;
                 }
                 else
@@ -526,8 +526,8 @@ namespace EarthBound.World
                         waterVertexData.Length * sizeof(uint), waterVertexData,
                         BufferUsageHint.DynamicDraw);
 
-                    if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
-                    else iboWater.UpdateData(new List<uint>(waterIndexData));
+                    if (iboWater == null) iboWater = new IBO(waterIndexData);
+                    else iboWater.UpdateData(waterIndexData);
                     WaterIndexCount = waterIndexData.Length;
                 }
                 else

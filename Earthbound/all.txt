@@ -13544,7 +13544,6 @@ namespace EarthBound.World
     {
         private uint[] _visBufferReadback = new uint[HZBManager.MAX_CULL_COUNT];
         private float[] _aabbUploadBuffer = new float[HZBManager.MAX_CULL_COUNT * 8]; // vec4 min, vec4 max
-
         private int _chunkPosLocSolid = -1;
         private int _chunkPosLocWater = -1;
         private int _useSSBOLoc = -1;
@@ -13672,7 +13671,7 @@ namespace EarthBound.World
 
         private void LoadOrGenerateChunk(Vector2i coord)
         {
-            if (Chunks.ContainsKey(coord)) return;
+            if (Chunks.ContainsKey(coord) && Chunks[coord].State >= Chunk.ChunkState.Lit) return;
 
             int rx = (int)Math.Floor((double)coord.X / 32.0);
             int rz = (int)Math.Floor((double)coord.Y / 32.0);
@@ -13706,9 +13705,14 @@ namespace EarthBound.World
             // 1. Рассчитываем вертикальный солнечный свет внутри чанка
             if (needsLightCalc) lighting.InitializeSunlight(Chunks[coord]);
 
-            // 2. ФИКС ЧЕРНЫХ ДЫР:
+            // === ТОТ САМЫЙ ФИКС ЧЕРНОЙ ДЫРЫ ===
+            // Обязательно даем чанку статус Lit, иначе QueueUpdate просто 
+            // откажется генерировать ему меш и он останется невидимым навсегда!
+            Chunks[coord].State = Chunk.ChunkState.Lit;
+            // ==================================
+
+            // 2. ФИКС СВЕТА НА ГРАНИЦАХ:
             // После генерации принудительно обновляем свет на границах с соседями.
-            // Мы просто говорим движку света: "Эй, пересчитай свет на стыке этих чанков".
             if (justCreated)
             {
                 UpdateBorderLight(coord, new Vector2i(1, 0));  // X+
@@ -13909,19 +13913,31 @@ namespace EarthBound.World
                 });
             }
 
-                // 5. Выгрузка старых чанков
-                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
-            unloadDistSq *= unloadDistSq;
+            // 5. Выгрузка старых чанков
+            // Используем "квадратную" дистанцию, чтобы соответствовать логике загрузки и избежать бесконечного цикла загрузки/выгрузки
+            int unloadRadius = renderDistance + 2;
 
             foreach (var kvp in Chunks)
             {
-                float dx = playerPos.X - (kvp.Value.Position.X + 8f);
-                float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
-                if (dx * dx + dz * dz > unloadDistSq)
+                int distChunkX = Math.Abs(kvp.Key.X - cx);
+                int distChunkZ = Math.Abs(kvp.Key.Y - cz);
+
+                if (distChunkX > unloadRadius || distChunkZ > unloadRadius)
                 {
                     if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
+                        // Правильно удаляем все привязанные буферы, чтобы избежать утечек памяти (Memory Leak)
                         if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
+                        if (c.modelVBO_Pos != null) { c.modelVBO_Pos.Delete(); c.modelVBO_Pos = null; }
+                        if (c.modelVBO_UV != null) { c.modelVBO_UV.Delete(); c.modelVBO_UV = null; }
+                        if (c.modelVBO_Color != null) { c.modelVBO_Color.Delete(); c.modelVBO_Color = null; }
+                        if (c.modelVBO_Light != null) { c.modelVBO_Light.Delete(); c.modelVBO_Light = null; }
+                        if (c.modelIBO != null) { c.modelIBO.Delete(); c.modelIBO = null; }
+
+                        if (c.ssboSolid != -1) { GL.DeleteBuffer(c.ssboSolid); c.ssboSolid = -1; }
+                        if (c.ssboWater != -1) { GL.DeleteBuffer(c.ssboWater); c.ssboWater = -1; }
+                        if (c.iboSolid != null) { c.iboSolid.Delete(); c.iboSolid = null; }
+                        if (c.iboWater != null) { c.iboWater.Delete(); c.iboWater = null; }
                     }
                 }
             }
@@ -14431,7 +14447,7 @@ namespace EarthBound.World
                 }
             }
         }
-        public byte GetBlockData(Vector3i pos) => GetBlockData(pos.X, pos.Y, pos.Z);
+        public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
         public byte GetBlockData(Vector3 pos)
         {
             int bx = (int)MathF.Floor(pos.X + 0.5f);

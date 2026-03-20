@@ -42,6 +42,14 @@ namespace EarthBound.World
         private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
         // OPTIMISM
         private List<Chunk> _visibleSolid = new List<Chunk>(256);
+        // --- Reusable render lists (no per-frame allocs) ---
+        private readonly List<Chunk> _visibleTransparent = new List<Chunk>(256);
+        private readonly List<(Chunk chunk, int band)> _drawListSolid = new List<(Chunk, int)>(4096);
+        private readonly List<(Chunk chunk, int band)> _drawListWater = new List<(Chunk, int)>(1024);
+        // --- Reusable missing-chunks list ---
+        private readonly List<Vector2i> _missingChunks = new List<Vector2i>(512);
+        // --- Upload time budget (ms) ---
+        private const float UPLOAD_BUDGET_MS = 2.5f;
 
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
@@ -266,42 +274,36 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // 1. Загрузка в видеокарту (Быстрее!)
-            int uploadsThisFrame = 0;
-            while (uploadsThisFrame < 5 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            // 1. Загрузка в видеокарту с бюджетом по времени
+            var uploadSw = System.Diagnostics.Stopwatch.StartNew();
+            while (uploadSw.Elapsed.TotalMilliseconds < UPLOAD_BUDGET_MS && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
                 readyChunk.State = Chunk.ChunkState.Ready;
-                uploadsThisFrame++;
             }
 
             // 2. ПОИСК НОВЫХ ЧАНКОВ (Быстрая спираль)
             // Ищем только если очередь почти пуста, чтобы не сканировать мир каждый кадр
             if (chunksToGenerate.Count < 5)
             {
-                List<Vector2i> missing = new List<Vector2i>();
+                _missingChunks.Clear();
                 for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
-                {
                     for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                     {
                         Vector2i coord = new Vector2i(x, z);
                         if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
-                        {
-                            missing.Add(coord);
-                        }
+                            _missingChunks.Add(coord);
                     }
-                }
 
-                // Сортировка по дистанции (спираль из центра наружу)
-                if (missing.Count > 0)
+                if (_missingChunks.Count > 0)
                 {
-                    missing.Sort((a, b) => {
+                    _missingChunks.Sort((a, b) => {
                         int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
                         int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
                         return distA.CompareTo(distB);
                     });
 
-                    foreach (var coord in missing)
+                    foreach (var coord in _missingChunks)
                     {
                         chunksBeingProcessed.TryAdd(coord, 1);
                         chunksToGenerate.Enqueue(coord);
@@ -1033,8 +1035,8 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
+            _drawListSolid.Clear();
             int cullCount = 0;
-            List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
             foreach (var chunk in _visibleSolid)
             {
@@ -1044,25 +1046,22 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    // CPU Culling - работает моментально
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
 
-                    drawList.Add((chunk, band));
+                    _drawListSolid.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // РЕНДЕР БЕЗ ОЖИДАНИЯ GPU (HZB READBACK ОТКЛЮЧЕН РАДИ FPS)
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
             Chunk currentBound = null;
-
             for (int i = 0; i < cullCount; i++)
             {
-                var item = drawList[i];
+                var item = _drawListSolid[i];
                 if (currentBound != item.chunk)
                 {
                     currentBound = item.chunk;
@@ -1085,7 +1084,7 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            List<Chunk> visibleChunks = new List<Chunk>();
+            _visibleTransparent.Clear();
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
@@ -1096,20 +1095,19 @@ namespace EarthBound.World
                 if (dx * dx + dz * dz > maxDistSq) continue;
                 if (!viewFrustum.Intersects(c.AABB)) continue;
 
-                visibleChunks.Add(c);
+                _visibleTransparent.Add(c);
             }
 
-            // Сортировка от дальних к ближним (Back-to-Front)
-            visibleChunks.Sort((a, b) => {
+            _visibleTransparent.Sort((a, b) => {
                 float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
                 return dB.CompareTo(dA);
             });
 
+            _drawListWater.Clear();
             int cullCount = 0;
-            List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
-            foreach (var chunk in visibleChunks)
+            foreach (var chunk in _visibleTransparent)
             {
                 for (int band = 0; band < 16; band++)
                 {
@@ -1117,25 +1115,22 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    // CPU Culling
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
 
-                    drawList.Add((chunk, band));
+                    _drawListWater.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // РЕНДЕР ВОДЫ БЕЗ HZB READBACK
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
             Chunk currentBound = null;
-
             for (int i = 0; i < cullCount; i++)
             {
-                var item = drawList[i];
+                var item = _drawListWater[i];
                 if (currentBound != item.chunk)
                 {
                     currentBound = item.chunk;
@@ -1143,12 +1138,11 @@ namespace EarthBound.World
                     GL.Uniform3(_chunkPosLocWater, currentBound.Position);
                     currentBound.iboWater.Bind();
                 }
-
                 GL.DrawElements(PrimitiveType.Triangles, currentBound.WaterBandCounts[item.band], DrawElementsType.UnsignedInt, currentBound.WaterBandOffsets[item.band]);
             }
 
             GL.BindVertexArray(0);
-        }   
+        }
 
         public void Explode(Vector3i center)
         {
