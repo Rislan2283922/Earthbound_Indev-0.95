@@ -26,7 +26,6 @@ namespace EarthBound.World
     {
         private uint[] _visBufferReadback = new uint[HZBManager.MAX_CULL_COUNT];
         private float[] _aabbUploadBuffer = new float[HZBManager.MAX_CULL_COUNT * 8]; // vec4 min, vec4 max
-
         private int _chunkPosLocSolid = -1;
         private int _chunkPosLocWater = -1;
         private int _useSSBOLoc = -1;
@@ -391,19 +390,31 @@ namespace EarthBound.World
                 });
             }
 
-                // 5. Выгрузка старых чанков
-                float unloadDistSq = (renderDistance + 2) * Chunk.SIZE;
-            unloadDistSq *= unloadDistSq;
+            // 5. Выгрузка старых чанков
+            // Используем "квадратную" дистанцию, чтобы соответствовать логике загрузки и избежать бесконечного цикла загрузки/выгрузки
+            int unloadRadius = renderDistance + 2;
 
             foreach (var kvp in Chunks)
             {
-                float dx = playerPos.X - (kvp.Value.Position.X + 8f);
-                float dz = playerPos.Z - (kvp.Value.Position.Z + 8f);
-                if (dx * dx + dz * dz > unloadDistSq)
+                int distChunkX = Math.Abs(kvp.Key.X - cx);
+                int distChunkZ = Math.Abs(kvp.Key.Y - cz);
+
+                if (distChunkX > unloadRadius || distChunkZ > unloadRadius)
                 {
                     if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
+                        // Правильно удаляем все привязанные буферы, чтобы избежать утечек памяти (Memory Leak)
                         if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
+                        if (c.modelVBO_Pos != null) { c.modelVBO_Pos.Delete(); c.modelVBO_Pos = null; }
+                        if (c.modelVBO_UV != null) { c.modelVBO_UV.Delete(); c.modelVBO_UV = null; }
+                        if (c.modelVBO_Color != null) { c.modelVBO_Color.Delete(); c.modelVBO_Color = null; }
+                        if (c.modelVBO_Light != null) { c.modelVBO_Light.Delete(); c.modelVBO_Light = null; }
+                        if (c.modelIBO != null) { c.modelIBO.Delete(); c.modelIBO = null; }
+
+                        if (c.ssboSolid != -1) { GL.DeleteBuffer(c.ssboSolid); c.ssboSolid = -1; }
+                        if (c.ssboWater != -1) { GL.DeleteBuffer(c.ssboWater); c.ssboWater = -1; }
+                        if (c.iboSolid != null) { c.iboSolid.Delete(); c.iboSolid = null; }
+                        if (c.iboWater != null) { c.iboWater.Delete(); c.iboWater = null; }
                     }
                 }
             }
@@ -919,16 +930,15 @@ namespace EarthBound.World
             int bx = (int)MathF.Floor(pos.X + 0.5f);
             int by = (int)MathF.Floor(pos.Y + 0.5f);
             int bz = (int)MathF.Floor(pos.Z + 0.5f);
-            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
-            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
+            if (by < 0 || by >= Chunk.HEIGHT) return 0;
+
+            int cx = bx >> 4;
+            int cz = bz >> 4;
             Vector2i chunkCoord = new Vector2i(cx, cz);
 
-            // БЕЗОПАСНОЕ ПОЛУЧЕНИЕ (Исключает KeyNotFoundException)
             if (Chunks.TryGetValue(chunkCoord, out Chunk c))
             {
-                int lx = bx - (cx * Chunk.SIZE);
-                int lz = bz - (cz * Chunk.SIZE);
-                return c.GetBlockData(lx, by, lz);
+                return c.GetBlockData(bx & 15, by, bz & 15);
             }
             return 0;
         }
@@ -945,9 +955,12 @@ namespace EarthBound.World
         {
             if (Chunks.TryGetValue(coord, out Chunk c))
             {
-                if (!c.IsQueuedForRemesh) // Если он еще не в очереди
+                // ОПТИМИЗАЦИЯ: Не ремешим чанки, которые еще даже не освещены (они сами сремешатся в конвейере)
+                if (c.State < Chunk.ChunkState.Lit) return;
+
+                if (!c.IsQueuedForRemesh)
                 {
-                    c.IsQueuedForRemesh = true; // Ставим метку
+                    c.IsQueuedForRemesh = true;
                     chunksToRemesh.Enqueue(c);
                 }
             }
@@ -967,16 +980,15 @@ namespace EarthBound.World
             int bx = (int)MathF.Floor(pos.X + 0.5f);
             int by = (int)MathF.Floor(pos.Y + 0.5f);
             int bz = (int)MathF.Floor(pos.Z + 0.5f);
-            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
-            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
+            if (by < 0 || by >= Chunk.HEIGHT) return BlockType.AIR;
+
+            int cx = bx >> 4;
+            int cz = bz >> 4;
             Vector2i chunkCoord = new Vector2i(cx, cz);
 
-            // БЕЗОПАСНОЕ ПОЛУЧЕНИЕ (Исключает KeyNotFoundException)
             if (Chunks.TryGetValue(chunkCoord, out Chunk c))
             {
-                int lx = bx - (cx * Chunk.SIZE);
-                int lz = bz - (cz * Chunk.SIZE);
-                return c.GetBlockType(lx, by, lz);
+                return c.GetBlockType(bx & 15, by, bz & 15);
             }
             return BlockType.AIR;
         }
@@ -1266,12 +1278,17 @@ namespace EarthBound.World
         {
             if (y >= Chunk.HEIGHT) return 15;
             if (y < 0) return 0;
-            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
-            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
-            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
-            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
-            return Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c) ? c.GetSunLight(lx, y, lz) : 0;
+
+            int cx = x >> 4;
+            int cz = z >> 4;
+
+            if (Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c))
+            {
+                return c.GetSunLight(x & 15, y, z & 15);
+            }
+            return 0;
         }
+
         public void SetSunLight(int x, int y, int z, int val)
         {
             if (y >= Chunk.HEIGHT || y < 0) return;
@@ -1290,11 +1307,15 @@ namespace EarthBound.World
         public int GetBlockLight(int x, int y, int z)
         {
             if (y >= Chunk.HEIGHT || y < 0) return 0;
-            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
-            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
-            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
-            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
-            return Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c) ? c.GetBlockLight(lx, y, lz) : 0;
+
+            int cx = x >> 4;
+            int cz = z >> 4;
+
+            if (Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c))
+            {
+                return c.GetBlockLight(x & 15, y, z & 15);
+            }
+            return 0;
         }
 
         public void SetBlockLight(int x, int y, int z, int val)

@@ -225,19 +225,39 @@ namespace EarthBound.World.Blocks
             int sun0 = world.GetSunLight(nx, ny, nz);
             int blk0 = world.GetBlockLight(nx, ny, nz);
 
-            // Оптимизированная проверка без выделения памяти
+            int cxPos = (int)chunk.Position.X;
+            int czPos = (int)chunk.Position.Z;
+
+            // Оптимизированная проверка: читаем напрямую из чанка, если не вышли за его пределы
             bool IsSolidAt(int px, int py, int pz)
             {
+                if (py < 0 || py >= Chunk.HEIGHT) return false;
+                int lx = px - cxPos;
+                int lz = pz - czPos;
+                if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                {
+                    Block b = BlocksManager.GetBlock(chunk.GetBlockType(lx, py, lz));
+                    return b.Opacity > 0 && b.IsSolid;
+                }
                 if (!world.IsChunkLoaded(px, pz)) return false;
-                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
-                return b.Opacity > 0 && b.IsSolid;
+                Block bw = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
+                return bw.Opacity > 0 && bw.IsSolid;
             }
 
             int GetSmoothLight(int px, int py, int pz, int baseL, bool isSun)
             {
+                if (py < 0 || py >= Chunk.HEIGHT) return baseL;
+                int lx = px - cxPos;
+                int lz = pz - czPos;
+                if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                {
+                    Block b = BlocksManager.GetBlock(chunk.GetBlockType(lx, py, lz));
+                    if (b.Opacity == 15) return baseL;
+                    return isSun ? chunk.GetSunLight(lx, py, lz) : chunk.GetBlockLight(lx, py, lz);
+                }
                 if (!world.IsChunkLoaded(px, pz)) return baseL;
-                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
-                if (b.Opacity == 15) return baseL;
+                Block bw = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
+                if (bw.Opacity == 15) return baseL;
                 return isSun ? world.GetSunLight(px, py, pz) : world.GetBlockLight(px, py, pz);
             }
 
@@ -257,7 +277,6 @@ namespace EarthBound.World.Blocks
                 else if (nOff.Z != 0) { s1x = dx; s2y = dy; }
                 else { s1y = dy; s2z = dz; }
 
-                // Больше никаких new Vector3i в цикле!
                 int p1x = nx + s1x, p1y = ny + s1y, p1z = nz + s1z;
                 int p2x = nx + s2x, p2y = ny + s2y, p2z = nz + s2z;
                 int p3x = nx + s1x + s2x, p3y = ny + s1y + s2y, p3z = nz + s1z + s2z;
@@ -267,8 +286,6 @@ namespace EarthBound.World.Blocks
                 bool s3Solid = IsSolidAt(p3x, p3y, p3z);
 
                 int aoLevel = (s1Solid && s2Solid) ? 3 : ((s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0));
-
-                // Более мягкие тени (SC стиль)
                 float aoFactor = 1.0f - (aoLevel * 0.22f);
                 colors.Add(baseColor * aoFactor);
 

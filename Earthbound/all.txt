@@ -1189,6 +1189,8 @@ namespace EarthBound
                 // ВОЗВРАЩАЕМ ВЫВОД В КОНСОЛЬ
                 double avgUpdate = frames > 0 ? totalUpdateTimeMs / frames : 0;
                 double avgRender = frames > 0 ? totalRenderTimeMs / frames : 0;
+                // Записываем статистику в advanced_log.txt раз в 5 сек
+                EarthBound.Diagnostics.AdvancedProfiler.Update(fps, tps, camera.position);
                 Console.WriteLine($"[PERFORMANCE] FPS: {fps} | TPS: {tps} | Update: {avgUpdate:0.00}ms | Render(CPU): {avgRender:0.00}ms");
 
                 totalUpdateTimeMs = 0;
@@ -1232,6 +1234,11 @@ namespace EarthBound
                 }
 
                 notifSystem.Add("Dev", "Shaders recompiled + chunks rebuilt", NotifIcon.Success);
+            }
+            if (KeyboardState.IsKeyPressed(Keys.F12) && Settings.DevModeEnabled)
+            {
+                EarthBound.Diagnostics.AdvancedProfiler.Toggle();
+                notifSystem.Add("Dev", "Advanced Profiler " + (EarthBound.Diagnostics.AdvancedProfiler.IsRecording ? "STARTED" : "STOPPED"), NotifIcon.Warning);
             }
             // --- DEV MENU TOGGLE (F2) ---
             if (KeyboardState.IsKeyPressed(Keys.F2) && Settings.DevModeEnabled)
@@ -8374,6 +8381,92 @@ void main()
 }
 "
 
+START OF FILE "AdvancedProfiler.cs"
+stupid_Diagnostics\AdvancedProfiler.cs
+"
+﻿using System;
+using System.IO;
+using System.Diagnostics;
+using OpenTK.Mathematics;
+
+namespace EarthBound.Diagnostics
+{
+    public static class AdvancedProfiler
+    {
+        public static bool IsRecording = false;
+        private static StreamWriter writer;
+        private static Stopwatch fiveSecondTimer = new Stopwatch();
+
+        // Низкоуровневая статистика
+        public static long FacesEvaluated = 0;
+        public static long FacesDrawn = 0;
+        public static int ChunksMeshed = 0;
+        public static long MeshGenTimeMs = 0;
+
+        public static void Toggle()
+        {
+            IsRecording = !IsRecording;
+            if (IsRecording)
+            {
+                writer = new StreamWriter("advanced_log.txt", false);
+                writer.AutoFlush = true;
+                writer.WriteLine("=== ADVANCED PROFILING STARTED ===");
+                fiveSecondTimer.Restart();
+                ResetStats();
+            }
+            else
+            {
+                if (writer != null)
+                {
+                    writer.WriteLine("=== ADVANCED PROFILING STOPPED ===");
+                    writer.Close();
+                    writer = null;
+                }
+                fiveSecondTimer.Stop();
+            }
+        }
+
+        public static void ResetStats()
+        {
+            FacesEvaluated = 0;
+            FacesDrawn = 0;
+            ChunksMeshed = 0;
+            MeshGenTimeMs = 0;
+        }
+
+        public static void Update(int fps, int tps, Vector3 pos)
+        {
+            if (!IsRecording) return;
+
+            if (fiveSecondTimer.Elapsed.TotalSeconds >= 5.0)
+            {
+                writer.WriteLine($"\n[{DateTime.Now:HH:mm:ss}] FPS: {fps} | TPS: {tps} | XYZ: {pos.X:0.0} / {pos.Y:0.0} / {pos.Z:0.0}");
+                writer.WriteLine($"   [MEMORY/MESH] Chunks Remeshed: {ChunksMeshed} | Total Mesh Time: {MeshGenTimeMs}ms");
+                writer.WriteLine($"   [GEOMETRY] Faces Evaluated (Culling checks): {FacesEvaluated} | Faces Kept (Added to buffers): {FacesDrawn}");
+                writer.WriteLine("---------------------------------------------------");
+
+                ResetStats();
+                fiveSecondTimer.Restart();
+            }
+        }
+
+        public static void LogChunkStart(Vector2i coord)
+        {
+            if (!IsRecording) return;
+            writer.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Started building mesh for chunk {coord.X}, {coord.Y}");
+        }
+
+        public static void LogChunkEnd(Vector2i coord, long timeMs)
+        {
+            if (!IsRecording) return;
+            writer.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] Finished chunk {coord.X}, {coord.Y} in {timeMs}ms");
+            ChunksMeshed++;
+            MeshGenTimeMs += timeMs;
+        }
+    }
+}
+"
+
 START OF FILE "DevMenu.cs"
 UI\DevMenu.cs
 "
@@ -10556,6 +10649,12 @@ namespace EarthBound.World
 
         public void BuildMesh(WorldClass world)
         {
+            System.Diagnostics.Stopwatch sw = null;
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+            {
+                EarthBound.Diagnostics.AdvancedProfiler.LogChunkStart(this.Coord);
+                sw = System.Diagnostics.Stopwatch.StartNew();
+            }
             int minY = Chunk.HEIGHT, maxY = 0;
             for (int bx = 0; bx < SIZE; bx++)
                 for (int bz = 0; bz < SIZE; bz++)
@@ -10806,6 +10905,11 @@ namespace EarthBound.World
                 this.threadModelColors = new List<Vector3>(ts_modelColors);
                 this.threadModelLights = new List<Vector2>(ts_modelLights);
                 this.threadModelIndices = new List<uint>(ts_modelIndices);
+            }
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && sw != null)
+            {
+                sw.Stop();
+                EarthBound.Diagnostics.AdvancedProfiler.LogChunkEnd(this.Coord, sw.ElapsedMilliseconds);
             }
         }
 
@@ -14327,22 +14431,21 @@ namespace EarthBound.World
                 }
             }
         }
-        public byte GetBlockData(Vector3i pos) => GetBlockData(new Vector3(pos.X, pos.Y, pos.Z));
+        public byte GetBlockData(Vector3i pos) => GetBlockData(pos.X, pos.Y, pos.Z);
         public byte GetBlockData(Vector3 pos)
         {
             int bx = (int)MathF.Floor(pos.X + 0.5f);
             int by = (int)MathF.Floor(pos.Y + 0.5f);
             int bz = (int)MathF.Floor(pos.Z + 0.5f);
-            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
-            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
+            if (by < 0 || by >= Chunk.HEIGHT) return 0;
+
+            int cx = bx >> 4;
+            int cz = bz >> 4;
             Vector2i chunkCoord = new Vector2i(cx, cz);
 
-            // БЕЗОПАСНОЕ ПОЛУЧЕНИЕ (Исключает KeyNotFoundException)
             if (Chunks.TryGetValue(chunkCoord, out Chunk c))
             {
-                int lx = bx - (cx * Chunk.SIZE);
-                int lz = bz - (cz * Chunk.SIZE);
-                return c.GetBlockData(lx, by, lz);
+                return c.GetBlockData(bx & 15, by, bz & 15);
             }
             return 0;
         }
@@ -14359,9 +14462,12 @@ namespace EarthBound.World
         {
             if (Chunks.TryGetValue(coord, out Chunk c))
             {
-                if (!c.IsQueuedForRemesh) // Если он еще не в очереди
+                // ОПТИМИЗАЦИЯ: Не ремешим чанки, которые еще даже не освещены (они сами сремешатся в конвейере)
+                if (c.State < Chunk.ChunkState.Lit) return;
+
+                if (!c.IsQueuedForRemesh)
                 {
-                    c.IsQueuedForRemesh = true; // Ставим метку
+                    c.IsQueuedForRemesh = true;
                     chunksToRemesh.Enqueue(c);
                 }
             }
@@ -14381,16 +14487,15 @@ namespace EarthBound.World
             int bx = (int)MathF.Floor(pos.X + 0.5f);
             int by = (int)MathF.Floor(pos.Y + 0.5f);
             int bz = (int)MathF.Floor(pos.Z + 0.5f);
-            int cx = (int)MathF.Floor((float)bx / Chunk.SIZE);
-            int cz = (int)MathF.Floor((float)bz / Chunk.SIZE);
+            if (by < 0 || by >= Chunk.HEIGHT) return BlockType.AIR;
+
+            int cx = bx >> 4;
+            int cz = bz >> 4;
             Vector2i chunkCoord = new Vector2i(cx, cz);
 
-            // БЕЗОПАСНОЕ ПОЛУЧЕНИЕ (Исключает KeyNotFoundException)
             if (Chunks.TryGetValue(chunkCoord, out Chunk c))
             {
-                int lx = bx - (cx * Chunk.SIZE);
-                int lz = bz - (cz * Chunk.SIZE);
-                return c.GetBlockType(lx, by, lz);
+                return c.GetBlockType(bx & 15, by, bz & 15);
             }
             return BlockType.AIR;
         }
@@ -14430,7 +14535,6 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
-            // --- 1. BUILD AABB BUFFER FOR HZB CULLING ---
             int cullCount = 0;
             List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
@@ -14442,39 +14546,17 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
+                    // CPU Culling - работает моментально
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
-
-                    int idx = cullCount * 8;
-                    _aabbUploadBuffer[idx + 0] = chunk.Position.X;
-                    _aabbUploadBuffer[idx + 1] = minY;
-                    _aabbUploadBuffer[idx + 2] = chunk.Position.Z;
-                    _aabbUploadBuffer[idx + 3] = 1.0f;
-
-                    _aabbUploadBuffer[idx + 4] = chunk.Position.X + 16f;
-                    _aabbUploadBuffer[idx + 5] = maxY;
-                    _aabbUploadBuffer[idx + 6] = chunk.Position.Z + 16f;
-                    _aabbUploadBuffer[idx + 7] = 1.0f;
 
                     drawList.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // --- 2. DISPATCH HZB ---
-            if (cullCount > 0)
-            {
-                hzb.BindAABBBuffer();
-                GL.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 32, _aabbUploadBuffer);
-                hzb.DispatchCull(cullCount, viewProjection);
-
-                // --- 3. READBACK VISIBILITY ---
-                hzb.BindVisBuffer();
-                GL.GetBufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 4, _visBufferReadback);
-            }
-
-            // --- 4. RENDER VISIBLE BANDS ---
+            // РЕНДЕР БЕЗ ОЖИДАНИЯ GPU (HZB READBACK ОТКЛЮЧЕН РАДИ FPS)
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
@@ -14482,8 +14564,6 @@ namespace EarthBound.World
 
             for (int i = 0; i < cullCount; i++)
             {
-                if (_visBufferReadback[i] == 0) continue; // HZB Occluded!
-
                 var item = drawList[i];
                 if (currentBound != item.chunk)
                 {
@@ -14495,6 +14575,7 @@ namespace EarthBound.World
                 GL.DrawElements(PrimitiveType.Triangles, currentBound.SolidBandCounts[item.band], DrawElementsType.UnsignedInt, currentBound.SolidBandOffsets[item.band]);
             }
         }
+
         public void RenderTransparent(ShaderProgram shader, Matrix4 viewProjection, Vector3 camPos, TextureArray array, HZBManager hzb)
         {
             viewFrustum.Update(viewProjection);
@@ -14520,14 +14601,13 @@ namespace EarthBound.World
                 visibleChunks.Add(c);
             }
 
-            // Сортировка от дальних к ближним (Back-to-Front) для правильной прозрачности воды
+            // Сортировка от дальних к ближним (Back-to-Front)
             visibleChunks.Sort((a, b) => {
                 float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
                 return dB.CompareTo(dA);
             });
 
-            // --- 1. BUILD AABB BUFFER FOR HZB CULLING ---
             int cullCount = 0;
             List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
@@ -14539,39 +14619,17 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
+                    // CPU Culling
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
-
-                    int idx = cullCount * 8;
-                    _aabbUploadBuffer[idx + 0] = chunk.Position.X;
-                    _aabbUploadBuffer[idx + 1] = minY;
-                    _aabbUploadBuffer[idx + 2] = chunk.Position.Z;
-                    _aabbUploadBuffer[idx + 3] = 1.0f;
-
-                    _aabbUploadBuffer[idx + 4] = chunk.Position.X + 16f;
-                    _aabbUploadBuffer[idx + 5] = maxY;
-                    _aabbUploadBuffer[idx + 6] = chunk.Position.Z + 16f;
-                    _aabbUploadBuffer[idx + 7] = 1.0f;
 
                     drawList.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // --- 2. DISPATCH HZB ---
-            if (cullCount > 0)
-            {
-                hzb.BindAABBBuffer();
-                GL.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 32, _aabbUploadBuffer);
-                hzb.DispatchCull(cullCount, viewProjection);
-
-                // --- 3. READBACK VISIBILITY ---
-                hzb.BindVisBuffer();
-                GL.GetBufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, cullCount * 4, _visBufferReadback);
-            }
-
-            // --- 4. RENDER VISIBLE WATER BANDS ---
+            // РЕНДЕР ВОДЫ БЕЗ HZB READBACK
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
@@ -14579,8 +14637,6 @@ namespace EarthBound.World
 
             for (int i = 0; i < cullCount; i++)
             {
-                if (_visBufferReadback[i] == 0) continue; // Вода за горой отсечена HZB!
-
                 var item = drawList[i];
                 if (currentBound != item.chunk)
                 {
@@ -14594,7 +14650,7 @@ namespace EarthBound.World
             }
 
             GL.BindVertexArray(0);
-        }
+        }   
 
         public void Explode(Vector3i center)
         {
@@ -14729,12 +14785,17 @@ namespace EarthBound.World
         {
             if (y >= Chunk.HEIGHT) return 15;
             if (y < 0) return 0;
-            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
-            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
-            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
-            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
-            return Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c) ? c.GetSunLight(lx, y, lz) : 0;
+
+            int cx = x >> 4;
+            int cz = z >> 4;
+
+            if (Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c))
+            {
+                return c.GetSunLight(x & 15, y, z & 15);
+            }
+            return 0;
         }
+
         public void SetSunLight(int x, int y, int z, int val)
         {
             if (y >= Chunk.HEIGHT || y < 0) return;
@@ -14753,11 +14814,15 @@ namespace EarthBound.World
         public int GetBlockLight(int x, int y, int z)
         {
             if (y >= Chunk.HEIGHT || y < 0) return 0;
-            int cx = (int)Math.Floor((float)x / Chunk.SIZE);
-            int cz = (int)Math.Floor((float)z / Chunk.SIZE);
-            int lx = x - cx * Chunk.SIZE; if (lx < 0) lx += Chunk.SIZE;
-            int lz = z - cz * Chunk.SIZE; if (lz < 0) lz += Chunk.SIZE;
-            return Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c) ? c.GetBlockLight(lx, y, lz) : 0;
+
+            int cx = x >> 4;
+            int cz = z >> 4;
+
+            if (Chunks.TryGetValue(new Vector2i(cx, cz), out Chunk c))
+            {
+                return c.GetBlockLight(x & 15, y, z & 15);
+            }
+            return 0;
         }
 
         public void SetBlockLight(int x, int y, int z, int val)
@@ -15113,6 +15178,9 @@ namespace EarthBound.World.Blocks
             List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
             Chunk chunk, WorldClass world)
         {
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+                System.Threading.Interlocked.Increment(ref EarthBound.Diagnostics.AdvancedProfiler.FacesEvaluated);
+
             int nx = localPos.X + neighborOffset.X;
             int ny = localPos.Y + neighborOffset.Y;
             int nz = localPos.Z + neighborOffset.Z;
@@ -15130,8 +15198,6 @@ namespace EarthBound.World.Blocks
 
                 if (!world.IsChunkLoaded(checkX, checkZ))
                 {
-                    // ФИКС ДЫР НА ГРАНИЦАХ: Если соседний чанк не загружен, 
-                    // притворяемся, что там Воздух, чтобы движок ОБЯЗАТЕЛЬНО нарисовал стену!
                     neighborBlock = BlocksManager.GetBlock(BlockType.AIR);
                 }
                 else
@@ -15143,7 +15209,12 @@ namespace EarthBound.World.Blocks
             }
 
             if (ShouldDrawFace(neighborBlock))
+            {
+                if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+                    System.Threading.Interlocked.Increment(ref EarthBound.Diagnostics.AdvancedProfiler.FacesDrawn);
+
                 AddFaceGeometry(face, worldPos, verts, uvs, colors, lights, chunk, localPos, world, neighborOffset);
+            }
         }
 
         protected virtual bool ShouldDrawFace(Block neighbor)
@@ -15181,19 +15252,39 @@ namespace EarthBound.World.Blocks
             int sun0 = world.GetSunLight(nx, ny, nz);
             int blk0 = world.GetBlockLight(nx, ny, nz);
 
-            // Оптимизированная проверка без выделения памяти
+            int cxPos = (int)chunk.Position.X;
+            int czPos = (int)chunk.Position.Z;
+
+            // Оптимизированная проверка: читаем напрямую из чанка, если не вышли за его пределы
             bool IsSolidAt(int px, int py, int pz)
             {
+                if (py < 0 || py >= Chunk.HEIGHT) return false;
+                int lx = px - cxPos;
+                int lz = pz - czPos;
+                if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                {
+                    Block b = BlocksManager.GetBlock(chunk.GetBlockType(lx, py, lz));
+                    return b.Opacity > 0 && b.IsSolid;
+                }
                 if (!world.IsChunkLoaded(px, pz)) return false;
-                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
-                return b.Opacity > 0 && b.IsSolid;
+                Block bw = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
+                return bw.Opacity > 0 && bw.IsSolid;
             }
 
             int GetSmoothLight(int px, int py, int pz, int baseL, bool isSun)
             {
+                if (py < 0 || py >= Chunk.HEIGHT) return baseL;
+                int lx = px - cxPos;
+                int lz = pz - czPos;
+                if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                {
+                    Block b = BlocksManager.GetBlock(chunk.GetBlockType(lx, py, lz));
+                    if (b.Opacity == 15) return baseL;
+                    return isSun ? chunk.GetSunLight(lx, py, lz) : chunk.GetBlockLight(lx, py, lz);
+                }
                 if (!world.IsChunkLoaded(px, pz)) return baseL;
-                Block b = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
-                if (b.Opacity == 15) return baseL;
+                Block bw = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
+                if (bw.Opacity == 15) return baseL;
                 return isSun ? world.GetSunLight(px, py, pz) : world.GetBlockLight(px, py, pz);
             }
 
@@ -15213,7 +15304,6 @@ namespace EarthBound.World.Blocks
                 else if (nOff.Z != 0) { s1x = dx; s2y = dy; }
                 else { s1y = dy; s2z = dz; }
 
-                // Больше никаких new Vector3i в цикле!
                 int p1x = nx + s1x, p1y = ny + s1y, p1z = nz + s1z;
                 int p2x = nx + s2x, p2y = ny + s2y, p2z = nz + s2z;
                 int p3x = nx + s1x + s2x, p3y = ny + s1y + s2y, p3z = nz + s1z + s2z;
@@ -15223,8 +15313,6 @@ namespace EarthBound.World.Blocks
                 bool s3Solid = IsSolidAt(p3x, p3y, p3z);
 
                 int aoLevel = (s1Solid && s2Solid) ? 3 : ((s1Solid ? 1 : 0) + (s2Solid ? 1 : 0) + (s3Solid ? 1 : 0));
-
-                // Более мягкие тени (SC стиль)
                 float aoFactor = 1.0f - (aoLevel * 0.22f);
                 colors.Add(baseColor * aoFactor);
 
