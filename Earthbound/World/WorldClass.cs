@@ -283,14 +283,22 @@ namespace EarthBound.World
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
             // ─── 1. UPLOAD (главный поток → GPU) ────────────────────────────────
-            // Грузим до 8 чанков за кадр
             int uploadedThisFrame = 0;
+            System.Diagnostics.Stopwatch uploadSw = null;
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
+
             while (uploadedThisFrame < 8 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);
                 readyChunk.State = Chunk.ChunkState.Ready;
-
                 uploadedThisFrame++;
+            }
+
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && uploadSw != null)
+            {
+                uploadSw.Stop();
+                EarthBound.Diagnostics.AdvancedProfiler.UploadTimeMs += uploadSw.Elapsed.TotalMilliseconds;
+                EarthBound.Diagnostics.AdvancedProfiler.UploadsCount += uploadedThisFrame;
             }
 
             // ─── 2. РЕМЕШ ИЗМЕНЁННЫХ ЧАНКОВ ─────────────────────────────────────
@@ -390,10 +398,19 @@ namespace EarthBound.World
                             return;
                         }
 
+                        System.Diagnostics.Stopwatch genSw = null;
+                        if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) genSw = System.Diagnostics.Stopwatch.StartNew();
+
                         // Стадия 1: Empty → Generated
                         Chunk c = new Chunk(captured);
                         c.GenerateBlocks(this);
                         c.State = Chunk.ChunkState.Generated;
+
+                        if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && genSw != null)
+                        {
+                            EarthBound.Diagnostics.AdvancedProfiler.TerrainGenTimeMs += genSw.Elapsed.TotalMilliseconds;
+                            genSw.Restart();
+                        }
 
                         if (!Chunks.TryAdd(captured, c))
                         {
@@ -410,7 +427,13 @@ namespace EarthBound.World
                         if (Chunks.ContainsKey(new Vector2i(captured.X, captured.Y - 1))) UpdateBorderLight(captured, new Vector2i(0, -1));
                         c.State = Chunk.ChunkState.Lit;
 
-                        // Соседи на ремеш — они теперь видят нас
+                        if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && genSw != null)
+                        {
+                            genSw.Stop();
+                            EarthBound.Diagnostics.AdvancedProfiler.LightCalcTimeMs += genSw.Elapsed.TotalMilliseconds;
+                        }
+
+                        // Соседи на ремеш
                         QueueUpdate(new Vector2i(captured.X + 1, captured.Y));
                         QueueUpdate(new Vector2i(captured.X - 1, captured.Y));
                         QueueUpdate(new Vector2i(captured.X, captured.Y + 1));
@@ -430,9 +453,9 @@ namespace EarthBound.World
                 });
             }
 
-            // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
-            // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
-            _unloadThrottleFrame++;
+                // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
+                // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
+                _unloadThrottleFrame++;
             if (_unloadThrottleFrame < 60) return;
             _unloadThrottleFrame = 0;
 
@@ -1046,6 +1069,9 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
+            System.Diagnostics.Stopwatch cullSw = null;
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) cullSw = System.Diagnostics.Stopwatch.StartNew();
+
             _visibleSolid.Clear();
             foreach (var kvp in Chunks)
             {
@@ -1067,7 +1093,12 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
-            // RenderSolid — замени цикл построения _drawListSolid:
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && cullSw != null)
+            {
+                cullSw.Stop();
+                EarthBound.Diagnostics.AdvancedProfiler.CullingTimeMs += cullSw.Elapsed.TotalMilliseconds;
+            }
+
             _drawListSolid.Clear();
             bool cullLimitReached = false;
             int cullCount = 0;
