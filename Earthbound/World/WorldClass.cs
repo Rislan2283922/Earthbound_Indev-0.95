@@ -38,6 +38,8 @@ namespace EarthBound.World
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private float lavaTimer = 0.0f;
+        public List<Chunk> ActiveChunksList = new List<Chunk>(1024);
+
         // 2. Потокобезопасные очереди для полной фоновой работы (СТАРЫЕ QUEUE УДАЛЕНЫ)
         private ConcurrentQueue<Vector2i> chunksToGenerate = new ConcurrentQueue<Vector2i>();
         private ConcurrentDictionary<Vector2i, byte> chunksBeingProcessed = new ConcurrentDictionary<Vector2i, byte>();
@@ -309,6 +311,7 @@ namespace EarthBound.World
             {
                 readyChunk.UploadIncremental(this, 16);
                 readyChunk.State = Chunk.ChunkState.Ready;
+                if (!ActiveChunksList.Contains(readyChunk)) ActiveChunksList.Add(readyChunk);
                 uploadedThisFrame++;
             }
 
@@ -482,6 +485,7 @@ namespace EarthBound.World
                 {
                     if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
+                        ActiveChunksList.Remove(c);
                         c.modelVAO?.Delete(); c.modelVAO = null;
                         c.modelVBO_Pos?.Delete(); c.modelVBO_Pos = null;
                         c.modelVBO_UV?.Delete(); c.modelVBO_UV = null;
@@ -545,15 +549,15 @@ namespace EarthBound.World
             if (fireAnimTimer > 0.2f)
             {
                 fireAnimTimer = 0;
-                foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
+                foreach (var c in ActiveChunksList) if (c.HasFire) QueueUpdate(c.Coord);
             }
 
-            // Обновляем список чанков только 1 раз в секунду, а не 20!
+            // Обновляем список ключей только 1 раз в секунду, чтобы не мучить процессор
             _tickKeyCacheTimer++;
             if (_tickKeyCacheTimer > 20 || _cachedChunkKeys.Count == 0)
             {
                 _cachedChunkKeys.Clear();
-                _cachedChunkKeys.AddRange(Chunks.Keys);
+                for (int i = 0; i < ActiveChunksList.Count; i++) _cachedChunkKeys.Add(ActiveChunksList[i].Coord);
                 _tickKeyCacheTimer = 0;
             }
 
@@ -1102,9 +1106,8 @@ namespace EarthBound.World
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) cullSw = System.Diagnostics.Stopwatch.StartNew();
 
             _visibleSolid.Clear();
-            foreach (var kvp in Chunks)
+            foreach (var chunk in ActiveChunksList)
             {
-                Chunk chunk = kvp.Value;
                 if (chunk.State != Chunk.ChunkState.Ready || !chunk.HasSolidMesh || chunk.ssboSolid == -1) continue;
 
                 float dx = camPos.X - (chunk.Position.X + 8f);
@@ -1186,9 +1189,8 @@ namespace EarthBound.World
             maxDistSq *= maxDistSq;
 
             _visibleTransparent.Clear();
-            foreach (var kvp in Chunks)
+            foreach (var c in ActiveChunksList)
             {
-                Chunk c = kvp.Value;
                 if (c.State != Chunk.ChunkState.Ready || !c.HasWaterMesh || c.ssboWater == -1) continue;
 
                 float dx = camPos.X - (c.Position.X + 8f);
