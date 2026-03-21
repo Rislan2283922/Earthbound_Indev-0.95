@@ -39,6 +39,7 @@ namespace EarthBound
     {
         private const string GAME_VERSION = "Earthbound Indev 0.90";
         ShaderProgram shader;
+        ShaderProgram solidShader;
         Camera camera;
         Camera debugCamera;
         bool isDebugCam = false;
@@ -432,6 +433,7 @@ namespace EarthBound
 
             shader = new ShaderProgram("Default.vert", "Default.frag");
             cloudShader = new ShaderProgram("Clouds.vert", "Clouds.frag");
+            solidShader = new ShaderProgram("Default.vert", "Solid.frag");
 
             uiRenderer = new UIRenderer(Size.X, Size.Y);
             textRenderer = new TextRenderer(Size.X, Size.Y);
@@ -583,6 +585,8 @@ namespace EarthBound
                 shader.Reload("Default.vert", "Default.frag");
                 cloudShader.Reload("Clouds.vert", "Clouds.frag");
                 weatherShader.Reload("Weather.vert", "Weather.frag");
+                solidShader.Reload("Default.vert", "Solid.frag");
+
                 // Сбрасываем кеш локаций в WorldClass
                 world?.ResetUniformCache();
 
@@ -2180,6 +2184,18 @@ namespace EarthBound
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "view"), true, ref view);
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "projection"), true, ref projection);
+
+            solidShader.Bind();
+            GL.UniformMatrix4(GL.GetUniformLocation(solidShader.ID, "model"), true, ref model);
+            GL.UniformMatrix4(GL.GetUniformLocation(solidShader.ID, "view"), true, ref view);
+            GL.UniformMatrix4(GL.GetUniformLocation(solidShader.ID, "projection"), true, ref projection);
+
+            GL.Uniform3(GL.GetUniformLocation(solidShader.ID, "fogColor"), finalFogColor);
+            GL.Uniform1(GL.GetUniformLocation(solidShader.ID, "fogDensity"), baseFog);
+            GL.Uniform3(GL.GetUniformLocation(solidShader.ID, "globalLight"), globalLight);
+            GL.Uniform1(GL.GetUniformLocation(solidShader.ID, "eyeAdaptation"), eyeAdaptation);
+            GL.Uniform4(GL.GetUniformLocation(solidShader.ID, "overlayColor"), new Vector4(1, 0, 0, flash));
+            shader.Bind();
             // тут удалено 4 строки хз зач
 
 
@@ -2189,9 +2205,13 @@ namespace EarthBound
 
                 GL.Disable(EnableCap.Blend);
 
-                // Enable SSBO mode for solid chunks
-                GL.Uniform1(GL.GetUniformLocation(shader.ID, "useSSBO"), 1);
-                world.RenderSolid(shader, cullViewProj, camera.position, globalTextureArray, hzbManager); // Считаем от ТЕЛА!
+                // Рендер сплошных блоков ультра-быстрым шейдером без discard
+                solidShader.Bind();
+                GL.Uniform1(GL.GetUniformLocation(solidShader.ID, "useSSBO"), 1);
+                world.RenderSolid(solidShader, cullViewProj, camera.position, globalTextureArray, hzbManager);
+
+                // Возвращаем старый шейдер для прозрачных блоков (воды), сущностей и UI
+                shader.Bind();
 
                 // --- WIREFRAME OVERLAY (F5) ---
                 if (showWireframe)

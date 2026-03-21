@@ -651,15 +651,18 @@ namespace EarthBound.World
 
         // --- WRAPPERS (ПОТОКОБЕЗОПАСНЫЕ) ---
         [ThreadStatic] private static FastNoiseLite _noise2D_2oct;
-        [ThreadStatic] private static FastNoiseLite _noise2D_3oct;
-        [ThreadStatic] private static FastNoiseLite _noise2D_4oct;
+        [ThreadStatic] private static FastNoiseLite _noise2D_3oct; [ThreadStatic] private static FastNoiseLite _noise2D_4oct;
         [ThreadStatic] private static FastNoiseLite _noise3D_1oct;
         [ThreadStatic] private static FastNoiseLite _noise3D_2oct;
         [ThreadStatic] private static bool _noisesInitialized;
 
+        // <-- ДОБАВЛЯЕМ ПАМЯТЬ СИДА ДЛЯ ПОТОКА -->
+        [ThreadStatic] private static int _currentThreadSeed = -1; 
+
         private void EnsureNoises()
         {
-            if (_noisesInitialized) return;
+            // Теперь мы проверяем, не остался ли в этом потоке мусор от ПРОШЛОГО мира!
+            if (_noisesInitialized && _currentThreadSeed == m_seed) return;
 
             _noise2D_2oct = new FastNoiseLite(m_seed);
             _noise2D_2oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
@@ -686,6 +689,7 @@ namespace EarthBound.World
             _noise3D_2oct.SetFractalType(FastNoiseLite.FractalType.FBm);
             _noise3D_2oct.SetFractalOctaves(2);
 
+            _currentThreadSeed = m_seed; // <-- Запоминаем, с каким сидом работает поток
             _noisesInitialized = true;
         }
 

@@ -5393,6 +5393,7 @@ namespace EarthBound.Graphics
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID);
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Count * sizeof(uint), data.ToArray(), BufferUsageHint.StaticDraw);
         }
+
         public void Bind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID); }
         public void Unbind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0); }
         public void Delete() { GL.DeleteBuffer(ID); }
@@ -5402,7 +5403,17 @@ namespace EarthBound.Graphics
             var arr = data.ToArray();
             GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), arr, BufferUsageHint.DynamicDraw);
         }
-
+        public IBO(uint[] data)
+        {
+            ID = GL.GenBuffer();
+            GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID);
+            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
+        }
+        public void UpdateData(uint[] data)
+        {
+            Bind();
+            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
+        }
     }
 }
 
@@ -10931,8 +10942,8 @@ namespace EarthBound.World
                         solidVertexData.Length * sizeof(uint), solidVertexData,
                         BufferUsageHint.DynamicDraw);
 
-                    if (iboSolid == null) iboSolid = new IBO(new List<uint>(solidIndexData));
-                    else iboSolid.UpdateData(new List<uint>(solidIndexData));
+                    if (iboSolid == null) iboSolid = new IBO(solidIndexData);
+                    else iboSolid.UpdateData(solidIndexData);
                     SolidIndexCount = solidIndexData.Length;
                 }
                 else
@@ -10950,8 +10961,8 @@ namespace EarthBound.World
                         waterVertexData.Length * sizeof(uint), waterVertexData,
                         BufferUsageHint.DynamicDraw);
 
-                    if (iboWater == null) iboWater = new IBO(new List<uint>(waterIndexData));
-                    else iboWater.UpdateData(new List<uint>(waterIndexData));
+                    if (iboWater == null) iboWater = new IBO(waterIndexData);
+                    else iboWater.UpdateData(waterIndexData);
                     WaterIndexCount = waterIndexData.Length;
                 }
                 else
@@ -12565,13 +12576,6 @@ namespace EarthBound.World
         [ThreadStatic]
         private static FastNoiseLite _threadNoise;
 
-        private FastNoiseLite GetSafeNoise()
-        {
-            if (_threadNoise == null) _threadNoise = new FastNoiseLite(m_seed);
-            _threadNoise.SetSeed(m_seed);
-            return _threadNoise;
-        }
-
         // Константы из Survivalcraft (Оригинальные значения)
         public const int OceanLevel = 64;
         private const float TGDensityBias = 57f;
@@ -12868,6 +12872,16 @@ namespace EarthBound.World
             int chunkX = (int)chunk.Position.X;
             int chunkZ = (int)chunk.Position.Z;
 
+            // Кешируем temp/hum для всех 256 колонок чанка заранее
+            float[,] tempCache = new float[Chunk.SIZE, Chunk.SIZE];
+            float[,] humCache = new float[Chunk.SIZE, Chunk.SIZE];
+            for (int x = 0; x < Chunk.SIZE; x++)
+                for (int z = 0; z < Chunk.SIZE; z++)
+                {
+                    tempCache[x, z] = GetTemperature(chunkX + x, chunkZ + z);
+                    humCache[x, z] = GetHumidity(chunkX + x, chunkZ + z);
+                }
+
             for (int x = 0; x < Chunk.SIZE; x++)
             {
                 for (int z = 0; z < Chunk.SIZE; z++)
@@ -12875,12 +12889,14 @@ namespace EarthBound.World
                     int wx = chunkX + x;
                     int wz = chunkZ + z;
 
-                    float temp = GetTemperature(wx, wz);
-                    float hum = GetHumidity(wx, wz);
+                    float temp = tempCache[x, z];
+                    float hum = humCache[x, z];
 
                     // Ищем верхний камень
+                    int approxSurface = (int)CalculateHeightSC(wx, wz) + 10;
+                    if (approxSurface >= Chunk.HEIGHT) approxSurface = Chunk.HEIGHT - 1;
                     int surfaceY = -1;
-                    for (int y = Chunk.HEIGHT - 1; y >= 0; y--)
+                    for (int y = approxSurface; y >= 0; y--)
                     {
                         BlockType t = chunk.GetBlockType(x, y, z);
                         if (t != BlockType.AIR && t != BlockType.WATER)
@@ -13197,37 +13213,68 @@ namespace EarthBound.World
             return m_oceanCorner.Y + 100f * GetNoise(0f, x, 0.005f, 4);
         }
 
-        // --- WRAPPERS ---
         // --- WRAPPERS (ПОТОКОБЕЗОПАСНЫЕ) ---
-        private float GetNoise(float x, float z, float freq, int octaves)
+        [ThreadStatic] private static FastNoiseLite _noise2D_2oct;
+        [ThreadStatic] private static FastNoiseLite _noise2D_3oct;
+        [ThreadStatic] private static FastNoiseLite _noise2D_4oct;
+        [ThreadStatic] private static FastNoiseLite _noise3D_1oct;
+        [ThreadStatic] private static FastNoiseLite _noise3D_2oct;
+        [ThreadStatic] private static bool _noisesInitialized;
+
+        private void EnsureNoises()
         {
-            var noise = GetSafeNoise(); // Берем личный шум ядра
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(freq);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(octaves);
-            return (noise.GetNoise(x, z) + 1f) * 0.5f;
+            if (_noisesInitialized) return;
+
+            _noise2D_2oct = new FastNoiseLite(m_seed);
+            _noise2D_2oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise2D_2oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise2D_2oct.SetFractalOctaves(2);
+
+            _noise2D_3oct = new FastNoiseLite(m_seed);
+            _noise2D_3oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise2D_3oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise2D_3oct.SetFractalOctaves(3);
+
+            _noise2D_4oct = new FastNoiseLite(m_seed);
+            _noise2D_4oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise2D_4oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise2D_4oct.SetFractalOctaves(4);
+
+            _noise3D_1oct = new FastNoiseLite(m_seed);
+            _noise3D_1oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise3D_1oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise3D_1oct.SetFractalOctaves(1);
+
+            _noise3D_2oct = new FastNoiseLite(m_seed);
+            _noise3D_2oct.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+            _noise3D_2oct.SetFractalType(FastNoiseLite.FractalType.FBm);
+            _noise3D_2oct.SetFractalOctaves(2);
+
+            _noisesInitialized = true;
         }
 
-        // Возвращает от -1 до 1
+        private float GetNoise(float x, float z, float freq, int octaves)
+        {
+            EnsureNoises();
+            var n = octaves <= 2 ? _noise2D_2oct : (octaves <= 3 ? _noise2D_3oct : _noise2D_4oct);
+            n.SetFrequency(freq);
+            return (n.GetNoise(x, z) + 1f) * 0.5f;
+        }
+
         private float GetNoiseSC(float x, float z, float freq, int octaves)
         {
-            var noise = GetSafeNoise();
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(freq);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(octaves);
-            return noise.GetNoise(x, z);
+            EnsureNoises();
+            var n = octaves <= 2 ? _noise2D_2oct : (octaves <= 3 ? _noise2D_3oct : _noise2D_4oct);
+            n.SetFrequency(freq);
+            return n.GetNoise(x, z);
         }
 
         private float GetNoise3D(float x, float y, float z, float freq, int octaves)
         {
-            var noise = GetSafeNoise();
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFrequency(freq);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(octaves);
-            return (noise.GetNoise(x, y, z) + 1f) * 0.5f;
+            EnsureNoises();
+            var n = octaves <= 1 ? _noise3D_1oct : _noise3D_2oct;
+            n.SetFrequency(freq);
+            return (n.GetNoise(x, y, z) + 1f) * 0.5f;
         }
 
         // --- ГЕНЕРАЦИЯ РУД ---
@@ -13560,6 +13607,14 @@ namespace EarthBound.World
         private ConcurrentQueue<Chunk> chunksToRemesh = new ConcurrentQueue<Chunk>();
         // OPTIMISM
         private List<Chunk> _visibleSolid = new List<Chunk>(256);
+        // --- Reusable render lists (no per-frame allocs) ---
+        private readonly List<Chunk> _visibleTransparent = new List<Chunk>(256);
+        private readonly List<(Chunk chunk, int band)> _drawListSolid = new List<(Chunk, int)>(4096);
+        private readonly List<(Chunk chunk, int band)> _drawListWater = new List<(Chunk, int)>(1024);
+        // --- Reusable missing-chunks list ---
+        private readonly List<Vector2i> _missingChunks = new List<Vector2i>(512);
+        // --- Upload time budget (ms) ---
+        private const float UPLOAD_BUDGET_MS = 2.5f;
 
         // 3. Лимит потоков
         private int activeMeshTasks = 0;
@@ -13784,42 +13839,36 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // 1. Загрузка в видеокарту (Быстрее!)
-            int uploadsThisFrame = 0;
-            while (uploadsThisFrame < 5 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            // 1. Загрузка в видеокарту с бюджетом по времени
+            var uploadSw = System.Diagnostics.Stopwatch.StartNew();
+            while (uploadSw.Elapsed.TotalMilliseconds < UPLOAD_BUDGET_MS && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadBuffers(this);
                 readyChunk.State = Chunk.ChunkState.Ready;
-                uploadsThisFrame++;
             }
 
             // 2. ПОИСК НОВЫХ ЧАНКОВ (Быстрая спираль)
             // Ищем только если очередь почти пуста, чтобы не сканировать мир каждый кадр
             if (chunksToGenerate.Count < 5)
             {
-                List<Vector2i> missing = new List<Vector2i>();
+                _missingChunks.Clear();
                 for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
-                {
                     for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                     {
                         Vector2i coord = new Vector2i(x, z);
                         if (!Chunks.ContainsKey(coord) && !chunksBeingProcessed.ContainsKey(coord))
-                        {
-                            missing.Add(coord);
-                        }
+                            _missingChunks.Add(coord);
                     }
-                }
 
-                // Сортировка по дистанции (спираль из центра наружу)
-                if (missing.Count > 0)
+                if (_missingChunks.Count > 0)
                 {
-                    missing.Sort((a, b) => {
+                    _missingChunks.Sort((a, b) => {
                         int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
                         int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
                         return distA.CompareTo(distB);
                     });
 
-                    foreach (var coord in missing)
+                    foreach (var coord in _missingChunks)
                     {
                         chunksBeingProcessed.TryAdd(coord, 1);
                         chunksToGenerate.Enqueue(coord);
@@ -14551,8 +14600,8 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
+            _drawListSolid.Clear();
             int cullCount = 0;
-            List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
             foreach (var chunk in _visibleSolid)
             {
@@ -14562,25 +14611,22 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    // CPU Culling - работает моментально
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
 
-                    drawList.Add((chunk, band));
+                    _drawListSolid.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // РЕНДЕР БЕЗ ОЖИДАНИЯ GPU (HZB READBACK ОТКЛЮЧЕН РАДИ FPS)
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
             Chunk currentBound = null;
-
             for (int i = 0; i < cullCount; i++)
             {
-                var item = drawList[i];
+                var item = _drawListSolid[i];
                 if (currentBound != item.chunk)
                 {
                     currentBound = item.chunk;
@@ -14603,7 +14649,7 @@ namespace EarthBound.World
             float maxDistSq = (Settings.RenderDistance * Chunk.SIZE) + 16f;
             maxDistSq *= maxDistSq;
 
-            List<Chunk> visibleChunks = new List<Chunk>();
+            _visibleTransparent.Clear();
             foreach (var kvp in Chunks)
             {
                 Chunk c = kvp.Value;
@@ -14614,20 +14660,19 @@ namespace EarthBound.World
                 if (dx * dx + dz * dz > maxDistSq) continue;
                 if (!viewFrustum.Intersects(c.AABB)) continue;
 
-                visibleChunks.Add(c);
+                _visibleTransparent.Add(c);
             }
 
-            // Сортировка от дальних к ближним (Back-to-Front)
-            visibleChunks.Sort((a, b) => {
+            _visibleTransparent.Sort((a, b) => {
                 float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
                 float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
                 return dB.CompareTo(dA);
             });
 
+            _drawListWater.Clear();
             int cullCount = 0;
-            List<(Chunk chunk, int band)> drawList = new List<(Chunk, int)>(HZBManager.MAX_CULL_COUNT);
 
-            foreach (var chunk in visibleChunks)
+            foreach (var chunk in _visibleTransparent)
             {
                 for (int band = 0; band < 16; band++)
                 {
@@ -14635,25 +14680,22 @@ namespace EarthBound.World
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    // CPU Culling
                     if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
                     if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
 
-                    drawList.Add((chunk, band));
+                    _drawListWater.Add((chunk, band));
                     cullCount++;
                 }
             }
 
-            // РЕНДЕР ВОДЫ БЕЗ HZB READBACK
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
 
             Chunk currentBound = null;
-
             for (int i = 0; i < cullCount; i++)
             {
-                var item = drawList[i];
+                var item = _drawListWater[i];
                 if (currentBound != item.chunk)
                 {
                     currentBound = item.chunk;
@@ -14661,12 +14703,11 @@ namespace EarthBound.World
                     GL.Uniform3(_chunkPosLocWater, currentBound.Position);
                     currentBound.iboWater.Bind();
                 }
-
                 GL.DrawElements(PrimitiveType.Triangles, currentBound.WaterBandCounts[item.band], DrawElementsType.UnsignedInt, currentBound.WaterBandOffsets[item.band]);
             }
 
             GL.BindVertexArray(0);
-        }   
+        }
 
         public void Explode(Vector3i center)
         {
