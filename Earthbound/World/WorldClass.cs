@@ -54,10 +54,11 @@ namespace EarthBound.World
         // --- Upload time budget (ms) ---
         private const float UPLOAD_BUDGET_MS = 2.5f;
 
-        // 3. Лимит потоков
-        private int activeMeshTasks = 0;
-        // Динамически вычисляем потоки: берем все ядра компа минус 1 (чтобы не повесить Windows)
-        private int MAX_MESH_TASKS = Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
+        // 3. Лимит потоков (РАЗДЕЛЕННЫЕ)
+        private int activeGenTasks = 0;
+        private int activeRemeshTasks = 0;
+        private int MAX_GEN_TASKS = Math.Max(1, Environment.ProcessorCount / 2);
+        private int MAX_REMESH_TASKS = Math.Max(1, Environment.ProcessorCount / 2);
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -229,7 +230,6 @@ namespace EarthBound.World
         private void UpdateBorderLight(Vector2i center, Vector2i dir)
         {
             Vector2i neighborCoord = center + dir;
-            // Используем TryGetValue для потокобезопасности
             if (!Chunks.TryGetValue(center, out Chunk centerChunk)) return;
             if (!Chunks.ContainsKey(neighborCoord)) return;
 
@@ -239,6 +239,10 @@ namespace EarthBound.World
             if (dir.Y == -1) zStart = 0;
             bool varyZ = (dir.X != 0);
 
+            // Собираем все источники света на границе
+            List<Vector3i> sunList = new List<Vector3i>();
+            List<Vector3i> blkList = new List<Vector3i>();
+
             for (int i = 0; i < Chunk.SIZE; i++)
             {
                 int lx = varyZ ? xStart : i;
@@ -247,15 +251,29 @@ namespace EarthBound.World
                 {
                     Vector3i myPos = new Vector3i((int)centerChunk.Position.X + lx, y, (int)centerChunk.Position.Z + lz);
                     Vector3i nPos = myPos + new Vector3i(dir.X, 0, dir.Y);
-                    int myL = GetSunLight(myPos.X, myPos.Y, myPos.Z) + GetBlockLight(myPos.X, myPos.Y, myPos.Z);
-                    int nL = GetSunLight(nPos.X, nPos.Y, nPos.Z) + GetBlockLight(nPos.X, nPos.Y, nPos.Z);
-                    if (Math.Abs(myL - nL) > 1)
+
+                    // Сшиваем солнечный свет
+                    int mySun = GetSunLight(myPos.X, myPos.Y, myPos.Z);
+                    int nSun = GetSunLight(nPos.X, nPos.Y, nPos.Z);
+                    if (Math.Abs(mySun - nSun) > 1)
                     {
-                        lighting.UpdateLightAt(myPos);
-                        lighting.UpdateLightAt(nPos);
+                        if (mySun > nSun) sunList.Add(myPos);
+                        else sunList.Add(nPos);
+                    }
+
+                    // Сшиваем свет от блоков
+                    int myBlk = GetBlockLight(myPos.X, myPos.Y, myPos.Z);
+                    int nBlk = GetBlockLight(nPos.X, nPos.Y, nPos.Z);
+                    if (Math.Abs(myBlk - nBlk) > 1)
+                    {
+                        if (myBlk > nBlk) blkList.Add(myPos);
+                        else blkList.Add(nPos);
                     }
                 }
             }
+
+            // РАСПРОСТРАНЯЕМ ВЕСЬ СВЕТ ЗА 1 ВЫЗОВ (быстрее в 100 раз) наверно
+            lighting.PropagateLightList(sunList, blkList);
         }
 
         public void BuildAllMeshes()
@@ -302,14 +320,12 @@ namespace EarthBound.World
             }
 
             // ─── 2. РЕМЕШ ИЗМЕНЁННЫХ ЧАНКОВ ─────────────────────────────────────
-            // Выделяем отдельный лимит потоков для ремеша (не конкурирует с генерацией)
-            int MAX_REMESH_TASKS = Math.Max(1, MAX_MESH_TASKS - 2);
-            while (activeMeshTasks < MAX_REMESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
+            while (activeRemeshTasks < MAX_REMESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
             {
                 cToUpdate.IsQueuedForRemesh = false;
                 if (!Chunks.ContainsKey(cToUpdate.Coord)) continue;
 
-                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                System.Threading.Interlocked.Increment(ref activeRemeshTasks);
                 Chunk captured = cToUpdate; // захват для лямбды
                 Task.Run(() =>
                 {
@@ -322,7 +338,7 @@ namespace EarthBound.World
                         }
                     }
                     catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
-                    finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
+                    finally { System.Threading.Interlocked.Decrement(ref activeRemeshTasks); }
                 });
             }
 
@@ -380,11 +396,11 @@ namespace EarthBound.World
 
             // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 4
+            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 4
                    && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
-                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                System.Threading.Interlocked.Increment(ref activeGenTasks);
                 Vector2i captured = targetCoord; // захват для лямбды
 
                 Task.Run(() =>
@@ -394,7 +410,7 @@ namespace EarthBound.World
                         if (Chunks.ContainsKey(captured))
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);
-                            System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
                             return;
                         }
 
@@ -415,7 +431,7 @@ namespace EarthBound.World
                         if (!Chunks.TryAdd(captured, c))
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);
-                            System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
                             return;
                         }
 
@@ -448,14 +464,14 @@ namespace EarthBound.World
                     finally
                     {
                         chunksBeingProcessed.TryRemove(captured, out _);
-                        System.Threading.Interlocked.Decrement(ref activeMeshTasks);
+                        System.Threading.Interlocked.Decrement(ref activeGenTasks);
                     }
                 });
             }
 
-                // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
-                // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
-                _unloadThrottleFrame++;
+            // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
+            // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
+            _unloadThrottleFrame++;
             if (_unloadThrottleFrame < 60) return;
             _unloadThrottleFrame = 0;
 
@@ -484,6 +500,11 @@ namespace EarthBound.World
 
         private float randomTickTimer = 0.0f;
         private float fireAnimTimer = 0.0f;
+
+        // Кэш, чтобы не создавать новые списки 20 раз в секунду!
+        private List<Vector2i> _cachedChunkKeys = new List<Vector2i>();
+        private int _tickKeyCacheTimer = 100;
+        private List<Vector3i> _currentLiquidBatch = new List<Vector3i>(500);
 
         private float CalculateCropGrowthChance(int cx, int cy, int cz)
         {
@@ -527,15 +548,22 @@ namespace EarthBound.World
                 foreach (var c in Chunks.Values) if (c.HasFire) QueueUpdate(c.Coord);
             }
 
-            List<Vector2i> keys = new List<Vector2i>(Chunks.Keys);
+            // Обновляем список чанков только 1 раз в секунду, а не 20!
+            _tickKeyCacheTimer++;
+            if (_tickKeyCacheTimer > 20 || _cachedChunkKeys.Count == 0)
+            {
+                _cachedChunkKeys.Clear();
+                _cachedChunkKeys.AddRange(Chunks.Keys);
+                _tickKeyCacheTimer = 0;
+            }
+
+            if (_cachedChunkKeys.Count == 0) return;
             Random rnd = new Random();
 
             for (int i = 0; i < 3; i++)
             {
-                if (keys.Count == 0) break;
-                Vector2i key = keys[rnd.Next(keys.Count)];
+                Vector2i key = _cachedChunkKeys[rnd.Next(_cachedChunkKeys.Count)];
 
-                // === ФИКС ОШИБКИ СЛОВАРЯ (УБИРАЕТ ФРИЗЫ) ===
                 if (!Chunks.TryGetValue(key, out Chunk c)) continue;
 
                 for (int j = 0; j < 100; j++)
@@ -820,18 +848,19 @@ namespace EarthBound.World
             int updatesToProcess = activeLiquidQueue.Count;
             if (updatesToProcess == 0) return;
 
-            List<Vector3i> currentBatch = new List<Vector3i>();
+            // Используем ОДИН закэшированный список вместо создания нового каждый раз
+            _currentLiquidBatch.Clear();
             for (int i = 0; i < Math.Min(updatesToProcess, 500); i++)
             {
                 if (activeLiquidQueue.Count > 0)
                 {
                     Vector3i pos = activeLiquidQueue.Dequeue();
                     liquidUpdateSet.Remove(pos);
-                    currentBatch.Add(pos);
+                    _currentLiquidBatch.Add(pos);
                 }
             }
 
-            foreach (var pos in currentBatch) ProcessSingleLiquidBlock(pos, emitter);
+            foreach (var pos in _currentLiquidBatch) ProcessSingleLiquidBlock(pos, emitter);
         }
         public bool IsChunkLoaded(int x, int z)
         {

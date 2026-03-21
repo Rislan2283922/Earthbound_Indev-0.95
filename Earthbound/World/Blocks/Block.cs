@@ -151,8 +151,6 @@ namespace EarthBound.World.Blocks
             List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
             Chunk chunk, WorldClass world)
         {
-            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
-                System.Threading.Interlocked.Increment(ref EarthBound.Diagnostics.AdvancedProfiler.FacesEvaluated);
 
             int nx = localPos.X + neighborOffset.X;
             int ny = localPos.Y + neighborOffset.Y;
@@ -183,9 +181,6 @@ namespace EarthBound.World.Blocks
 
             if (ShouldDrawFace(neighborBlock))
             {
-                if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
-                    System.Threading.Interlocked.Increment(ref EarthBound.Diagnostics.AdvancedProfiler.FacesDrawn);
-
                 AddFaceGeometry(face, worldPos, verts, uvs, colors, lights, chunk, localPos, world, neighborOffset);
             }
         }

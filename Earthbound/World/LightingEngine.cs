@@ -233,5 +233,14 @@ namespace EarthBound.World
                 }
             }
         }
+
+        // МАССОВОЕ распространение света (для границ чанков)
+        public void PropagateLightList(List<Vector3i> sunSources, List<Vector3i> blockSources)
+        {
+            Queue<Vector3i> sunQ = new Queue<Vector3i>(sunSources);
+            Queue<Vector3i> blockQ = new Queue<Vector3i>(blockSources);
+            ProcessLightSpread(sunQ, true);
+            ProcessLightSpread(blockQ, false);
+        }
     }
 }
