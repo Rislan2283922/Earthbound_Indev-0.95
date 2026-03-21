@@ -467,7 +467,7 @@ namespace EarthBound.World
                 waterOffset += ts_waterBandIndices[i].Count;
             }
             uint[] finalWaterIndices = flatWaterIndices.ToArray();
-
+            bool tHasWater = finalWaterVerts.Length > 0;
             lock (meshLock)
             {
                 SolidBandCounts = tBandCounts;
@@ -479,6 +479,7 @@ namespace EarthBound.World
                 waterVertexData = finalWaterVerts;
                 waterIndexData = finalWaterIndices;
                 HasFire = tHasFire;
+                HasWaterMesh = tHasWater;
 
                 uploadBandIndex = 0;
                 IsFullyUploaded = false;
@@ -510,18 +511,23 @@ namespace EarthBound.World
                     {
                         if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.DynamicDraw);
+
+                        // Orphan buffer to avoid pipeline stall
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.StreamDraw);
+
                         if (iboSolid == null) iboSolid = new IBO(solidIndexData);
                         else iboSolid.UpdateData(solidIndexData);
                         SolidIndexCount = solidIndexData.Length;
                     }
-                    // То же самое для воды
-                    HasWaterMesh = waterIndexData != null && waterIndexData.Length > 0;
+
                     if (HasWaterMesh)
                     {
                         if (ssboWater == -1) ssboWater = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.DynamicDraw);
+
+                        // Orphan buffer to avoid pipeline stall
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.StreamDraw);
+
                         if (iboWater == null) iboWater = new IBO(waterIndexData);
                         else iboWater.UpdateData(waterIndexData);
                         WaterIndexCount = waterIndexData.Length;

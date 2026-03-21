@@ -307,7 +307,7 @@ namespace EarthBound.World
             System.Diagnostics.Stopwatch uploadSw = null;
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
-            while (uploadedThisFrame < 8 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (uploadedThisFrame < 1 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);
                 readyChunk.State = Chunk.ChunkState.Ready;
@@ -399,8 +399,8 @@ namespace EarthBound.World
 
             // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 4
-                   && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 2
+                && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeGenTasks);
@@ -1118,13 +1118,6 @@ namespace EarthBound.World
                     _visibleSolid.Add(chunk);
             }
 
-            _visibleSolid.Sort((a, b) =>
-            {
-                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
-                return dA.CompareTo(dB);
-            });
-
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && cullSw != null)
             {
                 cullSw.Stop();
@@ -1201,9 +1194,10 @@ namespace EarthBound.World
                 _visibleTransparent.Add(c);
             }
 
+            // Use class field _lastCamPos instead of local parameter camPos to prevent GC closure allocation
             _visibleTransparent.Sort((a, b) => {
-                float dA = (a.Position.X + 8f - camPos.X) * (a.Position.X + 8f - camPos.X) + (a.Position.Z + 8f - camPos.Z) * (a.Position.Z + 8f - camPos.Z);
-                float dB = (b.Position.X + 8f - camPos.X) * (b.Position.X + 8f - camPos.X) + (b.Position.Z + 8f - camPos.Z) * (b.Position.Z + 8f - camPos.Z);
+                float dA = (a.Position.X + 8f - _lastCamPos.X) * (a.Position.X + 8f - _lastCamPos.X) + (a.Position.Z + 8f - _lastCamPos.Z) * (a.Position.Z + 8f - _lastCamPos.Z);
+                float dB = (b.Position.X + 8f - _lastCamPos.X) * (b.Position.X + 8f - _lastCamPos.X) + (b.Position.Z + 8f - _lastCamPos.Z) * (b.Position.Z + 8f - _lastCamPos.Z);
                 return dB.CompareTo(dA);
             });
 

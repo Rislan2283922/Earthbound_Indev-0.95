@@ -35,6 +35,9 @@ namespace EarthBound.Graphics
         public void UpdateData(uint[] data)
         {
             Bind();
+            // Orphan the buffer first to prevent GPU stall
+            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            // Upload actual data
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
         }
     }

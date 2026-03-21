@@ -1091,7 +1091,7 @@ namespace EarthBound
                                 {
                                     // Накапливаем "интенсивность" по числу брызг из WeatherRenderer
                                     // Каждый кадр добавляем немного если дождь идёт, убавляем если нет
-                                    float splashSignal = worldTime.RainIntensity * dt * 2.5f;
+                                    float splashSignal = worldTime.RainIntensity * dt * 0.4f;
                                     rainSoundAccumulator = Math.Clamp(rainSoundAccumulator + splashSignal, 0f, 1f);
 
                                     int groundY = world.GetHighestSolidBlockY(px, pz);
@@ -1112,14 +1112,14 @@ namespace EarthBound
                                 else
                                 {
                                     // Снег — плавно сбрасываем аккумулятор
-                                    rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.5f, 0f);
+                                    rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.15f, 0f);
                                     audio.UpdateRainAmbience(0.0f, camera.position);
                                 }
                             }
                             else
                             {
                                 // Дождь кончился — плавно сбрасываем
-                                rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.3f, 0f);
+                                rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.1f, 0f);
                                 if (rainSoundAccumulator > 0.01f)
                                     audio.UpdateRainAmbience(rainSoundAccumulator * 0.5f, camera.position);
                                 else
