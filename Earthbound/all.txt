@@ -1731,7 +1731,7 @@ namespace EarthBound
                                 {
                                     // Накапливаем "интенсивность" по числу брызг из WeatherRenderer
                                     // Каждый кадр добавляем немного если дождь идёт, убавляем если нет
-                                    float splashSignal = worldTime.RainIntensity * dt * 2.5f;
+                                    float splashSignal = worldTime.RainIntensity * dt * 0.4f;
                                     rainSoundAccumulator = Math.Clamp(rainSoundAccumulator + splashSignal, 0f, 1f);
 
                                     int groundY = world.GetHighestSolidBlockY(px, pz);
@@ -1752,14 +1752,14 @@ namespace EarthBound
                                 else
                                 {
                                     // Снег — плавно сбрасываем аккумулятор
-                                    rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.5f, 0f);
+                                    rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.15f, 0f);
                                     audio.UpdateRainAmbience(0.0f, camera.position);
                                 }
                             }
                             else
                             {
                                 // Дождь кончился — плавно сбрасываем
-                                rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.3f, 0f);
+                                rainSoundAccumulator = Math.Max(rainSoundAccumulator - dt * 0.1f, 0f);
                                 if (rainSoundAccumulator > 0.01f)
                                     audio.UpdateRainAmbience(rainSoundAccumulator * 0.5f, camera.position);
                                 else
@@ -7530,7 +7530,7 @@ namespace EarthBound.Graphics
                 if (cycleH < 0.5f) continue;
 
                 float phase = (realTime * RAIN_FALL_SPEED + d.Seed * cycleH) % cycleH;
-                float y = d.SpawnY - phase;
+                float y = Math.Max(d.SpawnY - phase, d.GroundY + RH0);
 
                 // Лёгкий ветер по X
                 float windX = MathF.Sin(d.Seed * 6.28f) * 0.8f;
@@ -10976,7 +10976,7 @@ namespace EarthBound.World
                 waterOffset += ts_waterBandIndices[i].Count;
             }
             uint[] finalWaterIndices = flatWaterIndices.ToArray();
-
+            bool tHasWater = finalWaterVerts.Length > 0;
             lock (meshLock)
             {
                 SolidBandCounts = tBandCounts;
@@ -10988,6 +10988,7 @@ namespace EarthBound.World
                 waterVertexData = finalWaterVerts;
                 waterIndexData = finalWaterIndices;
                 HasFire = tHasFire;
+                HasWaterMesh = tHasWater;
 
                 uploadBandIndex = 0;
                 IsFullyUploaded = false;
@@ -11021,8 +11022,7 @@ namespace EarthBound.World
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
 
                         // Orphan buffer to avoid pipeline stall
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.DynamicDraw);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.StreamDraw);
 
                         if (iboSolid == null) iboSolid = new IBO(solidIndexData);
                         else iboSolid.UpdateData(solidIndexData);
@@ -11035,8 +11035,7 @@ namespace EarthBound.World
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
 
                         // Orphan buffer to avoid pipeline stall
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.DynamicDraw);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.StreamDraw);
 
                         if (iboWater == null) iboWater = new IBO(waterIndexData);
                         else iboWater.UpdateData(waterIndexData);
@@ -14026,8 +14025,8 @@ namespace EarthBound.World
 
             // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 4
-                   && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 2
+                && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeGenTasks);

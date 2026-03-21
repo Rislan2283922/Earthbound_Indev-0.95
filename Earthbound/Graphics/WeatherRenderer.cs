@@ -232,7 +232,7 @@ namespace EarthBound.Graphics
                 if (cycleH < 0.5f) continue;
 
                 float phase = (realTime * RAIN_FALL_SPEED + d.Seed * cycleH) % cycleH;
-                float y = d.SpawnY - phase;
+                float y = Math.Max(d.SpawnY - phase, d.GroundY + RH0);
 
                 // Лёгкий ветер по X
                 float windX = MathF.Sin(d.Seed * 6.28f) * 0.8f;
