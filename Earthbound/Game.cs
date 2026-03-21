@@ -1071,7 +1071,7 @@ namespace EarthBound
 
                         // Чанки обновляем каждый кадр для плавности загрузки
                         chunkUpdateTimer.Restart();
-                        world.UpdateChunksAroundPlayer(camera.position, Settings.RenderDistance);
+                        world.UpdateChunksAroundPlayer(camera.position, camera.Front, Settings.RenderDistance);
                         chunkUpdateTimer.Stop();
                         totalChunkUpdateTimeMs += chunkUpdateTimer.Elapsed.TotalMilliseconds;
 

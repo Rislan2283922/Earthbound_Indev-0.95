@@ -30,7 +30,10 @@ namespace EarthBound.World
         private int _chunkPosLocWater = -1;
         private int _useSSBOLoc = -1;
         private Vector3 _lastCamPos = Vector3.Zero;
-        // Flood FIll ниче пока шо
+        // OPTIMISN chunks
+        private int _scanThrottleFrame = 0;
+        private const int SCAN_EVERY_N_FRAMES = 10;
+        private int _unloadThrottleFrame = 0;
 
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
@@ -260,7 +263,7 @@ namespace EarthBound.World
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
-                c.UploadBuffers(this);
+                c.UploadIncremental(this, 16); // <--- Заменили UploadBuffers на новый метод!
             }
         }
 
@@ -269,24 +272,60 @@ namespace EarthBound.World
             RegionManager.SaveChunks(folderName, Chunks);
         }
 
-        public void UpdateChunksAroundPlayer(Vector3 playerPos, int renderDistance)
+        // Добавь эти поля в класс WorldClass:
+        // private int _scanThrottleFrame = 0;
+        // private const int SCAN_EVERY_N_FRAMES = 10;
+        // private int _unloadThrottleFrame = 0;
+
+        public void UpdateChunksAroundPlayer(Vector3 playerPos, Vector3 lookDir, int renderDistance)
         {
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // 1. Загрузка в видеокарту с бюджетом по времени
-            var uploadSw = System.Diagnostics.Stopwatch.StartNew();
-            while (uploadSw.Elapsed.TotalMilliseconds < UPLOAD_BUDGET_MS && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            // ─── 1. UPLOAD (главный поток → GPU) ────────────────────────────────
+            // Грузим до 8 чанков за кадр
+            int uploadedThisFrame = 0;
+            while (uploadedThisFrame < 8 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
-                readyChunk.UploadBuffers(this);
+                readyChunk.UploadIncremental(this, 16);
                 readyChunk.State = Chunk.ChunkState.Ready;
+
+                uploadedThisFrame++;
             }
 
-            // 2. ПОИСК НОВЫХ ЧАНКОВ (Быстрая спираль)
-            // Ищем только если очередь почти пуста, чтобы не сканировать мир каждый кадр
-            if (chunksToGenerate.Count < 5)
+            // ─── 2. РЕМЕШ ИЗМЕНЁННЫХ ЧАНКОВ ─────────────────────────────────────
+            // Выделяем отдельный лимит потоков для ремеша (не конкурирует с генерацией)
+            int MAX_REMESH_TASKS = Math.Max(1, MAX_MESH_TASKS - 2);
+            while (activeMeshTasks < MAX_REMESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
             {
+                cToUpdate.IsQueuedForRemesh = false;
+                if (!Chunks.ContainsKey(cToUpdate.Coord)) continue;
+
+                System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                Chunk captured = cToUpdate; // захват для лямбды
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        if (Chunks.ContainsKey(captured.Coord))
+                        {
+                            captured.BuildMesh(this);
+                            chunksReadyToUpload.Enqueue(captured);
+                        }
+                    }
+                    catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
+                    finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
+                });
+            }
+
+            // ─── 3. ПОИСК НОВЫХ ЧАНКОВ (throttle: раз в 10 кадров) ──────────────
+            // Каждый кадр сканировать 289+ позиций — дорого, незачем
+            _scanThrottleFrame++;
+            if (_scanThrottleFrame >= 10 && chunksToGenerate.Count < 8)
+            {
+                _scanThrottleFrame = 0;
                 _missingChunks.Clear();
+
                 for (int x = cx - renderDistance; x <= cx + renderDistance; x++)
                     for (int z = cz - renderDistance; z <= cz + renderDistance; z++)
                     {
@@ -297,9 +336,29 @@ namespace EarthBound.World
 
                 if (_missingChunks.Count > 0)
                 {
-                    _missingChunks.Sort((a, b) => {
-                        int distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
-                        int distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
+                    // Предвычисляем viewDir один раз
+                    Vector2 viewDir2D = new Vector2(lookDir.X, lookDir.Z);
+                    if (viewDir2D.LengthSquared > 0.001f) viewDir2D = Vector2.Normalize(viewDir2D);
+
+                    _missingChunks.Sort((a, b) =>
+                    {
+                        float distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
+                        float distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
+
+                        Vector2 dirA = new Vector2(a.X - cx, a.Y - cz);
+                        if (dirA.LengthSquared > 0.001f)
+                        {
+                            dirA = Vector2.Normalize(dirA);
+                            if (Vector2.Dot(dirA, viewDir2D) > 0.6f) distA /= 4.0f;
+                        }
+
+                        Vector2 dirB = new Vector2(b.X - cx, b.Y - cz);
+                        if (dirB.LengthSquared > 0.001f)
+                        {
+                            dirB = Vector2.Normalize(dirB);
+                            if (Vector2.Dot(dirB, viewDir2D) > 0.6f) distB /= 4.0f;
+                        }
+
                         return distA.CompareTo(distB);
                     });
 
@@ -311,117 +370,90 @@ namespace EarthBound.World
                 }
             }
 
-            // 3. Обновление измененных чанков
-            while (activeMeshTasks < MAX_MESH_TASKS && chunksToRemesh.TryDequeue(out Chunk cToUpdate))
-            {
-                cToUpdate.IsQueuedForRemesh = false;
-                // Пропускаем если чанк уже выгружен
-                if (!Chunks.ContainsKey(cToUpdate.Coord)) continue;
-                System.Threading.Interlocked.Increment(ref activeMeshTasks);
-                Task.Run(() =>
-                {
-                    try
-                    {
-                        if (Chunks.ContainsKey(cToUpdate.Coord))
-                        {
-                            cToUpdate.BuildMesh(this);
-                            chunksReadyToUpload.Enqueue(cToUpdate);
-                        }
-                    }
-                    catch (Exception ex) { Console.WriteLine($"[REMESH ERROR] {ex.Message}"); }
-                    finally { System.Threading.Interlocked.Decrement(ref activeMeshTasks); }
-                });
-            }
-
-            // 4. Генерация новых чанков (До 4 чанков одновременно!)
+            // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 4 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeMeshTasks < MAX_MESH_TASKS && generationsThisFrame < 4
+                   && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeMeshTasks);
+                Vector2i captured = targetCoord; // захват для лямбды
 
                 Task.Run(() =>
                 {
                     try
                     {
-                        if (Chunks.ContainsKey(targetCoord))
+                        if (Chunks.ContainsKey(captured))
                         {
-                            chunksBeingProcessed.TryRemove(targetCoord, out _);
+                            chunksBeingProcessed.TryRemove(captured, out _);
                             System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                             return;
                         }
 
                         // Стадия 1: Empty → Generated
-                        Chunk c = new Chunk(targetCoord);
+                        Chunk c = new Chunk(captured);
                         c.GenerateBlocks(this);
                         c.State = Chunk.ChunkState.Generated;
 
-                        if (!Chunks.TryAdd(targetCoord, c))
+                        if (!Chunks.TryAdd(captured, c))
                         {
-                            chunksBeingProcessed.TryRemove(targetCoord, out _);
+                            chunksBeingProcessed.TryRemove(captured, out _);
                             System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                             return;
                         }
 
                         // Стадия 2: Generated → Lit
                         lighting.InitializeSunlight(c);
-                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X + 1, targetCoord.Y)))
-                            UpdateBorderLight(targetCoord, new Vector2i(1, 0));
-                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X - 1, targetCoord.Y)))
-                            UpdateBorderLight(targetCoord, new Vector2i(-1, 0));
-                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X, targetCoord.Y + 1)))
-                            UpdateBorderLight(targetCoord, new Vector2i(0, 1));
-                        if (Chunks.ContainsKey(new Vector2i(targetCoord.X, targetCoord.Y - 1)))
-                            UpdateBorderLight(targetCoord, new Vector2i(0, -1));
+                        if (Chunks.ContainsKey(new Vector2i(captured.X + 1, captured.Y))) UpdateBorderLight(captured, new Vector2i(1, 0));
+                        if (Chunks.ContainsKey(new Vector2i(captured.X - 1, captured.Y))) UpdateBorderLight(captured, new Vector2i(-1, 0));
+                        if (Chunks.ContainsKey(new Vector2i(captured.X, captured.Y + 1))) UpdateBorderLight(captured, new Vector2i(0, 1));
+                        if (Chunks.ContainsKey(new Vector2i(captured.X, captured.Y - 1))) UpdateBorderLight(captured, new Vector2i(0, -1));
                         c.State = Chunk.ChunkState.Lit;
 
-                        // Соседей на ремеш (они теперь знают о нас)
-                        QueueUpdate(new Vector2i(targetCoord.X + 1, targetCoord.Y));
-                        QueueUpdate(new Vector2i(targetCoord.X - 1, targetCoord.Y));
-                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y + 1));
-                        QueueUpdate(new Vector2i(targetCoord.X, targetCoord.Y - 1));
+                        // Соседи на ремеш — они теперь видят нас
+                        QueueUpdate(new Vector2i(captured.X + 1, captured.Y));
+                        QueueUpdate(new Vector2i(captured.X - 1, captured.Y));
+                        QueueUpdate(new Vector2i(captured.X, captured.Y + 1));
+                        QueueUpdate(new Vector2i(captured.X, captured.Y - 1));
 
-                        // Стадия 3: Lit → Meshed
+                        // Стадия 3: Lit → Meshed → в очередь на upload
                         c.BuildMesh(this);
                         c.State = Chunk.ChunkState.Meshed;
-
-                        // Стадия 4: Meshed → Ready (в главном потоке через очередь)
                         chunksReadyToUpload.Enqueue(c);
                     }
                     catch (Exception ex) { Console.WriteLine($"[WORKER ERROR] {ex.Message}"); }
                     finally
                     {
-                        chunksBeingProcessed.TryRemove(targetCoord, out _);
+                        chunksBeingProcessed.TryRemove(captured, out _);
                         System.Threading.Interlocked.Decrement(ref activeMeshTasks);
                     }
                 });
             }
 
-            // 5. Выгрузка старых чанков
-            // Используем "квадратную" дистанцию, чтобы соответствовать логике загрузки и избежать бесконечного цикла загрузки/выгрузки
-            int unloadRadius = renderDistance + 2;
+            // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
+            // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
+            _unloadThrottleFrame++;
+            if (_unloadThrottleFrame < 60) return;
+            _unloadThrottleFrame = 0;
 
+            int unloadRadius = renderDistance + 2;
             foreach (var kvp in Chunks)
             {
-                int distChunkX = Math.Abs(kvp.Key.X - cx);
-                int distChunkZ = Math.Abs(kvp.Key.Y - cz);
-
-                if (distChunkX > unloadRadius || distChunkZ > unloadRadius)
+                if (Math.Abs(kvp.Key.X - cx) > unloadRadius || Math.Abs(kvp.Key.Y - cz) > unloadRadius)
                 {
                     if (Chunks.TryRemove(kvp.Key, out Chunk c))
                     {
-                        // Правильно удаляем все привязанные буферы, чтобы избежать утечек памяти (Memory Leak)
-                        if (c.modelVAO != null) { c.modelVAO.Delete(); c.modelVAO = null; }
-                        if (c.modelVBO_Pos != null) { c.modelVBO_Pos.Delete(); c.modelVBO_Pos = null; }
-                        if (c.modelVBO_UV != null) { c.modelVBO_UV.Delete(); c.modelVBO_UV = null; }
-                        if (c.modelVBO_Color != null) { c.modelVBO_Color.Delete(); c.modelVBO_Color = null; }
-                        if (c.modelVBO_Light != null) { c.modelVBO_Light.Delete(); c.modelVBO_Light = null; }
-                        if (c.modelIBO != null) { c.modelIBO.Delete(); c.modelIBO = null; }
+                        c.modelVAO?.Delete(); c.modelVAO = null;
+                        c.modelVBO_Pos?.Delete(); c.modelVBO_Pos = null;
+                        c.modelVBO_UV?.Delete(); c.modelVBO_UV = null;
+                        c.modelVBO_Color?.Delete(); c.modelVBO_Color = null;
+                        c.modelVBO_Light?.Delete(); c.modelVBO_Light = null;
+                        c.modelIBO?.Delete(); c.modelIBO = null;
 
                         if (c.ssboSolid != -1) { GL.DeleteBuffer(c.ssboSolid); c.ssboSolid = -1; }
                         if (c.ssboWater != -1) { GL.DeleteBuffer(c.ssboWater); c.ssboWater = -1; }
-                        if (c.iboSolid != null) { c.iboSolid.Delete(); c.iboSolid = null; }
-                        if (c.iboWater != null) { c.iboWater.Delete(); c.iboWater = null; }
+                        c.iboSolid?.Delete(); c.iboSolid = null;
+                        c.iboWater?.Delete(); c.iboWater = null;
                     }
                 }
             }
@@ -1035,20 +1067,29 @@ namespace EarthBound.World
                 return dA.CompareTo(dB);
             });
 
+            // RenderSolid — замени цикл построения _drawListSolid:
             _drawListSolid.Clear();
+            bool cullLimitReached = false;
             int cullCount = 0;
 
             foreach (var chunk in _visibleSolid)
             {
+                if (cullLimitReached) break; // ← теперь выходим из ВНЕШНЕГО тоже
                 for (int band = 0; band < 16; band++)
                 {
                     if (chunk.SolidBandCounts[band] == 0) continue;
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
+                    if (!viewFrustum.IsBoxVisible(
+                        chunk.Position.X, minY, chunk.Position.Z,
+                        chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
-                    if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
+                    if (cullCount >= HZBManager.MAX_CULL_COUNT)
+                    {
+                        cullLimitReached = true;
+                        break;
+                    }
 
                     _drawListSolid.Add((chunk, band));
                     cullCount++;
@@ -1105,24 +1146,33 @@ namespace EarthBound.World
             });
 
             _drawListWater.Clear();
+            bool cullLimitReached = false;
             int cullCount = 0;
 
             foreach (var chunk in _visibleTransparent)
             {
+                if (cullLimitReached) break;
                 for (int band = 0; band < 16; band++)
                 {
                     if (chunk.WaterBandCounts[band] == 0) continue;
 
                     float minY = band * 16f;
                     float maxY = minY + 16f;
-                    if (!viewFrustum.IsBoxVisible(chunk.Position.X, minY, chunk.Position.Z, chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
+                    if (!viewFrustum.IsBoxVisible(
+                        chunk.Position.X, minY, chunk.Position.Z,
+                        chunk.Position.X + 16, maxY, chunk.Position.Z + 16)) continue;
 
-                    if (cullCount >= HZBManager.MAX_CULL_COUNT) break;
+                    if (cullCount >= HZBManager.MAX_CULL_COUNT)
+                    {
+                        cullLimitReached = true;
+                        break;
+                    }
 
                     _drawListWater.Add((chunk, band));
                     cullCount++;
                 }
             }
+
 
             shader.Bind();
             GL.BindVertexArray(ssboVaoId);
