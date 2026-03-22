@@ -11,7 +11,7 @@ namespace EarthBound.World
 {
     public class Chunk
     {
-        // Fast 1D array index calculation[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private int GetIndex(int x, int y, int z)
         {
             return (y * SIZE * SIZE) + (z * SIZE) + x;

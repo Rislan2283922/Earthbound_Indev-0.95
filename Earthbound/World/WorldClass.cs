@@ -334,6 +334,10 @@ namespace EarthBound.World
                 {
                     try
                     {
+                        // ОТМЕНЯЕМ РЕМЕШ, ЕСЛИ ЧАНК ОСТАЛСЯ ДАЛЕКО ПОЗАДИ
+                        if (Math.Abs(captured.Coord.X - cx) > renderDistance + 1 || Math.Abs(captured.Coord.Y - cz) > renderDistance + 1)
+                            return;
+
                         if (Chunks.ContainsKey(captured.Coord))
                         {
                             captured.BuildMesh(this);
@@ -410,6 +414,14 @@ namespace EarthBound.World
                 {
                     try
                     {
+                        // ОТМЕНЯЕМ ГЕНЕРАЦИЮ, ЕСЛИ ИГРОК УЖЕ УЛЕТЕЛ ДАЛЬШЕ (ФИКС ЛАГОВ ПРИ ПОЛЕТЕ)
+                        if (Math.Abs(captured.X - cx) > renderDistance + 1 || Math.Abs(captured.Y - cz) > renderDistance + 1)
+                        {
+                            chunksBeingProcessed.TryRemove(captured, out _);
+                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
+                            return;
+                        }
+
                         if (Chunks.ContainsKey(captured))
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);

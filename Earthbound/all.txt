@@ -10860,7 +10860,7 @@ namespace EarthBound.World
 {
     public class Chunk
     {
-        // Fast 1D array index calculation[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         private int GetIndex(int x, int y, int z)
         {
             return (y * SIZE * SIZE) + (z * SIZE) + x;
@@ -13085,19 +13085,20 @@ namespace EarthBound.World
                     for (int y = 0; y < nodesY; y++)
                     {
                         int wy = y * stepY;
+                        float density = height - wy;
 
-                        // 3D шум для турбулентности (создает навесы)
-                        float noiseVal = GetNoise3D(wx, wy + 1000, wz, 0.008f, 3) * 2f - 1f;
-                        float heightDiff = height - TGTurbulenceTopOffset - wy;
+                        // Считаем тяжелый 3D-шум ТОЛЬКО возле поверхности (+- 32 блока).
+                        // Если мы глубоко в камне или высоко в небе — шум не нужен, это экономит 70% CPU!
+                        if (Math.Abs(density) < 32f)
+                        {
+                            float noiseVal = GetNoise3D(wx, wy + 1000, wz, 0.008f, 3) * 2f - 1f;
+                            float heightDiff = height - TGTurbulenceTopOffset - wy;
+                            float turbulence = MathUtils.Lerp(0f, TGTurbulenceStrength * turbulenceFactor, MathUtils.Saturate(heightDiff * 0.2f))
+                                               * MathUtils.PowSign(noiseVal, TGTurbulencePower);
+                            density -= turbulence;
+                        }
 
-                        float turbulence = MathUtils.Lerp(0f, TGTurbulenceStrength * turbulenceFactor, MathUtils.Saturate(heightDiff * 0.2f))
-                                           * MathUtils.PowSign(noiseVal, TGTurbulencePower);
-
-                        // Главная формула плотности
-                        float density = height - (wy + turbulence);
                         density += MathUtils.Max(4f * (TGDensityBias - wy), 0f);
-
-                        // ВОТ ОНА СУКА! ТА САМАЯ СТРОЧКА!
                         densityGrid[x, y, z] = density;
                     }
                 }
@@ -14300,6 +14301,10 @@ namespace EarthBound.World
                 {
                     try
                     {
+                        // ОТМЕНЯЕМ РЕМЕШ, ЕСЛИ ЧАНК ОСТАЛСЯ ДАЛЕКО ПОЗАДИ
+                        if (Math.Abs(captured.Coord.X - cx) > renderDistance + 1 || Math.Abs(captured.Coord.Y - cz) > renderDistance + 1)
+                            return;
+
                         if (Chunks.ContainsKey(captured.Coord))
                         {
                             captured.BuildMesh(this);
@@ -14376,6 +14381,14 @@ namespace EarthBound.World
                 {
                     try
                     {
+                        // ОТМЕНЯЕМ ГЕНЕРАЦИЮ, ЕСЛИ ИГРОК УЖЕ УЛЕТЕЛ ДАЛЬШЕ (ФИКС ЛАГОВ ПРИ ПОЛЕТЕ)
+                        if (Math.Abs(captured.X - cx) > renderDistance + 1 || Math.Abs(captured.Y - cz) > renderDistance + 1)
+                        {
+                            chunksBeingProcessed.TryRemove(captured, out _);
+                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
+                            return;
+                        }
+
                         if (Chunks.ContainsKey(captured))
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);

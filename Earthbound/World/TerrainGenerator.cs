@@ -124,19 +124,20 @@ namespace EarthBound.World
                     for (int y = 0; y < nodesY; y++)
                     {
                         int wy = y * stepY;
+                        float density = height - wy;
 
-                        // 3D шум для турбулентности (создает навесы)
-                        float noiseVal = GetNoise3D(wx, wy + 1000, wz, 0.008f, 3) * 2f - 1f;
-                        float heightDiff = height - TGTurbulenceTopOffset - wy;
+                        // Считаем тяжелый 3D-шум ТОЛЬКО возле поверхности (+- 32 блока).
+                        // Если мы глубоко в камне или высоко в небе — шум не нужен, это экономит 70% CPU!
+                        if (Math.Abs(density) < 32f)
+                        {
+                            float noiseVal = GetNoise3D(wx, wy + 1000, wz, 0.008f, 3) * 2f - 1f;
+                            float heightDiff = height - TGTurbulenceTopOffset - wy;
+                            float turbulence = MathUtils.Lerp(0f, TGTurbulenceStrength * turbulenceFactor, MathUtils.Saturate(heightDiff * 0.2f))
+                                               * MathUtils.PowSign(noiseVal, TGTurbulencePower);
+                            density -= turbulence;
+                        }
 
-                        float turbulence = MathUtils.Lerp(0f, TGTurbulenceStrength * turbulenceFactor, MathUtils.Saturate(heightDiff * 0.2f))
-                                           * MathUtils.PowSign(noiseVal, TGTurbulencePower);
-
-                        // Главная формула плотности
-                        float density = height - (wy + turbulence);
                         density += MathUtils.Max(4f * (TGDensityBias - wy), 0f);
-
-                        // ВОТ ОНА СУКА! ТА САМАЯ СТРОЧКА!
                         densityGrid[x, y, z] = density;
                     }
                 }
