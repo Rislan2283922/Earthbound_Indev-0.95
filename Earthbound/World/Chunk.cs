@@ -234,44 +234,11 @@ namespace EarthBound.World
                 EarthBound.Diagnostics.AdvancedProfiler.LogChunkStart(this.Coord);
                 sw = System.Diagnostics.Stopwatch.StartNew();
             }
+
             int minY = Chunk.HEIGHT, maxY = 0;
-            for (int bx = 0; bx < SIZE; bx++)
-                for (int bz = 0; bz < SIZE; bz++)
-                    for (int by = 0; by < HEIGHT; by++)
-                        if (GetBlockType(bx, by, bz) != BlockType.AIR)
-                        { if (by < minY) minY = by; if (by > maxY) maxY = by; }
-
-            MinSolidY = minY == HEIGHT ? 0 : minY;
-            MaxSolidY = maxY;
-
-            // Ищем поверхность — первый блок сверху с sunLight > 0 снизу которого sunLight == 0
             int surfaceY = 0;
-            for (int bx = 0; bx < SIZE; bx++)
-                for (int bz = 0; bz < SIZE; bz++)
-                    for (int by = HEIGHT - 1; by > 0; by--)
-                        if (GetBlockType(bx, by, bz) != BlockType.AIR &&
-                            GetChunkBlockData(bx, by, bz).GetSunLight() == 0 &&
-                            GetChunkBlockData(bx, by + 1 < HEIGHT ? by + 1 : by, bz).GetSunLight() > 0)
-                        {
-                            if (by > surfaceY) surfaceY = by;
-                            break;
-                        }
-            SurfaceY = surfaceY;
-
-            // Считаем среднее sunLight каждого band
-            for (int band = 0; band < 16; band++)
-            {
-                int bandY0 = band * 16;
-                int total = 0, count = 0;
-                for (int bx = 0; bx < SIZE; bx++)
-                    for (int bz = 0; bz < SIZE; bz++)
-                        for (int by = bandY0; by < bandY0 + 16; by++)
-                        {
-                            total += GetChunkBlockData(bx, by, bz).GetSunLight();
-                            count++;
-                        }
-                BandAvgSunLight[band] = (byte)(total / count);
-            }
+            int[] bandTotals = new int[16];   // для BandAvgSunLight
+            bool[] bandSurfaceFound = new bool[SIZE * SIZE]; // для surfaceY per-column
 
             if (ts_solidVerts == null)
             {
@@ -314,7 +281,31 @@ namespace EarthBound.World
                 {
                     for (int z = 0; z < SIZE; z++)
                     {
+                        // Считаем всё за один проход
                         ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
+
+                        // minY / maxY
+                        if (data.Type != BlockType.AIR)
+                        {
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+
+                        // BandAvgSunLight
+                        bandTotals[y / 16] += data.GetSunLight();
+
+                        // surfaceY (первый непрозрачный блок сверху — считаем при y-итерации снизу вверх,
+                        // поэтому просто перезаписываем — последний непрозрачный и будет верхним)
+                        if (data.Type != BlockType.AIR)
+                        {
+                            int colIdx = x * SIZE + z;
+                            // Ищем переход: снизу свет есть, сверху нет
+                            if (data.GetSunLight() == 0 && y + 1 < HEIGHT &&
+                                GetChunkBlockData(x, y + 1, z).GetSunLight() > 0)
+                            {
+                                if (y > surfaceY) surfaceY = y;
+                            }
+                        }
                         if (data.Type == BlockType.AIR) continue;
                         if (data.Type == BlockType.FIRE) tHasFire = true;
 
@@ -367,6 +358,12 @@ namespace EarthBound.World
                     }
                 }
             }
+
+            MinSolidY = minY == HEIGHT ? 0 : minY;
+            MaxSolidY = maxY;
+            SurfaceY = surfaceY;
+            for (int band = 0; band < 16; band++)
+                BandAvgSunLight[band] = (byte)(bandTotals[band] / (SIZE * SIZE * 16));
 
             // Упаковка Solid
             uint[] finalSolidVerts = new uint[ts_solidVerts.Count * 2];

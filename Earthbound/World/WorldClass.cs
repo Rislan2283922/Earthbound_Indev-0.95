@@ -307,7 +307,10 @@ namespace EarthBound.World
             System.Diagnostics.Stopwatch uploadSw = null;
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
-            while (uploadedThisFrame < 1 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            var uploadBudget = System.Diagnostics.Stopwatch.StartNew();
+            while (uploadedThisFrame < 4
+                && uploadBudget.ElapsedMilliseconds < 4
+                && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);
                 readyChunk.State = Chunk.ChunkState.Ready;
