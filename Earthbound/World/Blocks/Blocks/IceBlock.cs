@@ -22,6 +22,7 @@ namespace EarthBound.World.Blocks
         protected override bool ShouldDrawFace(Block neighbor)
         {
             if (neighbor.BlockID == this.BlockID) return false;
+            if (neighbor is WaterBlock) return false; // не рисуем грань рядом с водой
             return !neighbor.IsSolid || neighbor.IsTransparent;
         }
     }

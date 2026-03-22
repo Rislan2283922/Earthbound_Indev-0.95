@@ -19,8 +19,8 @@ namespace EarthBound.World.Blocks
 
         protected override bool ShouldDrawFace(Block neighbor)
         {
-            // Не рисуем грани между двумя блоками воды
             if (neighbor is WaterBlock) return false;
+            if (neighbor is IceBlock) return false; // не рисуем грань рядом со льдом
             return !neighbor.IsSolid || neighbor.IsTransparent;
         }
 
@@ -125,6 +125,32 @@ namespace EarthBound.World.Blocks
             return -1.0f;
         }
 
+        private int GetWaterDepth(WorldClass world, Vector3 worldPos)
+        {
+            int x = (int)MathF.Floor(worldPos.X);
+            int y = (int)MathF.Floor(worldPos.Y);
+            int z = (int)MathF.Floor(worldPos.Z);
+            int depth = 0;
+            for (int i = 1; i <= 8; i++)
+            {
+                if (world.GetBlock(new Vector3(x, y + i, z)) == BlockType.WATER)
+                    depth++;
+                else
+                    break;
+            }
+            return depth;
+        }
+
+        private Vector3 GetWaterTint(WorldClass world, Vector3 worldPos)
+        {
+            float t = Math.Clamp(GetWaterDepth(world, worldPos) / 6.0f, 0.0f, 1.0f);
+            return new Vector3(
+                MathHelper.Lerp(0.35f, 0.05f, t),
+                MathHelper.Lerp(0.60f, 0.15f, t),
+                MathHelper.Lerp(0.95f, 0.55f, t)
+            );
+        }
+
         private void CheckFluidFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i off, List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, Chunk chunk, WorldClass world, float hLeft, float hRight)
         {
             BlockType nt = world.GetBlock(worldPos + new Vector3(off.X, off.Y, off.Z));
@@ -134,7 +160,7 @@ namespace EarthBound.World.Blocks
                 int layer = GetTextureLayer(face, 0);
                 float animLayer = layer + 0.1f; // <-- ФЛАГ ДЛЯ ШЕЙДЕРА!
 
-                Vector3 tint = (Index == 12) ? new Vector3(0.3f, 0.5f, 0.9f) : Vector3.One;
+                Vector3 tint = (Index == 12) ? GetWaterTint(world, worldPos) : Vector3.One;
                 Vector3 nw = worldPos + new Vector3(off.X, off.Y, off.Z);
                 Vector2 light = new Vector2(world.GetSunLight((int)nw.X, (int)nw.Y, (int)nw.Z), LightEmission > 0 ? 15 : world.GetBlockLight((int)nw.X, (int)nw.Y, (int)nw.Z));
 
@@ -158,7 +184,7 @@ namespace EarthBound.World.Blocks
                 int layer = GetTextureLayer(face, 0);
                 float animLayer = layer + 0.1f; // <-- ФЛАГ ДЛЯ ШЕЙДЕРА!
 
-                Vector3 tint = (Index == 12) ? new Vector3(0.3f, 0.5f, 0.9f) : Vector3.One;
+                Vector3 tint = (Index == 12) ? GetWaterTint(world, worldPos) : Vector3.One;
                 Vector3 nw = worldPos + new Vector3(off.X, off.Y, off.Z);
                 Vector2 light = new Vector2(world.GetSunLight((int)nw.X, (int)nw.Y, (int)nw.Z), LightEmission > 0 ? 15 : world.GetBlockLight((int)nw.X, (int)nw.Y, (int)nw.Z));
 

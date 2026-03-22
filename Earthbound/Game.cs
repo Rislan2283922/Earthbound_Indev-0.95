@@ -195,12 +195,11 @@ namespace EarthBound
         Title = "Earthbound",
         NumberOfSamples = 0,
 
-        // ВОТ ЭТА СТРОЧКА РЕШАЕТ ПРОБЛЕМУ:
         Icon = LoadWindowIcon("earthbound.ico")
     })
 
         {
-            VSync = VSyncMode.On;
+            VSync = VSyncMode.Adaptive;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
         }
