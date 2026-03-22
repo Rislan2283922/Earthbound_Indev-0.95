@@ -465,8 +465,23 @@ namespace EarthBound
             position.Y += velocity.Y * dt;
             if (CheckCollision(position, world))
             {
-                position.Y -= velocity.Y * dt;
-                velocity.Y = 0;
+                position.Y -= velocity.Y * dt; // Откатываем полный шаг
+
+                // Двигаем игрока мелкими шажками вплотную к земле или потолку
+                float step = velocity.Y * dt;
+                for (int i = 0; i < 8; i++) // 8 итераций дают отличную точность
+                {
+                    step /= 2.0f;
+                    position.Y += step;
+
+                    // Если при этом микрошаге врезались - откатываем его
+                    if (CheckCollision(position, world))
+                    {
+                        position.Y -= step;
+                    }
+                }
+
+                velocity.Y = 0; // Теперь мы лежим идеально ровно на блоке, скорость можно обнулять
             }
 
             if (onGround && horizontalVel.Length > 0.1f && Settings.ViewBobbing)
