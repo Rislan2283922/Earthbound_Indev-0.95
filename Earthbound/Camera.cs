@@ -19,6 +19,7 @@ namespace EarthBound
         // --- SCREEN SHAKE ---
         public float ShakeTimer = 0.0f;
         public float ShakeIntensity = 0.0f;
+        private static readonly Random _shakeRng = new Random();
 
         public void AddShake(float time, float intensity)
         {
@@ -167,10 +168,9 @@ namespace EarthBound
             // --- CAMERA SHAKE ---
             if (ShakeTimer > 0)
             {
-                Random rnd = new Random();
-                float sx = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
-                float sy = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
-                float sz = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                float sx = ((float)_shakeRng.NextDouble() - 0.5f) * ShakeIntensity;
+                float sy = ((float)_shakeRng.NextDouble() - 0.5f) * ShakeIntensity;
+                float sz = ((float)_shakeRng.NextDouble() - 0.5f) * ShakeIntensity;
                 eyePos += new Vector3(sx, sy, sz);
             }
 

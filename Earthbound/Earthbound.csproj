@@ -17,7 +17,10 @@
 
   <PropertyGroup>
     <EnvironmentVariables>
-      <DOTNET_TieredPGO>1</DOTNET_TieredPGO>
+        <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
+  <ServerGarbageCollection>true</ServerGarbageCollection>
+  <GarbageCollectionHeapHardLimitPercent>60</GarbageCollectionHeapHardLimitPercent>
+<DOTNET_TieredPGO>1</DOTNET_TieredPGO>
     </EnvironmentVariables>
   </PropertyGroup>
 

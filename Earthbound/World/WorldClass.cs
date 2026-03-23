@@ -59,8 +59,8 @@ namespace EarthBound.World
         // 3. Лимит потоков (РАЗДЕЛЕННЫЕ)
         private int activeGenTasks = 0;
         private int activeRemeshTasks = 0;
-        private int MAX_GEN_TASKS = Math.Max(1, Environment.ProcessorCount / 2);
-        private int MAX_REMESH_TASKS = Math.Max(1, Environment.ProcessorCount / 2);
+        private int MAX_GEN_TASKS = 1;       // меньше генерации = меньше spike освещения
+        private int MAX_REMESH_TASKS = Math.Max(2, Environment.ProcessorCount - 2);
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -280,10 +280,12 @@ namespace EarthBound.World
 
         public void BuildAllMeshes()
         {
+            // Только строим меши на фоне — upload сделает UpdateChunksAroundPlayer по бюджету
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
-                c.UploadIncremental(this, 16); // <--- Заменили UploadBuffers на новый метод!
+                c.State = Chunk.ChunkState.Meshed;
+                chunksReadyToUpload.Enqueue(c); // в очередь, не сразу!
             }
         }
 
@@ -308,8 +310,8 @@ namespace EarthBound.World
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
             var uploadBudget = System.Diagnostics.Stopwatch.StartNew();
-            while (uploadedThisFrame < 8
-                && uploadBudget.ElapsedMilliseconds < 8
+            while (uploadedThisFrame < 3
+                && uploadBudget.ElapsedMilliseconds < 5
                 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);
@@ -406,7 +408,7 @@ namespace EarthBound.World
 
             // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 2
+            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 1
                 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;

@@ -199,7 +199,7 @@ namespace EarthBound
     })
 
         {
-            VSync = VSyncMode.Adaptive;
+            VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
         }
