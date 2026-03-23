@@ -105,6 +105,29 @@ namespace EarthBound
         private float[] historyUpdate = new float[150];
         private float[] historyRender = new float[150];
         private int historyIndex = 0;
+        // ADVANCED DBUG 
+        private bool showPerfOverlay = false;
+        // Скользящие средние для перф-оверлея (обновляются каждый кадр)
+        private double _perfFrameMs = 0;
+        private double _perfUpdateMs = 0;
+        private double _perfRenderMs = 0;
+        private double _perfChunkUpdateMs = 0;
+        private double _perfUploadMs = 0;
+        private double _perfCullingMs = 0;
+        private double _perfTerrainGenMs = 0;
+        private double _perfLightMs = 0;
+        private double _perfMeshMs = 0;
+        private int _perfChunksReady = 0;
+        private int _perfChunksTotal = 0;
+        private int _perfChunksInQueue = 0;
+        private int _perfActiveGen = 0;
+        private int _perfActiveRemesh = 0;
+        private int _perfDrawCallsSolid = 0;
+        private int _perfDrawCallsWater = 0;
+
+        private int _perfOverlayFrame = 0;
+        private (string text, string val, Vector3 col)[] _perfLines = null;
+
         // --- LICENSE MENU ---
         struct LicenseFile { public string Name; public string Path; public string Content; }
         List<LicenseFile> licenseFiles = new List<LicenseFile>();
@@ -250,6 +273,92 @@ namespace EarthBound
             {
                 Console.WriteLine($"[ICON ERROR] Ошибка загрузки иконки: {e.Message}");
                 return null;
+            }
+        }
+
+        private void RenderPerfOverlay()
+        {
+            if (world == null) return;
+
+            // Обновляем строки только раз в 10 кадров — рендер каждый кадр, текст нет
+            _perfOverlayFrame++;
+            bool refresh = (_perfOverlayFrame % 10 == 0);
+
+            float sw = Size.X;
+            float panelW = 420f;
+            float panelX = sw - panelW - 10f;
+            float panelY = 10f;
+            float lineH = 34f;
+            float textScale = 0.38f;
+
+            var proj = uiRenderer.GetProjection(); // один раз
+
+            int totalLines = 14;
+            float totalH = totalLines * lineH + 16f;
+
+            uiRenderer.Prepare();
+            uiRenderer.DrawRect(panelX - 8, panelY - 6, panelW + 16, totalH,
+                new Vector3(0f, 0f, 0f), 0.72f);
+
+            float curY = panelY + 4f;
+
+            // Заголовок — всегда
+            textRenderer.UpdateText("── PERF OVERLAY (F7) ──");
+            textRenderer.Render(panelX + 4, curY, 0.40f, proj);
+            curY += lineH;
+
+            Vector3 ColorFor(double ms, float g, float y, float r)
+            {
+                if (ms <= g) return new Vector3(0.2f, 1f, 0.3f);
+                if (ms <= y) return new Vector3(1f, 0.85f, 0.1f);
+                if (ms <= r) return new Vector3(1f, 0.3f, 0.1f);
+                return new Vector3(0.5f, 0.5f, 0.5f);
+            }
+
+            // Если надо обновить — пересобираем кэш строк
+            if (refresh || _perfLines == null)
+            {
+                _perfLines = new (string text, string val, Vector3 col)[]
+                {
+            ("Frame total",  $"{_perfFrameMs:0.00} ms",       ColorFor(_perfFrameMs,       16.6f, 33.3f, 50f)),
+            ("Update logic", $"{_perfUpdateMs:0.00} ms",      ColorFor(_perfUpdateMs,      10f,   20f,   33f)),
+            ("Chunk update", $"{_perfChunkUpdateMs:0.00} ms", ColorFor(_perfChunkUpdateMs, 3f,    8f,    15f)),
+            ("GL Upload",    $"{_perfUploadMs:0.00} ms",      ColorFor(_perfUploadMs,      2f,    5f,    10f)),
+            ("Frustum cull", $"{_perfCullingMs:0.00} ms",     ColorFor(_perfCullingMs,     1f,    3f,    6f)),
+            ("Terrain gen",  $"{_perfTerrainGenMs:0.00} ms",  ColorFor(_perfTerrainGenMs,  50f,   150f,  300f)),
+            ("Lighting",     $"{_perfLightMs:0.00} ms",       ColorFor(_perfLightMs,       30f,   100f,  200f)),
+            ("Mesh build",   $"{_perfMeshMs:0.00} ms",        ColorFor(_perfMeshMs,        20f,   80f,   200f)),
+            ("Render (CPU)", $"{_perfRenderMs:0.00} ms",      ColorFor(_perfRenderMs,      8f,    16f,   33f)),
+            ("---", "", Vector3.Zero),
+            ($"FPS: {fps}  Chunks: {world.ActiveChunksList.Count}/{world.Chunks.Count}", "", Vector3.One),
+            ($"DrawCalls  solid:{_perfDrawCallsSolid}  water:{_perfDrawCallsWater}", "", Vector3.One),
+            ($"Threads  gen:{world.DbgActiveGen}  remesh:{world.DbgActiveRemesh}", "", Vector3.One),
+            ($"Upload avg:{world._avgUploadMs:0.00}ms  max/frame:{world._maxUploadsPerFrame}", "", Vector3.One),
+                };
+            }
+
+            float valX = panelX + panelW - 115f;
+            foreach (var (text, val, col) in _perfLines)
+            {
+                if (text == "---")
+                {
+                    uiRenderer.DrawRect(panelX, curY + lineH * 0.4f, panelW, 1,
+                        new Vector3(0.4f, 0.4f, 0.4f), 0.8f);
+                    curY += lineH * 0.6f;
+                    continue;
+                }
+
+                textRenderer.UpdateText(text);
+                textRenderer.Render(panelX + 4, curY, textScale, proj);
+
+                if (val != "")
+                {
+                    uiRenderer.DrawRect(valX - 16, curY + 3, 10, 16, col, 1f);
+                    textRenderer.UpdateText(val);
+                    textRenderer.Render(valX, curY, textScale, proj);
+                }
+
+                curY += lineH;
             }
         }
 
@@ -566,6 +675,7 @@ namespace EarthBound
             // Переключение графиков
             if (KeyboardState.IsKeyPressed(Keys.F3)) showDebugInfo = !showDebugInfo;
             if (KeyboardState.IsKeyPressed(Keys.F8)) showFrameGraph = !showFrameGraph;
+            if (KeyboardState.IsKeyPressed(Keys.F7)) showPerfOverlay = !showPerfOverlay;
             if (KeyboardState.IsKeyPressed(Keys.F4) && Settings.DevModeEnabled)
             {
                 camera.position = new Vector3(camera.position.X, 240, camera.position.Z);
@@ -1718,7 +1828,22 @@ namespace EarthBound
 
             frameTimer.Stop(); // СТОП ТАЙМЕРА ЛОГИКИ
             totalUpdateTimeMs += frameTimer.Elapsed.TotalMilliseconds;
+            if (showPerfOverlay && world != null)
+            {
+                const double a = 0.12;
+                _perfFrameMs = _perfFrameMs * (1 - a) + frameTimer.Elapsed.TotalMilliseconds * a;
+                _perfUpdateMs = _perfUpdateMs * (1 - a) + frameTimer.Elapsed.TotalMilliseconds * a;
+                _perfChunkUpdateMs = _perfChunkUpdateMs * (1 - a) + chunkUpdateTimer.Elapsed.TotalMilliseconds * a;
+                _perfUploadMs = _perfUploadMs * (1 - a) + EarthBound.Diagnostics.AdvancedProfiler.UploadTimeMs * a;
+                _perfCullingMs = _perfCullingMs * (1 - a) + EarthBound.Diagnostics.AdvancedProfiler.CullingTimeMs * a;
+                _perfTerrainGenMs = _perfTerrainGenMs * (1 - a) + EarthBound.Diagnostics.AdvancedProfiler.TerrainGenTimeMs * a;
+                _perfLightMs = _perfLightMs * (1 - a) + EarthBound.Diagnostics.AdvancedProfiler.LightCalcTimeMs * a;
+                _perfMeshMs = _perfMeshMs * (1 - a) + EarthBound.Diagnostics.AdvancedProfiler.MeshGenTimeMs * a;
+                _perfDrawCallsSolid = world._drawListSolid.Count;
+                _perfDrawCallsWater = world._drawListWater.Count;
+            }
         }
+        
 
         private void ApplyDamage(float dmg)
         {
@@ -2109,10 +2234,17 @@ namespace EarthBound
             historyIndex++;
             if (historyIndex >= GRAPH_SIZE) historyIndex = 0;
 
+            if (showPerfOverlay)
+            {
+                RenderPerfOverlay();
+            }
+
             // Отрисовка уведомлений поверх ВСЕГО
             notifSystem.UpdateAndRender((float)args.Time, uiRenderer, textRenderer, Size.X);
             Context.SwapBuffers();
+
         }
+
         private void RenderGame()
         {
             GL.Enable(EnableCap.DepthTest);

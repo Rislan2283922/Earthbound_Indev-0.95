@@ -50,17 +50,17 @@ namespace EarthBound.World
         private List<Chunk> _visibleSolid = new List<Chunk>(256);
         // --- Reusable render lists (no per-frame allocs) ---
         private readonly List<Chunk> _visibleTransparent = new List<Chunk>(256);
-        private readonly List<(Chunk chunk, int band)> _drawListSolid = new List<(Chunk, int)>(4096);
-        private readonly List<(Chunk chunk, int band)> _drawListWater = new List<(Chunk, int)>(1024);
+        public readonly List<(Chunk chunk, int band)> _drawListSolid = new List<(Chunk, int)>(4096);
+        public readonly List<(Chunk chunk, int band)> _drawListWater = new List<(Chunk, int)>(1024);
         // --- Reusable missing-chunks list ---
         private readonly List<Vector2i> _missingChunks = new List<Vector2i>(512);
         // Сколько миллисекунд главный поток может тратить на GL-upload за кадр
         private float _uploadBudgetMs = 3.0f;
-        private int _maxUploadsPerFrame = 1;
+        public int _maxUploadsPerFrame = 1;
 
         // Скользящее среднее времени upload за последние кадры
         // Если upload занимает > 4ms — снижаем кол-во, если < 1ms — повышаем
-        private float _avgUploadMs = 0f;
+        public float _avgUploadMs = 0f;
         private float _avgGenMs = 0f; // среднее время генерации одного чанка
 
         private int activeGenTasks = 0;
@@ -70,7 +70,12 @@ namespace EarthBound.World
         // На N95 (4 ядра): gen=1, remesh=2. На мощном (8+ ядер): gen=2, remesh=4 claude delal
         private int MAX_GEN_TASKS => Math.Min(2, Math.Max(1, Environment.ProcessorCount / 4));
         private int MAX_REMESH_TASKS => Math.Min(4, Math.Max(1, Environment.ProcessorCount / 2));
+        public int DbgActiveGen => activeGenTasks;
+        public int DbgActiveRemesh => activeRemeshTasks;
 
+        // Для перф-оверлея (читаются из Game.cs)
+        public int _dbgActiveGen => activeGenTasks;
+        public int _dbgActiveRemesh => activeRemeshTasks;
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
         private int ssboVaoId = -1; // Пустой VAO для SSBO рендера
