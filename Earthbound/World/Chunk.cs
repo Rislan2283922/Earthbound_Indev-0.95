@@ -48,6 +48,8 @@ namespace EarthBound.World
         [ThreadStatic] private static List<uint>[] ts_solidBandIndices;
         public int ssboSolid = -1;
         public int ssboWater = -1;
+        private int _ssboSolidAllocated = 0; // сколько байт выделено на GPU
+        private int _ssboWaterAllocated = 0;
         private VAO dummyVAO; // Empty VAO needed by OpenGL for SSBO
 
         // --- ДЛЯ 3D МОДЕЛЕЙ В ЧАНКЕ --- и для прочей пизды
@@ -509,13 +511,15 @@ namespace EarthBound.World
                         ssboSolid = GL.GenBuffer();
                     }
                     GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-
-                    // ФИКС: всегда реаллоцируем если данных больше чем влезло бы в старый буфер
-                    // BufferSubData без реаллокации пишет за пределы — это и есть corruption
-                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                        solidVertexData.Length * sizeof(uint),
-                        solidVertexData,
-                        BufferUsageHint.DynamicDraw);
+                    int solidBytes = solidVertexData.Length * sizeof(uint);
+                    if (solidBytes > _ssboSolidAllocated)
+                    {
+                        // Выделяем с запасом 25% чтобы реже реаллоцировать
+                        int allocBytes = (int)(solidBytes * 1.25f);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer, allocBytes, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+                        _ssboSolidAllocated = allocBytes;
+                    }
+                    GL.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, solidBytes, solidVertexData);
 
                     if (iboSolid == null) iboSolid = new IBO(solidIndexData);
                     else iboSolid.UpdateData(solidIndexData);
@@ -530,12 +534,14 @@ namespace EarthBound.World
                         ssboWater = GL.GenBuffer();
                     }
                     GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-
-                    // То же самое для воды
-                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                        waterVertexData.Length * sizeof(uint),
-                        waterVertexData,
-                        BufferUsageHint.DynamicDraw);
+                    int waterBytes = waterVertexData.Length * sizeof(uint);
+                    if (waterBytes > _ssboWaterAllocated)
+                    {
+                        int allocBytes = (int)(waterBytes * 1.25f);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer, allocBytes, IntPtr.Zero, BufferUsageHint.DynamicDraw);
+                        _ssboWaterAllocated = allocBytes;
+                    }
+                    GL.BufferSubData(BufferTarget.ShaderStorageBuffer, IntPtr.Zero, waterBytes, waterVertexData);
 
                     if (iboWater == null) iboWater = new IBO(waterIndexData);
                     else iboWater.UpdateData(waterIndexData);

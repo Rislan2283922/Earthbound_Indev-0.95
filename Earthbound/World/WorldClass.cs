@@ -40,6 +40,7 @@ namespace EarthBound.World
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
         private float lavaTimer = 0.0f;
         public List<Chunk> ActiveChunksList = new List<Chunk>(1024);
+        private readonly HashSet<Chunk> _activeChunksSet = new HashSet<Chunk>(1024);
 
         // 2. Потокобезопасные очереди для полной фоновой работы (СТАРЫЕ QUEUE УДАЛЕНЫ)
         private ConcurrentQueue<Vector2i> chunksToGenerate = new ConcurrentQueue<Vector2i>();
@@ -332,7 +333,7 @@ namespace EarthBound.World
                 // Скользящее среднее времени одного upload
                 _avgUploadMs = _avgUploadMs * 0.8f + (float)singleSw.Elapsed.TotalMilliseconds * 0.2f;
 
-                if (!ActiveChunksList.Contains(readyChunk)) ActiveChunksList.Add(readyChunk);
+                if (_activeChunksSet.Add(readyChunk)) ActiveChunksList.Add(readyChunk);
                 uploadedThisFrame++;
 
                 // Адаптивный лимит: если один upload занял > 4ms — стоп, следующий в следующий кадр
@@ -448,23 +449,23 @@ namespace EarthBound.World
                 {
                     try
                     {
-                        // ОТМЕНЯЕМ ГЕНЕРАЦИЮ, ЕСЛИ ИГРОК УЖЕ УЛЕТЕЛ ДАЛЬШЕ (ФИКС ЛАГОВ ПРИ ПОЛЕТЕ)
-                        if (Math.Abs(captured.X - cx) > renderDistance + 1 || Math.Abs(captured.Y - cz) > renderDistance + 1)
+                        // ОТМЕНЯЕМ ГЕНЕРАЦИЮ, ЕСЛИ ИГРОК УЖЕ УЛЕТЕЛ ДАЛЬШЕ
+                        if (Math.Abs(captured.X - cx) > renderDistance + 1 ||
+                            Math.Abs(captured.Y - cz) > renderDistance + 1)
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);
-                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
-                            return;
+                            return; // finally сделает Decrement
                         }
 
                         if (Chunks.ContainsKey(captured))
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);
-                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
-                            return;
+                            return; // finally сделает Decrement
                         }
 
                         System.Diagnostics.Stopwatch genSw = null;
-                        if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) genSw = System.Diagnostics.Stopwatch.StartNew();
+                        if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+                            genSw = System.Diagnostics.Stopwatch.StartNew();
 
                         // Стадия 1: Empty → Generated
                         Chunk c = new Chunk(captured);
@@ -480,8 +481,7 @@ namespace EarthBound.World
                         if (!Chunks.TryAdd(captured, c))
                         {
                             chunksBeingProcessed.TryRemove(captured, out _);
-                            System.Threading.Interlocked.Decrement(ref activeGenTasks);
-                            return;
+                            return; // finally сделает Decrement
                         }
 
                         // Стадия 2: Generated → Lit
@@ -512,42 +512,43 @@ namespace EarthBound.World
                     catch (Exception ex) { Console.WriteLine($"[WORKER ERROR] {ex.Message}"); }
                     finally
                     {
+                        // Единственное место где делаем Decrement — всегда срабатывает
                         chunksBeingProcessed.TryRemove(captured, out _);
                         System.Threading.Interlocked.Decrement(ref activeGenTasks);
                     }
                 });
-            }
 
-            // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
-            // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
-            _unloadThrottleFrame++;
-            if (_unloadThrottleFrame < 60) return;
-            _unloadThrottleFrame = 0;
+                // ─── 5. ВЫГРУЗКА СТАРЫХ ЧАНКОВ (раз в 60 кадров) ────────────────────
+                // Итерация по всему Chunks каждый кадр — дорого, мир не меняется так быстро
+                _unloadThrottleFrame++;
+                if (_unloadThrottleFrame < 60) return;
+                _unloadThrottleFrame = 0;
 
-            int unloadRadius = renderDistance + 2;
-            foreach (var kvp in Chunks)
-            {
-                if (Math.Abs(kvp.Key.X - cx) > unloadRadius || Math.Abs(kvp.Key.Y - cz) > unloadRadius)
+                int unloadRadius = renderDistance + 2;
+                foreach (var kvp in Chunks)
                 {
-                    if (Chunks.TryRemove(kvp.Key, out Chunk c))
+                    if (Math.Abs(kvp.Key.X - cx) > unloadRadius || Math.Abs(kvp.Key.Y - cz) > unloadRadius)
                     {
-                        ActiveChunksList.Remove(c);
-                        c.modelVAO?.Delete(); c.modelVAO = null;
-                        c.modelVBO_Pos?.Delete(); c.modelVBO_Pos = null;
-                        c.modelVBO_UV?.Delete(); c.modelVBO_UV = null;
-                        c.modelVBO_Color?.Delete(); c.modelVBO_Color = null;
-                        c.modelVBO_Light?.Delete(); c.modelVBO_Light = null;
-                        c.modelIBO?.Delete(); c.modelIBO = null;
+                        if (Chunks.TryRemove(kvp.Key, out Chunk c))
+                        {
+                            ActiveChunksList.Remove(c);
+                            _activeChunksSet.Remove(c);
+                            c.modelVAO?.Delete(); c.modelVAO = null;
+                            c.modelVBO_Pos?.Delete(); c.modelVBO_Pos = null;
+                            c.modelVBO_UV?.Delete(); c.modelVBO_UV = null;
+                            c.modelVBO_Color?.Delete(); c.modelVBO_Color = null;
+                            c.modelVBO_Light?.Delete(); c.modelVBO_Light = null;
+                            c.modelIBO?.Delete(); c.modelIBO = null;
 
-                        if (c.ssboSolid != -1) { GL.DeleteBuffer(c.ssboSolid); c.ssboSolid = -1; }
-                        if (c.ssboWater != -1) { GL.DeleteBuffer(c.ssboWater); c.ssboWater = -1; }
-                        c.iboSolid?.Delete(); c.iboSolid = null;
-                        c.iboWater?.Delete(); c.iboWater = null;
+                            if (c.ssboSolid != -1) { GL.DeleteBuffer(c.ssboSolid); c.ssboSolid = -1; }
+                            if (c.ssboWater != -1) { GL.DeleteBuffer(c.ssboWater); c.ssboWater = -1; }
+                            c.iboSolid?.Delete(); c.iboSolid = null;
+                            c.iboWater?.Delete(); c.iboWater = null;
+                        }
                     }
                 }
             }
         }
-
         private float randomTickTimer = 0.0f;
         private float fireAnimTimer = 0.0f;
 
