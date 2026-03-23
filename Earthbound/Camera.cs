@@ -351,10 +351,15 @@ namespace EarthBound
                 velocity = Vector3.Zero; // Нет инерции в NoClip
                 float noclipSpeed = input.IsKeyDown(Keys.LeftControl) ? 30.0f : 10.0f;
 
-                if (input.IsKeyDown(Keys.W)) position += Front * noclipSpeed * dt;
-                if (input.IsKeyDown(Keys.S)) position -= Front * noclipSpeed * dt;
-                if (input.IsKeyDown(Keys.A)) position -= rightFlat * noclipSpeed * dt;
-                if (input.IsKeyDown(Keys.D)) position += rightFlat * noclipSpeed * dt;
+                Vector3 nextPos;
+                nextPos = position + Front * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.W) && (world == null || world.IsChunkReady(nextPos.X, nextPos.Z))) position = nextPos;
+                nextPos = position - Front * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.S) && (world == null || world.IsChunkReady(nextPos.X, nextPos.Z))) position = nextPos;
+                nextPos = position - rightFlat * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.A) && (world == null || world.IsChunkReady(nextPos.X, nextPos.Z))) position = nextPos;
+                nextPos = position + rightFlat * noclipSpeed * dt;
+                if (input.IsKeyDown(Keys.D) && (world == null || world.IsChunkReady(nextPos.X, nextPos.Z))) position = nextPos;
                 if (input.IsKeyDown(Keys.Space)) position.Y += noclipSpeed * dt;
                 if (input.IsKeyDown(Keys.LeftShift)) position.Y -= noclipSpeed * dt;
 
@@ -415,50 +420,60 @@ namespace EarthBound
 
 
             // Collisions X
-            position.X += velocity.X * dt;
-            if (CheckCollision(position, world))
+            float nextX = position.X + velocity.X * dt;
+            // Блокируем движение если чанк впереди ещё не загружен
+            bool chunkReadyX = world == null || world.IsChunkReady(nextX, position.Z);
+            if (chunkReadyX)
             {
-                // Попытка ступеньки (Step Up)
-                if (onGround && !CheckCollision(position + new Vector3(0, 0.6f, 0), world))
+                position.X += velocity.X * dt;
+                if (CheckCollision(position, world))
                 {
-                    position.Y += 0.6f; // Поднимаем временно
-                    if (CheckCollision(position, world)) // Если все еще стена
+                    if (onGround && !CheckCollision(position + new Vector3(0, 0.6f, 0), world))
                     {
-                        position.Y -= 0.6f; // Отменяем
-                        position.X -= velocity.X * dt;
+                        position.Y += 0.6f;
+                        if (CheckCollision(position, world))
+                        {
+                            position.Y -= 0.6f;
+                            position.X -= velocity.X * dt;
+                        }
                     }
                     else
                     {
-                        // Успешный степ! Но мы поднялись резко на 0.6.
-                        // В идеале плавно, но для простоты оставляем резкий подъем (как в майне 1.0)
-                        // НО! Нужно опустить игрока на землю, если ступенька ниже 0.6
-                        // Просто оставляем поднятым, гравитация в след кадре прижмет
+                        position.X -= velocity.X * dt;
                     }
                 }
-                else
-                {
-                    position.X -= velocity.X * dt;
-                }
+            }
+            else
+            {
+                velocity.X *= 0.0f; // тормозим чтобы не накапливалась скорость
             }
 
             // Collisions Z
-            position.Z += velocity.Z * dt;
-            if (CheckCollision(position, world))
+            float nextZ = position.Z + velocity.Z * dt;
+            bool chunkReadyZ = world == null || world.IsChunkReady(position.X, nextZ);
+            if (chunkReadyZ)
             {
-                // Попытка ступеньки (Step Up)
-                if (onGround && !CheckCollision(position + new Vector3(0, 0.6f, 0), world))
+                position.Z += velocity.Z * dt;
+                if (CheckCollision(position, world))
                 {
-                    position.Y += 0.6f;
-                    if (CheckCollision(position, world))
+                    if (onGround && !CheckCollision(position + new Vector3(0, 0.6f, 0), world))
                     {
-                        position.Y -= 0.6f;
+                        position.Y += 0.6f;
+                        if (CheckCollision(position, world))
+                        {
+                            position.Y -= 0.6f;
+                            position.Z -= velocity.Z * dt;
+                        }
+                    }
+                    else
+                    {
                         position.Z -= velocity.Z * dt;
                     }
                 }
-                else
-                {
-                    position.Z -= velocity.Z * dt;
-                }
+            }
+            else
+            {
+                velocity.Z *= 0.0f;
             }
 
             // Collisions Y

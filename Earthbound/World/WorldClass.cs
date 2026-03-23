@@ -24,6 +24,16 @@ namespace EarthBound.World
 
     public class WorldClass
     {
+
+        // Возвращает true если чанк в этой позиции загружен и Ready
+        public bool IsChunkReady(float worldX, float worldZ)
+        {
+            int cx = (int)Math.Floor(worldX / Chunk.SIZE);
+            int cz = (int)Math.Floor(worldZ / Chunk.SIZE);
+            var coord = new Vector2i(cx, cz);
+            return Chunks.TryGetValue(coord, out Chunk c) && c.State == Chunk.ChunkState.Ready;
+        }
+
         private uint[] _visBufferReadback = new uint[HZBManager.MAX_CULL_COUNT];
         private float[] _aabbUploadBuffer = new float[HZBManager.MAX_CULL_COUNT * 8]; // vec4 min, vec4 max
         private int _chunkPosLocSolid = -1;
@@ -408,21 +418,26 @@ namespace EarthBound.World
 
                     _missingChunks.Sort((a, b) =>
                     {
+                        // Дистанция от игрока (квадрат)
                         float distA = (a.X - cx) * (a.X - cx) + (a.Y - cz) * (a.Y - cz);
                         float distB = (b.X - cx) * (b.X - cx) + (b.Y - cz) * (b.Y - cz);
 
+                        // Плавный бонус за направление: чем больше dot — тем сильнее приоритет
+                        // Диапазон dot: [-1, 1] → бонус: [0, 1.0] умноженный на дистанцию
                         Vector2 dirA = new Vector2(a.X - cx, a.Y - cz);
                         if (dirA.LengthSquared > 0.001f)
                         {
-                            dirA = Vector2.Normalize(dirA);
-                            if (Vector2.Dot(dirA, viewDir2D) > 0.6f) distA /= 4.0f;
+                            float dot = Vector2.Dot(Vector2.Normalize(dirA), viewDir2D);
+                            float bonus = (dot + 1f) * 0.5f; // 0..1, где 1 = прямо вперёд
+                            distA *= (1f - bonus * 0.75f);   // до 75% скидки за "прямо вперёд"
                         }
 
                         Vector2 dirB = new Vector2(b.X - cx, b.Y - cz);
                         if (dirB.LengthSquared > 0.001f)
                         {
-                            dirB = Vector2.Normalize(dirB);
-                            if (Vector2.Dot(dirB, viewDir2D) > 0.6f) distB /= 4.0f;
+                            float dot = Vector2.Dot(Vector2.Normalize(dirB), viewDir2D);
+                            float bonus = (dot + 1f) * 0.5f;
+                            distB *= (1f - bonus * 0.75f);
                         }
 
                         return distA.CompareTo(distB);
