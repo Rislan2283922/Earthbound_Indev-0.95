@@ -501,51 +501,53 @@ namespace EarthBound.World
         {
             lock (meshLock)
             {
-                if (uploadBandIndex == 0)
+                HasSolidMesh = solidVertexData != null && solidVertexData.Length > 0;
+                if (HasSolidMesh)
                 {
-                    HasSolidMesh = solidVertexData != null && solidVertexData.Length > 0;
-                    if (HasSolidMesh)
+                    if (ssboSolid == -1)
                     {
-                        if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
-                        GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-                        // orphan: сначала говорим GPU "буфер больше не нужен"
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            (IntPtr)(solidVertexData.Length * sizeof(uint)),
-                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
-                        // потом заливаем новые данные без ожидания
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            solidVertexData.Length * sizeof(uint),
-                            solidVertexData, BufferUsageHint.DynamicDraw);
-
-                        if (iboSolid == null) iboSolid = new IBO(solidIndexData);
-                        else iboSolid.UpdateData(solidIndexData);
-                        SolidIndexCount = solidIndexData.Length;
+                        ssboSolid = GL.GenBuffer();
                     }
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
 
-                    HasWaterMesh = waterVertexData != null && waterVertexData.Length > 0;
-                    if (HasWaterMesh)
+                    // ФИКС: всегда реаллоцируем если данных больше чем влезло бы в старый буфер
+                    // BufferSubData без реаллокации пишет за пределы — это и есть corruption
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        solidVertexData.Length * sizeof(uint),
+                        solidVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboSolid == null) iboSolid = new IBO(solidIndexData);
+                    else iboSolid.UpdateData(solidIndexData);
+                    SolidIndexCount = solidIndexData.Length;
+                }
+
+                HasWaterMesh = waterVertexData != null && waterVertexData.Length > 0;
+                if (HasWaterMesh)
+                {
+                    if (ssboWater == -1)
                     {
-                        if (ssboWater == -1) ssboWater = GL.GenBuffer();
-                        GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            (IntPtr)(waterVertexData.Length * sizeof(uint)),
-                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            waterVertexData.Length * sizeof(uint),
-                            waterVertexData, BufferUsageHint.DynamicDraw);
-
-                        if (iboWater == null) iboWater = new IBO(waterIndexData);
-                        else iboWater.UpdateData(waterIndexData);
-                        WaterIndexCount = waterIndexData.Length;
+                        ssboWater = GL.GenBuffer();
                     }
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
 
-                    if (threadModelIndices != null && threadModelIndices.Count > 0)
-                    {
-                        if (modelVAO == null) { /* твой старый код создания modelVAO */ }
-                        else { /* твой старый код обновления modelVBO */ }
-                        modelIndexCount = threadModelIndices.Count;
-                        HasModelMesh = true;
-                    }
+                    // То же самое для воды
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        waterVertexData.Length * sizeof(uint),
+                        waterVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboWater == null) iboWater = new IBO(waterIndexData);
+                    else iboWater.UpdateData(waterIndexData);
+                    WaterIndexCount = waterIndexData.Length;
+                }
+
+                if (threadModelIndices != null && threadModelIndices.Count > 0)
+                {
+                    if (modelVAO == null) { /* твой старый код создания modelVAO */ }
+                    else { /* твой старый код обновления modelVBO */ }
+                    modelIndexCount = threadModelIndices.Count;
+                    HasModelMesh = true;
                 }
 
                 uploadBandIndex = 16;

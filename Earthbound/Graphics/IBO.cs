@@ -33,14 +33,12 @@ namespace EarthBound.Graphics
         {
             var arr = data.ToArray();
             Bind();
-            GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
             GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), arr, BufferUsageHint.DynamicDraw);
         }
 
         public void UpdateData(uint[] data)
         {
             Bind();
-            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
         }
     }

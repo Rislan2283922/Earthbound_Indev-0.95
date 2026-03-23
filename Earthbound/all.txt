@@ -22,6 +22,7 @@ namespace EarthBound
         // --- SCREEN SHAKE ---
         public float ShakeTimer = 0.0f;
         public float ShakeIntensity = 0.0f;
+        private static readonly Random _shakeRng = new Random();
 
         public void AddShake(float time, float intensity)
         {
@@ -170,10 +171,9 @@ namespace EarthBound
             // --- CAMERA SHAKE ---
             if (ShakeTimer > 0)
             {
-                Random rnd = new Random();
-                float sx = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
-                float sy = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
-                float sz = ((float)rnd.NextDouble() - 0.5f) * ShakeIntensity;
+                float sx = ((float)_shakeRng.NextDouble() - 0.5f) * ShakeIntensity;
+                float sy = ((float)_shakeRng.NextDouble() - 0.5f) * ShakeIntensity;
+                float sz = ((float)_shakeRng.NextDouble() - 0.5f) * ShakeIntensity;
                 eyePos += new Vector3(sx, sy, sz);
             }
 
@@ -598,7 +598,10 @@ Earthbound.csproj
 
   <PropertyGroup>
     <EnvironmentVariables>
-      <DOTNET_TieredPGO>1</DOTNET_TieredPGO>
+        <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>
+  <ServerGarbageCollection>true</ServerGarbageCollection>
+  <GarbageCollectionHeapHardLimitPercent>60</GarbageCollectionHeapHardLimitPercent>
+<DOTNET_TieredPGO>1</DOTNET_TieredPGO>
     </EnvironmentVariables>
   </PropertyGroup>
 
@@ -854,7 +857,7 @@ namespace EarthBound
     })
 
         {
-            VSync = VSyncMode.Adaptive;
+            VSync = VSyncMode.On;
             CenterWindow(new Vector2i(width, height));
             SaveManager.Init();
         }
@@ -5444,14 +5447,12 @@ namespace EarthBound.Graphics
         {
             var arr = data.ToArray();
             Bind();
-            GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
             GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), arr, BufferUsageHint.DynamicDraw);
         }
 
         public void UpdateData(uint[] data)
         {
             Bind();
-            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
         }
     }
@@ -11352,51 +11353,53 @@ namespace EarthBound.World
         {
             lock (meshLock)
             {
-                if (uploadBandIndex == 0)
+                HasSolidMesh = solidVertexData != null && solidVertexData.Length > 0;
+                if (HasSolidMesh)
                 {
-                    HasSolidMesh = solidVertexData != null && solidVertexData.Length > 0;
-                    if (HasSolidMesh)
+                    if (ssboSolid == -1)
                     {
-                        if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
-                        GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-                        // orphan: сначала говорим GPU "буфер больше не нужен"
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            (IntPtr)(solidVertexData.Length * sizeof(uint)),
-                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
-                        // потом заливаем новые данные без ожидания
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            solidVertexData.Length * sizeof(uint),
-                            solidVertexData, BufferUsageHint.DynamicDraw);
-
-                        if (iboSolid == null) iboSolid = new IBO(solidIndexData);
-                        else iboSolid.UpdateData(solidIndexData);
-                        SolidIndexCount = solidIndexData.Length;
+                        ssboSolid = GL.GenBuffer();
                     }
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
 
-                    HasWaterMesh = waterVertexData != null && waterVertexData.Length > 0;
-                    if (HasWaterMesh)
+                    // ФИКС: всегда реаллоцируем если данных больше чем влезло бы в старый буфер
+                    // BufferSubData без реаллокации пишет за пределы — это и есть corruption
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        solidVertexData.Length * sizeof(uint),
+                        solidVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboSolid == null) iboSolid = new IBO(solidIndexData);
+                    else iboSolid.UpdateData(solidIndexData);
+                    SolidIndexCount = solidIndexData.Length;
+                }
+
+                HasWaterMesh = waterVertexData != null && waterVertexData.Length > 0;
+                if (HasWaterMesh)
+                {
+                    if (ssboWater == -1)
                     {
-                        if (ssboWater == -1) ssboWater = GL.GenBuffer();
-                        GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            (IntPtr)(waterVertexData.Length * sizeof(uint)),
-                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
-                            waterVertexData.Length * sizeof(uint),
-                            waterVertexData, BufferUsageHint.DynamicDraw);
-
-                        if (iboWater == null) iboWater = new IBO(waterIndexData);
-                        else iboWater.UpdateData(waterIndexData);
-                        WaterIndexCount = waterIndexData.Length;
+                        ssboWater = GL.GenBuffer();
                     }
+                    GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
 
-                    if (threadModelIndices != null && threadModelIndices.Count > 0)
-                    {
-                        if (modelVAO == null) { /* твой старый код создания modelVAO */ }
-                        else { /* твой старый код обновления modelVBO */ }
-                        modelIndexCount = threadModelIndices.Count;
-                        HasModelMesh = true;
-                    }
+                    // То же самое для воды
+                    GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                        waterVertexData.Length * sizeof(uint),
+                        waterVertexData,
+                        BufferUsageHint.DynamicDraw);
+
+                    if (iboWater == null) iboWater = new IBO(waterIndexData);
+                    else iboWater.UpdateData(waterIndexData);
+                    WaterIndexCount = waterIndexData.Length;
+                }
+
+                if (threadModelIndices != null && threadModelIndices.Count > 0)
+                {
+                    if (modelVAO == null) { /* твой старый код создания modelVAO */ }
+                    else { /* твой старый код обновления modelVBO */ }
+                    modelIndexCount = threadModelIndices.Count;
+                    HasModelMesh = true;
                 }
 
                 uploadBandIndex = 16;
@@ -14004,6 +14007,7 @@ namespace EarthBound.World
         private int _scanThrottleFrame = 0;
         private const int SCAN_EVERY_N_FRAMES = 10;
         private int _unloadThrottleFrame = 0;
+        private System.Diagnostics.Stopwatch _chunkScanTimer = System.Diagnostics.Stopwatch.StartNew();
 
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
@@ -14029,8 +14033,8 @@ namespace EarthBound.World
         // 3. Лимит потоков (РАЗДЕЛЕННЫЕ)
         private int activeGenTasks = 0;
         private int activeRemeshTasks = 0;
-        private int MAX_GEN_TASKS = Math.Max(1, Environment.ProcessorCount / 2);
-        private int MAX_REMESH_TASKS = Math.Max(1, Environment.ProcessorCount / 2);
+        private int MAX_GEN_TASKS = 1;       // меньше генерации = меньше spike освещения
+        private int MAX_REMESH_TASKS = Math.Max(2, Environment.ProcessorCount - 2);
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -14250,10 +14254,12 @@ namespace EarthBound.World
 
         public void BuildAllMeshes()
         {
+            // Только строим меши на фоне — upload сделает UpdateChunksAroundPlayer по бюджету
             foreach (var c in Chunks.Values)
             {
                 c.BuildMesh(this);
-                c.UploadIncremental(this, 16); // <--- Заменили UploadBuffers на новый метод!
+                c.State = Chunk.ChunkState.Meshed;
+                chunksReadyToUpload.Enqueue(c); // в очередь, не сразу!
             }
         }
 
@@ -14278,15 +14284,16 @@ namespace EarthBound.World
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
             var uploadBudget = System.Diagnostics.Stopwatch.StartNew();
-            while (uploadedThisFrame < 8
-                && uploadBudget.ElapsedMilliseconds < 8
-                && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (uploadedThisFrame < 2
+                 && uploadBudget.ElapsedMilliseconds < 4
+                 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);
-                readyChunk.State = Chunk.ChunkState.Ready;
+                // State = Ready ставится внутри UploadIncremental под lock — не трогать здесь
                 if (!ActiveChunksList.Contains(readyChunk)) ActiveChunksList.Add(readyChunk);
                 uploadedThisFrame++;
             }
+
 
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && uploadSw != null)
             {
@@ -14376,7 +14383,7 @@ namespace EarthBound.World
 
             // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 2
+            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 1
                 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
@@ -15180,7 +15187,8 @@ namespace EarthBound.World
             }
 
             // Use class field _lastCamPos instead of local parameter camPos to prevent GC closure allocation
-            _visibleTransparent.Sort((a, b) => {
+            _visibleTransparent.Sort((a, b) =>
+            {
                 float dA = (a.Position.X + 8f - _lastCamPos.X) * (a.Position.X + 8f - _lastCamPos.X) + (a.Position.Z + 8f - _lastCamPos.Z) * (a.Position.Z + 8f - _lastCamPos.Z);
                 float dB = (b.Position.X + 8f - _lastCamPos.X) * (b.Position.X + 8f - _lastCamPos.X) + (b.Position.Z + 8f - _lastCamPos.Z) * (b.Position.Z + 8f - _lastCamPos.Z);
                 return dB.CompareTo(dA);

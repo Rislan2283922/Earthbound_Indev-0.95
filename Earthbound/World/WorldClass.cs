@@ -34,6 +34,7 @@ namespace EarthBound.World
         private int _scanThrottleFrame = 0;
         private const int SCAN_EVERY_N_FRAMES = 10;
         private int _unloadThrottleFrame = 0;
+        private System.Diagnostics.Stopwatch _chunkScanTimer = System.Diagnostics.Stopwatch.StartNew();
 
         // 1. Потокобезопасный словарь чанков
         public ConcurrentDictionary<Vector2i, Chunk> Chunks = new ConcurrentDictionary<Vector2i, Chunk>();
@@ -53,14 +54,22 @@ namespace EarthBound.World
         private readonly List<(Chunk chunk, int band)> _drawListWater = new List<(Chunk, int)>(1024);
         // --- Reusable missing-chunks list ---
         private readonly List<Vector2i> _missingChunks = new List<Vector2i>(512);
-        // --- Upload time budget (ms) ---
-        private const float UPLOAD_BUDGET_MS = 2.5f;
+        // Сколько миллисекунд главный поток может тратить на GL-upload за кадр
+        private float _uploadBudgetMs = 3.0f;
+        private int _maxUploadsPerFrame = 1;
 
-        // 3. Лимит потоков (РАЗДЕЛЕННЫЕ)
+        // Скользящее среднее времени upload за последние кадры
+        // Если upload занимает > 4ms — снижаем кол-во, если < 1ms — повышаем
+        private float _avgUploadMs = 0f;
+        private float _avgGenMs = 0f; // среднее время генерации одного чанка
+
         private int activeGenTasks = 0;
         private int activeRemeshTasks = 0;
-        private int MAX_GEN_TASKS = 1;       // меньше генерации = меньше spike освещения
-        private int MAX_REMESH_TASKS = Math.Max(2, Environment.ProcessorCount - 2);
+
+        // Лимиты потоков — фиксированные, без FPS-зависимости
+        // На N95 (4 ядра): gen=1, remesh=2. На мощном (8+ ядер): gen=2, remesh=4 claude delal
+        private int MAX_GEN_TASKS => Math.Min(2, Math.Max(1, Environment.ProcessorCount / 4));
+        private int MAX_REMESH_TASKS => Math.Min(4, Math.Max(1, Environment.ProcessorCount / 2));
 
         // 4. Остальные базовые переменные
         private ViewFrustum viewFrustum = new ViewFrustum();
@@ -304,25 +313,40 @@ namespace EarthBound.World
             int cx = (int)Math.Floor(playerPos.X / Chunk.SIZE);
             int cz = (int)Math.Floor(playerPos.Z / Chunk.SIZE);
 
-            // ─── 1. UPLOAD (главный поток → GPU) ────────────────────────────────
+            // ─── 1. UPLOAD (главный поток → GPU) ────────────────────────────────────────
+            // Лимит по реальному времени операции, а не по кол-ву кадров
             int uploadedThisFrame = 0;
-            System.Diagnostics.Stopwatch uploadSw = null;
-            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
+            var uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
-            var uploadBudget = System.Diagnostics.Stopwatch.StartNew();
-            while (uploadedThisFrame < 3
-                && uploadBudget.ElapsedMilliseconds < 5
-                && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            while (chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
+                var singleSw = System.Diagnostics.Stopwatch.StartNew();
                 readyChunk.UploadIncremental(this, 16);
-                readyChunk.State = Chunk.ChunkState.Ready;
+                singleSw.Stop();
+
+                // Скользящее среднее времени одного upload
+                _avgUploadMs = _avgUploadMs * 0.8f + (float)singleSw.Elapsed.TotalMilliseconds * 0.2f;
+
                 if (!ActiveChunksList.Contains(readyChunk)) ActiveChunksList.Add(readyChunk);
                 uploadedThisFrame++;
+
+                // Адаптивный лимит: если один upload занял > 4ms — стоп, следующий в следующий кадр
+                // Если средний upload быстрый (< 1ms) — можем грузить больше
+                float dynamicBudget = Math.Max(4.0f, _avgUploadMs * 2.0f);
+                if (uploadSw.Elapsed.TotalMilliseconds >= dynamicBudget) break;
+                if (uploadedThisFrame >= _maxUploadsPerFrame) break;
             }
 
-            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording && uploadSw != null)
+            // Автокоррекция _maxUploadsPerFrame раз в 120 кадров
+            // Не от FPS — от реального среднего времени одного upload
+            if (_scanThrottleFrame % 120 == 0)
             {
-                uploadSw.Stop();
+                if (_avgUploadMs < 1.0f) _maxUploadsPerFrame = Math.Min(4, _maxUploadsPerFrame + 1);
+                else if (_avgUploadMs > 3.5f) _maxUploadsPerFrame = Math.Max(1, _maxUploadsPerFrame - 1);
+            }
+
+            if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording)
+            {
                 EarthBound.Diagnostics.AdvancedProfiler.UploadTimeMs += uploadSw.Elapsed.TotalMilliseconds;
                 EarthBound.Diagnostics.AdvancedProfiler.UploadsCount += uploadedThisFrame;
             }
@@ -357,7 +381,7 @@ namespace EarthBound.World
             // ─── 3. ПОИСК НОВЫХ ЧАНКОВ (throttle: раз в 10 кадров) ──────────────
             // Каждый кадр сканировать 289+ позиций — дорого, незачем
             _scanThrottleFrame++;
-            if (_scanThrottleFrame >= 10 && chunksToGenerate.Count < 8)
+            if (_scanThrottleFrame >= 6 && chunksToGenerate.Count < 16)
             {
                 _scanThrottleFrame = 0;
                 _missingChunks.Clear();
@@ -1212,7 +1236,8 @@ namespace EarthBound.World
             }
 
             // Use class field _lastCamPos instead of local parameter camPos to prevent GC closure allocation
-            _visibleTransparent.Sort((a, b) => {
+            _visibleTransparent.Sort((a, b) =>
+            {
                 float dA = (a.Position.X + 8f - _lastCamPos.X) * (a.Position.X + 8f - _lastCamPos.X) + (a.Position.Z + 8f - _lastCamPos.Z) * (a.Position.Z + 8f - _lastCamPos.Z);
                 float dB = (b.Position.X + 8f - _lastCamPos.X) * (b.Position.X + 8f - _lastCamPos.X) + (b.Position.Z + 8f - _lastCamPos.Z) * (b.Position.Z + 8f - _lastCamPos.Z);
                 return dB.CompareTo(dA);

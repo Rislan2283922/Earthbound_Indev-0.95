@@ -20,6 +20,7 @@ if (list.Count == 0)
             if (list.Count == 0) return;
 
             string file = list[audioRnd.Next(list.Count)];
+            Console.WriteLine($"[AUDIO-DEBUG] Playing file '{file}' for category '{material}'");
             // Шаги по центру (true)
             PlaySound(file, pos, 0.9f + (float)(audioRnd.NextDouble() * 0.2f), volume, speed, true);
         }
