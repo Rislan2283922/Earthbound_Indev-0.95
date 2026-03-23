@@ -308,8 +308,8 @@ namespace EarthBound.World
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
             var uploadBudget = System.Diagnostics.Stopwatch.StartNew();
-            while (uploadedThisFrame < 4
-                && uploadBudget.ElapsedMilliseconds < 4
+            while (uploadedThisFrame < 8
+                && uploadBudget.ElapsedMilliseconds < 8
                 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);

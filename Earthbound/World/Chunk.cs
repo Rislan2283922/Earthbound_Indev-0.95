@@ -1,11 +1,12 @@
 ﻿using EarthBound.Graphics;
+using EarthBound.World.Blocks;
+using OpenTK.Compute.OpenCL;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
-using EarthBound.World.Blocks;
 
 namespace EarthBound.World
 {
@@ -502,35 +503,42 @@ namespace EarthBound.World
             {
                 if (uploadBandIndex == 0)
                 {
-                    // Инициализация SSBO и IBO (только в первый раз)
-                    HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
+                    HasSolidMesh = solidVertexData != null && solidVertexData.Length > 0;
                     if (HasSolidMesh)
                     {
                         if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-
-                        // Orphan buffer to avoid pipeline stall
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.StreamDraw);
+                        // orphan: сначала говорим GPU "буфер больше не нужен"
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            (IntPtr)(solidVertexData.Length * sizeof(uint)),
+                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
+                        // потом заливаем новые данные без ожидания
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            solidVertexData.Length * sizeof(uint),
+                            solidVertexData, BufferUsageHint.DynamicDraw);
 
                         if (iboSolid == null) iboSolid = new IBO(solidIndexData);
                         else iboSolid.UpdateData(solidIndexData);
                         SolidIndexCount = solidIndexData.Length;
                     }
 
+                    HasWaterMesh = waterVertexData != null && waterVertexData.Length > 0;
                     if (HasWaterMesh)
                     {
                         if (ssboWater == -1) ssboWater = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-
-                        // Orphan buffer to avoid pipeline stall
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.StreamDraw);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            (IntPtr)(waterVertexData.Length * sizeof(uint)),
+                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            waterVertexData.Length * sizeof(uint),
+                            waterVertexData, BufferUsageHint.DynamicDraw);
 
                         if (iboWater == null) iboWater = new IBO(waterIndexData);
                         else iboWater.UpdateData(waterIndexData);
                         WaterIndexCount = waterIndexData.Length;
                     }
 
-                    // Модели грузим сразу, они маленькие
                     if (threadModelIndices != null && threadModelIndices.Count > 0)
                     {
                         if (modelVAO == null) { /* твой старый код создания modelVAO */ }
@@ -539,10 +547,6 @@ namespace EarthBound.World
                         HasModelMesh = true;
                     }
                 }
-
-                // Инкрементальная загрузка завершена (в данном упрощенном SSBO варианте 
-                // мы грузим данные вершин сразу, но можем разбить логику дальше)
-                // На самом деле основной фриз идет от того, что мы не даем GPU переварить данные.
 
                 uploadBandIndex = 16;
                 IsFullyUploaded = true;

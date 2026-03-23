@@ -5421,39 +5421,41 @@ namespace EarthBound.Graphics
     internal class IBO
     {
         public int ID;
+
         public IBO(List<uint> data)
         {
             ID = GL.GenBuffer();
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID);
-            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Count * sizeof(uint), data.ToArray(), BufferUsageHint.StaticDraw);
+            GL.BufferData(BufferTarget.ElementArrayBuffer, data.Count * sizeof(uint), data.ToArray(), BufferUsageHint.DynamicDraw);
         }
 
-        public void Bind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID); }
-        public void Unbind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0); }
-        public void Delete() { GL.DeleteBuffer(ID); }
-        public void UpdateData(List<uint> data)
-        {
-            Bind();
-            var arr = data.ToArray();
-            GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), arr, BufferUsageHint.DynamicDraw);
-        }
         public IBO(uint[] data)
         {
             ID = GL.GenBuffer();
             GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID);
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
         }
+
+        public void Bind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, ID); }
+        public void Unbind() { GL.BindBuffer(BufferTarget.ElementArrayBuffer, 0); }
+        public void Delete() { GL.DeleteBuffer(ID); }
+
+        public void UpdateData(List<uint> data)
+        {
+            var arr = data.ToArray();
+            Bind();
+            GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
+            GL.BufferData(BufferTarget.ElementArrayBuffer, arr.Length * sizeof(uint), arr, BufferUsageHint.DynamicDraw);
+        }
+
         public void UpdateData(uint[] data)
         {
             Bind();
-            // Orphan the buffer first to prevent GPU stall
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), IntPtr.Zero, BufferUsageHint.DynamicDraw);
-            // Upload actual data
             GL.BufferData(BufferTarget.ElementArrayBuffer, data.Length * sizeof(uint), data, BufferUsageHint.DynamicDraw);
         }
     }
 }
-
 "
 
 START OF FILE "ItemMeshGenerator.cs"
@@ -10848,13 +10850,14 @@ START OF FILE "Chunk.cs"
 World\Chunk.cs
 "
 ﻿using EarthBound.Graphics;
+using EarthBound.World.Blocks;
+using OpenTK.Compute.OpenCL;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
-using EarthBound.World.Blocks;
 
 namespace EarthBound.World
 {
@@ -11083,44 +11086,11 @@ namespace EarthBound.World
                 EarthBound.Diagnostics.AdvancedProfiler.LogChunkStart(this.Coord);
                 sw = System.Diagnostics.Stopwatch.StartNew();
             }
+
             int minY = Chunk.HEIGHT, maxY = 0;
-            for (int bx = 0; bx < SIZE; bx++)
-                for (int bz = 0; bz < SIZE; bz++)
-                    for (int by = 0; by < HEIGHT; by++)
-                        if (GetBlockType(bx, by, bz) != BlockType.AIR)
-                        { if (by < minY) minY = by; if (by > maxY) maxY = by; }
-
-            MinSolidY = minY == HEIGHT ? 0 : minY;
-            MaxSolidY = maxY;
-
-            // Ищем поверхность — первый блок сверху с sunLight > 0 снизу которого sunLight == 0
             int surfaceY = 0;
-            for (int bx = 0; bx < SIZE; bx++)
-                for (int bz = 0; bz < SIZE; bz++)
-                    for (int by = HEIGHT - 1; by > 0; by--)
-                        if (GetBlockType(bx, by, bz) != BlockType.AIR &&
-                            GetChunkBlockData(bx, by, bz).GetSunLight() == 0 &&
-                            GetChunkBlockData(bx, by + 1 < HEIGHT ? by + 1 : by, bz).GetSunLight() > 0)
-                        {
-                            if (by > surfaceY) surfaceY = by;
-                            break;
-                        }
-            SurfaceY = surfaceY;
-
-            // Считаем среднее sunLight каждого band
-            for (int band = 0; band < 16; band++)
-            {
-                int bandY0 = band * 16;
-                int total = 0, count = 0;
-                for (int bx = 0; bx < SIZE; bx++)
-                    for (int bz = 0; bz < SIZE; bz++)
-                        for (int by = bandY0; by < bandY0 + 16; by++)
-                        {
-                            total += GetChunkBlockData(bx, by, bz).GetSunLight();
-                            count++;
-                        }
-                BandAvgSunLight[band] = (byte)(total / count);
-            }
+            int[] bandTotals = new int[16];   // для BandAvgSunLight
+            bool[] bandSurfaceFound = new bool[SIZE * SIZE]; // для surfaceY per-column
 
             if (ts_solidVerts == null)
             {
@@ -11163,7 +11133,31 @@ namespace EarthBound.World
                 {
                     for (int z = 0; z < SIZE; z++)
                     {
+                        // Считаем всё за один проход
                         ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
+
+                        // minY / maxY
+                        if (data.Type != BlockType.AIR)
+                        {
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+
+                        // BandAvgSunLight
+                        bandTotals[y / 16] += data.GetSunLight();
+
+                        // surfaceY (первый непрозрачный блок сверху — считаем при y-итерации снизу вверх,
+                        // поэтому просто перезаписываем — последний непрозрачный и будет верхним)
+                        if (data.Type != BlockType.AIR)
+                        {
+                            int colIdx = x * SIZE + z;
+                            // Ищем переход: снизу свет есть, сверху нет
+                            if (data.GetSunLight() == 0 && y + 1 < HEIGHT &&
+                                GetChunkBlockData(x, y + 1, z).GetSunLight() > 0)
+                            {
+                                if (y > surfaceY) surfaceY = y;
+                            }
+                        }
                         if (data.Type == BlockType.AIR) continue;
                         if (data.Type == BlockType.FIRE) tHasFire = true;
 
@@ -11216,6 +11210,12 @@ namespace EarthBound.World
                     }
                 }
             }
+
+            MinSolidY = minY == HEIGHT ? 0 : minY;
+            MaxSolidY = maxY;
+            SurfaceY = surfaceY;
+            for (int band = 0; band < 16; band++)
+                BandAvgSunLight[band] = (byte)(bandTotals[band] / (SIZE * SIZE * 16));
 
             // Упаковка Solid
             uint[] finalSolidVerts = new uint[ts_solidVerts.Count * 2];
@@ -11354,35 +11354,42 @@ namespace EarthBound.World
             {
                 if (uploadBandIndex == 0)
                 {
-                    // Инициализация SSBO и IBO (только в первый раз)
-                    HasSolidMesh = solidIndexData != null && solidIndexData.Length > 0;
+                    HasSolidMesh = solidVertexData != null && solidVertexData.Length > 0;
                     if (HasSolidMesh)
                     {
                         if (ssboSolid == -1) ssboSolid = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboSolid);
-
-                        // Orphan buffer to avoid pipeline stall
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, solidVertexData.Length * sizeof(uint), solidVertexData, BufferUsageHint.StreamDraw);
+                        // orphan: сначала говорим GPU "буфер больше не нужен"
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            (IntPtr)(solidVertexData.Length * sizeof(uint)),
+                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
+                        // потом заливаем новые данные без ожидания
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            solidVertexData.Length * sizeof(uint),
+                            solidVertexData, BufferUsageHint.DynamicDraw);
 
                         if (iboSolid == null) iboSolid = new IBO(solidIndexData);
                         else iboSolid.UpdateData(solidIndexData);
                         SolidIndexCount = solidIndexData.Length;
                     }
 
+                    HasWaterMesh = waterVertexData != null && waterVertexData.Length > 0;
                     if (HasWaterMesh)
                     {
                         if (ssboWater == -1) ssboWater = GL.GenBuffer();
                         GL.BindBuffer(BufferTarget.ShaderStorageBuffer, ssboWater);
-
-                        // Orphan buffer to avoid pipeline stall
-                        GL.BufferData(BufferTarget.ShaderStorageBuffer, waterVertexData.Length * sizeof(uint), waterVertexData, BufferUsageHint.StreamDraw);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            (IntPtr)(waterVertexData.Length * sizeof(uint)),
+                            IntPtr.Zero, BufferUsageHint.DynamicDraw);
+                        GL.BufferData(BufferTarget.ShaderStorageBuffer,
+                            waterVertexData.Length * sizeof(uint),
+                            waterVertexData, BufferUsageHint.DynamicDraw);
 
                         if (iboWater == null) iboWater = new IBO(waterIndexData);
                         else iboWater.UpdateData(waterIndexData);
                         WaterIndexCount = waterIndexData.Length;
                     }
 
-                    // Модели грузим сразу, они маленькие
                     if (threadModelIndices != null && threadModelIndices.Count > 0)
                     {
                         if (modelVAO == null) { /* твой старый код создания modelVAO */ }
@@ -11391,10 +11398,6 @@ namespace EarthBound.World
                         HasModelMesh = true;
                     }
                 }
-
-                // Инкрементальная загрузка завершена (в данном упрощенном SSBO варианте 
-                // мы грузим данные вершин сразу, но можем разбить логику дальше)
-                // На самом деле основной фриз идет от того, что мы не даем GPU переварить данные.
 
                 uploadBandIndex = 16;
                 IsFullyUploaded = true;
@@ -14274,7 +14277,10 @@ namespace EarthBound.World
             System.Diagnostics.Stopwatch uploadSw = null;
             if (EarthBound.Diagnostics.AdvancedProfiler.IsRecording) uploadSw = System.Diagnostics.Stopwatch.StartNew();
 
-            while (uploadedThisFrame < 1 && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
+            var uploadBudget = System.Diagnostics.Stopwatch.StartNew();
+            while (uploadedThisFrame < 8
+                && uploadBudget.ElapsedMilliseconds < 8
+                && chunksReadyToUpload.TryDequeue(out Chunk readyChunk))
             {
                 readyChunk.UploadIncremental(this, 16);
                 readyChunk.State = Chunk.ChunkState.Ready;
