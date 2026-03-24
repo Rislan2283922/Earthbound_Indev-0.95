@@ -13566,24 +13566,29 @@ namespace EarthBound.World
                     }
                     else
                     {
-                        // --- ИСПРАВЛЕНИЕ: Пляж ---
-                        // Песок только если мы РЕАЛЬНО у воды (уровень моря или ниже).
-                        // Если выше (65+), то трава. Это уберет "сухие" песчаные ямы.
                         if (surfaceY <= OceanLevel && temp > 0.3f)
                         {
                             top = BlockType.SAND; fill = BlockType.SAND;
                         }
-                        // Снег (Холодно)
                         else if (temp < 0.3f)
                         {
                             top = BlockType.SNOW; fill = BlockType.DIRT;
                         }
-                        // Пустыня (Жарко + Сухо)
                         else if (temp > 0.7f && hum < 0.3f)
                         {
                             top = BlockType.SAND; fill = BlockType.SANDSTONE;
                         }
-                        // Обычный (Равнина / Лес)
+                        // САВАННА: тепло + сухо (но не пустыня)
+                        else if (temp > 0.6f && hum < 0.45f)
+                        {
+                            top = BlockType.GRASS; fill = BlockType.DIRT;
+                            // Трава будет желтоватая — пока тот же блок, но отличие будет в деревьях
+                        }
+                        // ДЖУНГЛИ: тепло + очень влажно
+                        else if (temp > 0.55f && hum > 0.7f)
+                        {
+                            top = BlockType.GRASS; fill = BlockType.DIRT;
+                        }
                         else
                         {
                             top = BlockType.GRASS; fill = BlockType.DIRT;
@@ -13621,13 +13626,20 @@ namespace EarthBound.World
             int temp = CalculateTemperature(chunkX + 8, chunkZ + 8);
             int hum = CalculateHumidity(chunkX + 8, chunkZ + 8);
 
-            int treeCount = 0;
-            bool snowy = false;
+            float tempF = temp / 15f;
+            float humF = hum / 15f;
 
-            if (temp < 4) { snowy = true; treeCount = 2; }
-            else if (temp > 10 && hum < 7) { treeCount = 0; }
-            else if (hum > 8) treeCount = 10;
-            else treeCount = 1;
+            bool isTundra = tempF < 0.3f;
+            bool isDesert = tempF > 0.7f && humF < 0.3f;
+            bool isSavanna = tempF > 0.6f && humF < 0.45f && !isDesert;
+            bool isJungle = tempF > 0.55f && humF > 0.7f;
+
+            int treeCount = 0;
+            if (isTundra) treeCount = 2;
+            else if (isDesert) treeCount = 0;
+            else if (isSavanna) treeCount = 1;
+            else if (isJungle) treeCount = 6;
+            else treeCount = rnd.Next(1, 4);
 
             // Список уже поставленных деревьев в этом чанке
             List<Vector2> placedTrees = new List<Vector2>();
@@ -13656,7 +13668,7 @@ namespace EarthBound.World
 
                     if ((b == BlockType.GRASS || b == BlockType.DIRT || b == BlockType.SNOW) && up == BlockType.AIR)
                     {
-                        GenerateTree(chunk, x, y + 1, z, rnd, snowy);
+                        GenerateTree(chunk, x, y + 1, z, rnd, isTundra, isJungle, isSavanna);
                         placedTrees.Add(new Vector2(x, z)); // Запоминаем, что тут растет дерево
                         break;
                     }
@@ -13681,9 +13693,9 @@ namespace EarthBound.World
             }
         }
 
-        private void GenerateTree(Chunk chunk, int x, int y, int z, Random rnd, bool snowy)
+        private void GenerateTree(Chunk chunk, int x, int y, int z, Random rnd, bool snowy, bool jungle = false, bool savanna = false)
         {
-            int h = rnd.Next(4, 7);
+            int h = jungle ? rnd.Next(12, 20) : (snowy ? rnd.Next(6, 10) : rnd.Next(5, 9));
 
             // Проверка, влезет ли дерево по высоте
             if (y + h + 2 >= Chunk.HEIGHT) return;
@@ -13694,27 +13706,24 @@ namespace EarthBound.World
             if (snowy)
             {
                 // ИДЕАЛЬНАЯ СИММЕТРИЧНАЯ ЁЛКА
-                int leafStart = y + h - 4; // Листва начинается ниже верхушки
-                if (leafStart < y + 1) leafStart = y + 1; // Защита для низких деревьев
+                int leafStart = y + h - 4;
+                if (leafStart < y + 1) leafStart = y + 1;
 
-                int top = y + h - 1; // Верхний блок ствола
+                int top = y + h - 1;
                 int radius = 1;
 
-                // 1. Самая верхушка (Шпиль из 1 блока листвы + снег)
                 if (top + 1 < Chunk.HEIGHT)
                 {
                     chunk.SetBlock(x, top + 1, z, BlockType.LEAVES);
                     chunk.SetBlock(x, top + 2, z, BlockType.SNOW_LAYER);
                 }
 
-                // 2. Слои веток (идем сверху вниз)
                 for (int ly = top; ly >= leafStart; ly--)
                 {
                     for (int lx = x - radius; lx <= x + radius; lx++)
                     {
                         for (int lz = z - radius; lz <= z + radius; lz++)
                         {
-                            // Срезаем углы жестко и симметрично (без рандома!)
                             if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius) continue;
 
                             if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
@@ -13722,17 +13731,62 @@ namespace EarthBound.World
                                 if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
                                 {
                                     chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
-
-                                    // Снег на ветках ложится красивой шапкой
                                     if (ly + 1 < Chunk.HEIGHT && chunk.GetBlockType(lx, ly + 1, lz) == BlockType.AIR && rnd.NextDouble() < 0.7)
                                         chunk.SetBlock(lx, ly + 1, lz, BlockType.SNOW_LAYER);
                                 }
                             }
                         }
                     }
-                    // Чередуем радиус 1 и 2, чтобы ёлка расширялась книзу конусом
                     radius = (radius == 1) ? 2 : 1;
                 }
+            }
+            else if (jungle)
+            {
+                if (y + h + 4 >= Chunk.HEIGHT) return;
+                for (int i = 0; i < h; i++)
+                {
+                    chunk.SetBlock(x, y + i, z, BlockType.LOG);
+                    if (x + 1 < Chunk.SIZE) chunk.SetBlock(x + 1, y + i, z, BlockType.LOG);
+                    if (z + 1 < Chunk.SIZE) chunk.SetBlock(x, y + i, z + 1, BlockType.LOG);
+                    if (x + 1 < Chunk.SIZE && z + 1 < Chunk.SIZE) chunk.SetBlock(x + 1, y + i, z + 1, BlockType.LOG);
+                }
+                int cr = rnd.Next(5, 7);
+                int topY = y + h;
+                for (int lx = -cr; lx <= cr; lx++)
+                    for (int ly = -cr / 2; ly <= cr / 2; ly++)
+                        for (int lz2 = -cr; lz2 <= cr; lz2++)
+                        {
+                            float dist = MathF.Sqrt(lx * lx + ly * ly * 2.5f + lz2 * lz2);
+                            if (dist > cr - 0.5f + rnd.NextDouble()) continue;
+                            int bx = x + lx, by = topY + ly, bz2 = z + lz2;
+                            if (bx < 0 || bx >= Chunk.SIZE || bz2 < 0 || bz2 >= Chunk.SIZE) continue;
+                            if (by < 0 || by >= Chunk.HEIGHT) continue;
+                            if (chunk.GetBlockType(bx, by, bz2) == BlockType.AIR)
+                                chunk.SetBlock(bx, by, bz2, BlockType.LEAVES);
+                        }
+            }
+            else if (savanna)
+            {
+                if (y + h + 3 >= Chunk.HEIGHT) return;
+                int offsetX = rnd.Next(2) == 0 ? 1 : -1;
+                for (int i = 0; i < h; i++)
+                {
+                    int bx = x + (i >= h / 2 ? offsetX : 0);
+                    if (bx >= 0 && bx < Chunk.SIZE)
+                        chunk.SetBlock(bx, y + i, z, BlockType.LOG);
+                }
+                int topX = x + offsetX;
+                int topY2 = y + h;
+                for (int lx = -2; lx <= 2; lx++)
+                    for (int lz2 = -2; lz2 <= 2; lz2++)
+                    {
+                        if (Math.Abs(lx) == 2 && Math.Abs(lz2) == 2) continue;
+                        int bx = topX + lx, bz2 = z + lz2;
+                        if (bx < 0 || bx >= Chunk.SIZE || bz2 < 0 || bz2 >= Chunk.SIZE) continue;
+                        chunk.SetBlock(bx, topY2, bz2, BlockType.LEAVES);
+                        if (rnd.NextDouble() > 0.4)
+                            chunk.SetBlock(bx, topY2 + 1, bz2, BlockType.LEAVES);
+                    }
             }
             else
             {
@@ -13749,7 +13803,6 @@ namespace EarthBound.World
                         for (int lz = z - radius; lz <= z + radius; lz++)
                         {
                             if (lx == x && lz == z && ly < y + h) continue;
-                            // Срезаем углы у кроны
                             if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius)
                             {
                                 if (ly == top || rnd.NextDouble() > 0.5) continue;
@@ -13832,14 +13885,14 @@ namespace EarthBound.World
 
         private int CalculateTemperature(float x, float z)
         {
-            // 0.0006f вместо 0.0015f — биомы в ~2.5 раза крупнее
-            float v = GetNoise(x + m_temperatureOffset.X, z + m_temperatureOffset.Y, 0.0006f, 3);
+            // (биомы в ~3 раза крупнее, ~5000 блоков):
+            float v = GetNoise(x + m_temperatureOffset.X, z + m_temperatureOffset.Y, 0.0002f, 3);
             return MathUtils.Clamp((int)(MathUtils.Saturate(3f * v - 0.6f) * 16f), 0, 15);
         }
 
         private int CalculateHumidity(float x, float z)
         {
-            float v = GetNoise(x + m_humidityOffset.X, z + m_humidityOffset.Y, 0.0005f, 3);
+            float v = GetNoise(x + m_humidityOffset.X, z + m_humidityOffset.Y, 0.00018f, 3);
             return MathUtils.Clamp((int)(MathUtils.Saturate(3f * v - 0.4f) * 16f), 0, 15);
         }
 
@@ -13860,7 +13913,7 @@ namespace EarthBound.World
         [ThreadStatic] private static bool _noisesInitialized;
 
         // <-- ДОБАВЛЯЕМ ПАМЯТЬ СИДА ДЛЯ ПОТОКА -->
-        [ThreadStatic] private static int _currentThreadSeed = -1; 
+        [ThreadStatic] private static int _currentThreadSeed = -1;
 
         private void EnsureNoises()
         {
