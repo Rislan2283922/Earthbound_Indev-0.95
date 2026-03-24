@@ -67,7 +67,7 @@ namespace EarthBound.World
         private readonly List<Vector2i> _missingChunks = new List<Vector2i>(512);
         // Сколько миллисекунд главный поток может тратить на GL-upload за кадр
         private float _uploadBudgetMs = 3.0f;
-        public int _maxUploadsPerFrame = 1;
+        public int _maxUploadsPerFrame = 2;
 
         // Скользящее среднее времени upload за последние кадры
         // Если upload занимает > 4ms — снижаем кол-во, если < 1ms — повышаем
@@ -79,8 +79,9 @@ namespace EarthBound.World
 
         // Лимиты потоков — фиксированные, без FPS-зависимости
         // На N95 (4 ядра): gen=1, remesh=2. На мощном (8+ ядер): gen=2, remesh=4 claude delal
-        private int MAX_GEN_TASKS => Math.Min(2, Math.Max(1, Environment.ProcessorCount / 4));
-        private int MAX_REMESH_TASKS => Math.Min(4, Math.Max(1, Environment.ProcessorCount / 2));
+        private int MAX_GEN_TASKS => Math.Min(4, Math.Max(2, Environment.ProcessorCount / 2));
+        private int MAX_REMESH_TASKS => Math.Min(6, Math.Max(2, Environment.ProcessorCount - 2));
+
         public int DbgActiveGen => activeGenTasks;
         public int DbgActiveRemesh => activeRemeshTasks;
 
@@ -357,7 +358,7 @@ namespace EarthBound.World
             // Не от FPS — от реального среднего времени одного upload
             if (_scanThrottleFrame % 120 == 0)
             {
-                if (_avgUploadMs < 1.0f) _maxUploadsPerFrame = Math.Min(4, _maxUploadsPerFrame + 1);
+                if (_avgUploadMs < 1.0f) _maxUploadsPerFrame = Math.Min(8, _maxUploadsPerFrame + 1);
                 else if (_avgUploadMs > 3.5f) _maxUploadsPerFrame = Math.Max(1, _maxUploadsPerFrame - 1);
             }
 
@@ -397,7 +398,8 @@ namespace EarthBound.World
             // ─── 3. ПОИСК НОВЫХ ЧАНКОВ (throttle: раз в 10 кадров) ──────────────
             // Каждый кадр сканировать 289+ позиций — дорого, незачем
             _scanThrottleFrame++;
-            if (_scanThrottleFrame >= 6 && chunksToGenerate.Count < 16)
+            if (_scanThrottleFrame >= 3 && chunksToGenerate.Count < 32)
+
             {
                 _scanThrottleFrame = 0;
                 _missingChunks.Clear();
@@ -453,8 +455,8 @@ namespace EarthBound.World
 
             // ─── 4. ГЕНЕРАЦИЯ НОВЫХ ЧАНКОВ ───────────────────────────────────────
             int generationsThisFrame = 0;
-            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < 1
-                && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
+            while (activeGenTasks < MAX_GEN_TASKS && generationsThisFrame < MAX_GEN_TASKS
+                 && chunksToGenerate.TryDequeue(out Vector2i targetCoord))
             {
                 generationsThisFrame++;
                 System.Threading.Interlocked.Increment(ref activeGenTasks);
