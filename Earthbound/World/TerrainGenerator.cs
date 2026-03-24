@@ -489,6 +489,44 @@ namespace EarthBound.World
                 int bushCount = rnd.Next(2, 5);
                 for (int i = 0; i < bushCount; i++) PlacePlant(chunk, rnd, BlockType.DEAD_BUSH, BlockType.SAND);
             }
+
+            // --- ВЫСОКАЯ ТРАВА ---
+            int grassCount = 0;
+            if (isJungle) grassCount = rnd.Next(25, 45); // В джунглях заросли
+            else if (isSavanna) grassCount = rnd.Next(15, 30);
+            else if (isTundra) grassCount = rnd.Next(0, 8); // Почти нет
+            else if (isDesert) grassCount = 0; // В пустыне нет
+            else grassCount = rnd.Next(20, 50); // Лес и равнины
+
+            for (int i = 0; i < grassCount; i++)
+            {
+                int x = rnd.Next(Chunk.SIZE);
+                int z = rnd.Next(Chunk.SIZE);
+
+                for (int y = Chunk.HEIGHT - 5; y > OceanLevel; y--)
+                {
+                    BlockType b = chunk.GetBlockType(x, y, z);
+                    BlockType up1 = chunk.GetBlockType(x, y + 1, z);
+                    BlockType up2 = chunk.GetBlockType(x, y + 2, z);
+
+                    // Трава растет только на земле
+                    if ((b == BlockType.GRASS || b == BlockType.DIRT) && up1 == BlockType.AIR)
+                    {
+                        // 35% шанс на двойную траву
+                        if (up2 == BlockType.AIR && rnd.NextDouble() < 0.35)
+                        {
+                            chunk.SetBlock(x, y + 1, z, BlockType.TALL_GRASS);
+                            chunk.SetBlock(x, y + 2, z, BlockType.TALL_GRASS_TOP);
+                        }
+                        else
+                        {
+                            chunk.SetBlock(x, y + 1, z, BlockType.TALL_GRASS);
+                        }
+                        break;
+                    }
+                }
+            }
+
         }
 
         private void GenerateTree(Chunk chunk, int x, int y, int z, Random rnd, bool snowy, bool jungle = false, bool savanna = false)

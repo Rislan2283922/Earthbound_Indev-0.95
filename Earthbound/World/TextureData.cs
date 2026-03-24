@@ -18,6 +18,8 @@ namespace EarthBound.World
         public static int ShadowLayer;
         public static int SackFlourLayer;
         public static int SkinLayer;
+        public static int[] TallGrassBottomLayers = new int[8];
+        public static int[] TallGrassTopLayers = new int[5];
 
         static TextureData()
         {
@@ -180,6 +182,12 @@ namespace EarthBound.World
             TechLayer = array.GetOrLoadLayer("blocks/utils/tech.png");
             TomolkaLayer = array.GetOrLoadLayer("models/tomolka.png");
             ShadowLayer = array.GetOrLoadLayer("models/shadow.png");
+            // Загрузка текстур для высокой травы (8 вариаций низа, 5 вариаций верха)
+            for (int i = 1; i <= 8; i++)
+                TallGrassBottomLayers[i - 1] = array.GetOrLoadLayer($"blocks/plants/grass/tall_grass_D_0{i}.png");
+
+            for (int i = 1; i <= 5; i++)
+                TallGrassTopLayers[i - 1] = array.GetOrLoadLayer($"blocks/plants/grass/tall_grass_U_0{i}.png");
             // Load the filled texture so we can swap to it dynamically
             SackFlourLayer = array.GetOrLoadLayer("items/tools/leather_sack_flour.png");
             foreach (var kvp in _blockPaths)

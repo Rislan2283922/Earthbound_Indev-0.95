@@ -1402,6 +1402,13 @@ namespace EarthBound
                                         else if (targetType == BlockType.IRON_ORE) dropType = BlockType.IRON_INGOT;
                                         else if (targetType == BlockType.GOLD_ORE) dropType = BlockType.GOLD_INGOT;
                                         else if (targetType == BlockType.STONE) dropType = BlockType.COBBLESTONE;
+                                        else if (targetType == BlockType.TALL_GRASS || targetType == BlockType.TALL_GRASS_TOP)
+                                        {
+                                            dropType = BlockType.AIR; // Блок травы никогда не выпадает!
+                                            // Даем 10% шанс выбить семена пшеницы
+                                            if (new Random().NextDouble() < 0.1)
+                                                world.SpawnItem(exactCenter, BlockType.WHEAT_SEED, 1);
+                                        }
                                         else if (targetType == BlockType.GRASS || targetType == BlockType.FARMLAND)
                                         {
                                             dropType = BlockType.DIRT;

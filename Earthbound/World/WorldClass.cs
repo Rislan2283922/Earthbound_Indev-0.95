@@ -853,6 +853,14 @@ namespace EarthBound.World
                 // Если блок не изменился, ничего не делаем (супер-оптимизация)
                 if (oldType == type && data == Chunks[coord].GetBlockData(lx, y, lz)) return;
 
+                if (oldType == BlockType.TALL_GRASS_TOP && type == BlockType.AIR)
+                {
+                    if (GetBlock(new Vector3(x, y - 1, z)) == BlockType.TALL_GRASS)
+                    {
+                        SetBlock(x, y - 1, z, BlockType.AIR);
+                    }
+                }
+
                 Chunks[coord].SetBlock(lx, y, lz, type, data);
                 lighting.UpdateLightAt(new Vector3i(x, y, z), oldType, oldLight);
 

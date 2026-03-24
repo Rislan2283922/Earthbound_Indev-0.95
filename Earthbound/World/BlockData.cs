@@ -47,6 +47,9 @@ namespace EarthBound.World
         // MODELS - GARDEN
         TOMOLKA = 93,
         FLOUR = 94,
+        // GRASS
+        TALL_GRASS = 53,
+        TALL_GRASS_TOP = 54,
     }
 
 
