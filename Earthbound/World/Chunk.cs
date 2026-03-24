@@ -23,6 +23,8 @@ namespace EarthBound.World
         // Chunk status mb
         private int uploadBandIndex = 0;
         public bool IsFullyUploaded = false;
+        // Neighbors chunks cache
+        public Chunk NeighborXPos, NeighborXNeg, NeighborZPos, NeighborZNeg;
 
         public Vector2i Coord;
         public Vector3 Position;
@@ -238,10 +240,14 @@ namespace EarthBound.World
                 sw = System.Diagnostics.Stopwatch.StartNew();
             }
 
+            world.Chunks.TryGetValue(new Vector2i(Coord.X + 1, Coord.Y), out this.NeighborXPos);
+            world.Chunks.TryGetValue(new Vector2i(Coord.X - 1, Coord.Y), out this.NeighborXNeg);
+            world.Chunks.TryGetValue(new Vector2i(Coord.X, Coord.Y + 1), out this.NeighborZPos);
+            world.Chunks.TryGetValue(new Vector2i(Coord.X, Coord.Y - 1), out this.NeighborZNeg);
+
             int minY = Chunk.HEIGHT, maxY = 0;
             int surfaceY = 0;
-            int[] bandTotals = new int[16];   // для BandAvgSunLight
-            bool[] bandSurfaceFound = new bool[SIZE * SIZE]; // для surfaceY per-column
+            int[] bandTotals = new int[16];
 
             if (ts_solidVerts == null)
             {
@@ -261,7 +267,6 @@ namespace EarthBound.World
                 ts_modelColors = new List<Vector3>(1024); ts_modelLights = new List<Vector2>(1024);
                 ts_modelIndices = new List<uint>(3072);
 
-                // Инициализация слоев для оптимизации пещер
                 ts_solidBandIndices = new List<uint>[16];
                 for (int i = 0; i < 16; i++) ts_solidBandIndices[i] = new List<uint>(2048);
                 ts_waterBandIndices = new List<uint>[16];
@@ -275,40 +280,44 @@ namespace EarthBound.World
             for (int i = 0; i < 16; i++) ts_waterBandIndices[i].Clear();
 
             bool tHasFire = false;
-            uint tSolidVertexCount = 0; // Считаем ВЕРШИНЫ, а не индексы
+            uint tSolidVertexCount = 0;
             uint tWaterIndexCount = 0;
 
-            for (int x = 0; x < SIZE; x++)
+            int localMaxY = 0;
+            for (int i = chunkBlocks.Length - 1; i >= 0; i--)
             {
-                for (int y = 0; y < HEIGHT; y++)
+                if (chunkBlocks[i].Type != BlockType.AIR)
                 {
-                    for (int z = 0; z < SIZE; z++)
+                    localMaxY = i / (SIZE * SIZE); // Индекс Y в 1D массиве
+                    break;
+                }
+            }
+            localMaxY = Math.Min(HEIGHT - 1, localMaxY + 1); // +1 для уверенности
+
+            for (int y = 0; y <= localMaxY; y++)
+            {
+                for (int z = 0; z < SIZE; z++)
+                {
+                    for (int x = 0; x < SIZE; x++)
                     {
-                        // Считаем всё за один проход
                         ChunkBlock data = chunkBlocks[GetIndex(x, y, z)];
 
-                        // minY / maxY
                         if (data.Type != BlockType.AIR)
                         {
                             if (y < minY) minY = y;
                             if (y > maxY) maxY = y;
                         }
 
-                        // BandAvgSunLight
                         bandTotals[y / 16] += data.GetSunLight();
 
-                        // surfaceY (первый непрозрачный блок сверху — считаем при y-итерации снизу вверх,
-                        // поэтому просто перезаписываем — последний непрозрачный и будет верхним)
                         if (data.Type != BlockType.AIR)
                         {
-                            int colIdx = x * SIZE + z;
-                            // Ищем переход: снизу свет есть, сверху нет
-                            if (data.GetSunLight() == 0 && y + 1 < HEIGHT &&
-                                GetChunkBlockData(x, y + 1, z).GetSunLight() > 0)
+                            if (data.GetSunLight() == 0 && y + 1 < HEIGHT && GetChunkBlockData(x, y + 1, z).GetSunLight() > 0)
                             {
                                 if (y > surfaceY) surfaceY = y;
                             }
                         }
+
                         if (data.Type == BlockType.AIR) continue;
                         if (data.Type == BlockType.FIRE) tHasFire = true;
 
@@ -344,8 +353,7 @@ namespace EarthBound.World
                             int startV = ts_solidVerts.Count;
                             blockLogic.GenerateTerrainVertices(this, lPos, wPos, ts_solidVerts, ts_solidUVs, ts_solidColors, ts_solidLights, world);
                             int added = ts_solidVerts.Count - startV;
-
-                            // === ХИТРАЯ РАСКИДКА ПО СЛОЯМ (SUB-CHUNKS) ===
+                            // Sub Chunks
                             int band = y / 16;
                             for (int i = 0; i < added; i += 4)
                             {

@@ -148,34 +148,52 @@ namespace EarthBound.World.Blocks
         }
 
         protected void CheckFace(Faces face, Vector3i localPos, Vector3 worldPos, Vector3i neighborOffset,
-            List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
-            Chunk chunk, WorldClass world)
+    List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights,
+    Chunk chunk, WorldClass world)
         {
-
             int nx = localPos.X + neighborOffset.X;
             int ny = localPos.Y + neighborOffset.Y;
             int nz = localPos.Z + neighborOffset.Z;
-            Block neighborBlock;
+            Block neighborBlock = null;
 
-            if (nx >= 0 && nx < Chunk.SIZE && ny >= 0 && ny < Chunk.HEIGHT && nz >= 0 && nz < Chunk.SIZE)
+            // БЫСТРЫЙ ПОИСК БЕЗ СЛОВАРЕЙ:
+            if (ny < 0 || ny >= Chunk.HEIGHT)
+            {
+                neighborBlock = BlocksManager.GetBlock(BlockType.AIR);
+            }
+            else if (nx >= 0 && nx < Chunk.SIZE && nz >= 0 && nz < Chunk.SIZE)
             {
                 var data = chunk.GetChunkBlockData(nx, ny, nz);
                 neighborBlock = BlocksManager.GetBlock(data.Type);
             }
             else
             {
-                int checkX = (int)MathF.Floor(worldPos.X) + neighborOffset.X;
-                int checkZ = (int)MathF.Floor(worldPos.Z) + neighborOffset.Z;
+                Chunk target = null;
+                if (nx < 0) target = chunk.NeighborXNeg;
+                else if (nx >= Chunk.SIZE) target = chunk.NeighborXPos;
+                else if (nz < 0) target = chunk.NeighborZNeg;
+                else if (nz >= Chunk.SIZE) target = chunk.NeighborZPos;
 
-                if (!world.IsChunkLoaded(checkX, checkZ))
+                if (target != null && target.State >= Chunk.ChunkState.Generated)
                 {
-                    neighborBlock = BlocksManager.GetBlock(BlockType.AIR);
+                    int nlx = (nx + Chunk.SIZE) % Chunk.SIZE;
+                    int nlz = (nz + Chunk.SIZE) % Chunk.SIZE;
+                    neighborBlock = BlocksManager.GetBlock(target.GetBlockType(nlx, ny, nlz));
                 }
                 else
                 {
-                    Vector3 nWorldPos = worldPos + new Vector3(neighborOffset.X, neighborOffset.Y, neighborOffset.Z);
-                    BlockType nt = world.GetBlock(nWorldPos);
-                    neighborBlock = BlocksManager.GetBlock(nt);
+                    // Фолбэк, если чанк еще не успел сгенерироваться
+                    int checkX = (int)MathF.Floor(worldPos.X) + neighborOffset.X;
+                    int checkZ = (int)MathF.Floor(worldPos.Z) + neighborOffset.Z;
+                    if (!world.IsChunkLoaded(checkX, checkZ))
+                    {
+                        neighborBlock = BlocksManager.GetBlock(BlockType.AIR);
+                    }
+                    else
+                    {
+                        Vector3 nWorldPos = worldPos + new Vector3(neighborOffset.X, neighborOffset.Y, neighborOffset.Z);
+                        neighborBlock = BlocksManager.GetBlock(world.GetBlock(nWorldPos));
+                    }
                 }
             }
 
@@ -223,17 +241,32 @@ namespace EarthBound.World.Blocks
             int cxPos = (int)chunk.Position.X;
             int czPos = (int)chunk.Position.Z;
 
-            // Оптимизированная проверка: читаем напрямую из чанка, если не вышли за его пределы
             bool IsSolidAt(int px, int py, int pz)
             {
                 if (py < 0 || py >= Chunk.HEIGHT) return false;
                 int lx = px - cxPos;
                 int lz = pz - czPos;
+
                 if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
                 {
                     Block b = BlocksManager.GetBlock(chunk.GetBlockType(lx, py, lz));
                     return b.Opacity > 0 && b.IsSolid;
                 }
+
+                Chunk target = null;
+                if (lx < 0 && lz >= 0 && lz < Chunk.SIZE) target = chunk.NeighborXNeg;
+                else if (lx >= Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE) target = chunk.NeighborXPos;
+                else if (lz < 0 && lx >= 0 && lx < Chunk.SIZE) target = chunk.NeighborZNeg;
+                else if (lz >= Chunk.SIZE && lx >= 0 && lx < Chunk.SIZE) target = chunk.NeighborZPos;
+
+                if (target != null && target.State >= Chunk.ChunkState.Generated)
+                {
+                    int nlx = (lx + Chunk.SIZE) % Chunk.SIZE;
+                    int nlz = (lz + Chunk.SIZE) % Chunk.SIZE;
+                    Block b = BlocksManager.GetBlock(target.GetBlockType(nlx, py, nlz));
+                    return b.Opacity > 0 && b.IsSolid;
+                }
+
                 if (!world.IsChunkLoaded(px, pz)) return false;
                 Block bw = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
                 return bw.Opacity > 0 && bw.IsSolid;
@@ -244,17 +277,35 @@ namespace EarthBound.World.Blocks
                 if (py < 0 || py >= Chunk.HEIGHT) return baseL;
                 int lx = px - cxPos;
                 int lz = pz - czPos;
+
                 if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
                 {
                     Block b = BlocksManager.GetBlock(chunk.GetBlockType(lx, py, lz));
                     if (b.Opacity == 15) return baseL;
                     return isSun ? chunk.GetSunLight(lx, py, lz) : chunk.GetBlockLight(lx, py, lz);
                 }
+
+                Chunk target = null;
+                if (lx < 0 && lz >= 0 && lz < Chunk.SIZE) target = chunk.NeighborXNeg;
+                else if (lx >= Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE) target = chunk.NeighborXPos;
+                else if (lz < 0 && lx >= 0 && lx < Chunk.SIZE) target = chunk.NeighborZNeg;
+                else if (lz >= Chunk.SIZE && lx >= 0 && lx < Chunk.SIZE) target = chunk.NeighborZPos;
+
+                if (target != null && target.State >= Chunk.ChunkState.Lit)
+                {
+                    int nlx = (lx + Chunk.SIZE) % Chunk.SIZE;
+                    int nlz = (lz + Chunk.SIZE) % Chunk.SIZE;
+                    Block b = BlocksManager.GetBlock(target.GetBlockType(nlx, py, nlz));
+                    if (b.Opacity == 15) return baseL;
+                    return isSun ? target.GetSunLight(nlx, py, nlz) : target.GetBlockLight(nlx, py, nlz);
+                }
+
                 if (!world.IsChunkLoaded(px, pz)) return baseL;
                 Block bw = BlocksManager.GetBlock(world.GetBlock(new Vector3(px, py, pz)));
                 if (bw.Opacity == 15) return baseL;
                 return isSun ? world.GetSunLight(px, py, pz) : world.GetBlockLight(px, py, pz);
             }
+
 
             for (int i = 0; i < 4; i++)
             {
