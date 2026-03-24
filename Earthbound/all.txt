@@ -1873,8 +1873,15 @@ namespace EarthBound
                                 {
                                     // Накапливаем "интенсивность" по числу брызг из WeatherRenderer
                                     // Каждый кадр добавляем немного если дождь идёт, убавляем если нет
-                                    float splashSignal = worldTime.RainIntensity * dt * 0.4f;
-                                    rainSoundAccumulator = Math.Clamp(rainSoundAccumulator + splashSignal, 0f, 1f);
+                                    int splashesThisTick = weatherRenderer.GetAndResetSplashCount();
+                                    float splashRate = splashesThisTick / Math.Max(dt, 0.001f);
+                                    // 0 при rate<=20, 1 при rate>=120
+                                    float splashNorm = Math.Clamp((splashRate - 20f) / 100f, 0f, 1f);
+                                    float lerpUp = dt * 0.8f;
+                                    float lerpDown = dt * 0.25f;
+                                    rainSoundAccumulator = rainSoundAccumulator < splashNorm
+                                        ? Math.Min(rainSoundAccumulator + lerpUp, splashNorm)
+                                        : Math.Max(rainSoundAccumulator - lerpDown, splashNorm);
 
                                     int groundY = world.GetHighestSolidBlockY(px, pz);
                                     bool hasRoof = groundY > py + 1;
@@ -4143,7 +4150,10 @@ namespace EarthBound
             }
 
             // Глушим дождь при выходе
-            audio.UpdateRainAmbience(0.0f, camera.position);
+            rainSoundAccumulator = 0f;
+            audio.StopRainImmediate();
+            weatherRenderer.ResetParticles();
+
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();
@@ -4764,7 +4774,14 @@ namespace EarthBound.Audio
                 Console.WriteLine($"[AUDIO CRITICAL] {ex.Message}");
             }
         }
-
+        public void StopRainImmediate()
+        {
+            if (rainSource != -1 && AL.GetSource(rainSource, ALGetSourcei.SourceState) == (int)ALSourceState.Playing)
+            {
+                AL.Source(rainSource, ALSourcef.Gain, 0f);
+                AL.SourceStop(rainSource);
+            }
+        }
         public void PlayBucketSound(bool isFilling, Vector3 pos)
         {
             float pitch = isFilling ? 0.7f : 1.3f;
@@ -7682,6 +7699,9 @@ namespace EarthBound.Graphics
         private Drop[] flakes = new Drop[MAX_FLAKES];
         private int dropCount = 0;
         private int flakeCount = 0;
+        // sound
+        private int _splashCountThisTick = 0;
+        public int GetAndResetSplashCount() { int c = _splashCountThisTick; _splashCountThisTick = 0; return c; }
 
         // Радиус зон LOD
         private const float R_NEAR = 10f;
@@ -7753,7 +7773,6 @@ namespace EarthBound.Graphics
 
         // Устарело — оставляем для совместимости
         public void UpdateMesh(WorldClass world, Vector3 playerPos) { }
-
         // ---- Главный Update ----
         public void Update(float dt, WorldClass world, Vector3 playerPos, WorldTime time)
         {
@@ -7765,7 +7784,8 @@ namespace EarthBound.Graphics
             Vector2 pxz = new Vector2(playerPos.X, playerPos.Z);
             float moved = Vector2.Distance(pxz, lastPlayerXZ);
 
-            bool forceRegen = moved > REGEN_DIST || (isSnow ? flakeCount == 0 : dropCount == 0);
+            bool forceRegen = (isSnow ? (flakeCount == 0) : (moved > REGEN_DIST || dropCount == 0));
+            if (isSnow) lastPlayerXZ = pxz; // всё равно обновляем чтобы не мусорить
 
             if (forceRegen)
             {
@@ -7774,7 +7794,12 @@ namespace EarthBound.Graphics
                 else RegenRain(world, playerPos, time.RainIntensity);
             }
         }
-
+        public void ResetParticles()
+        {
+            dropCount = 0;
+            flakeCount = 0;
+            lastPlayerXZ = new Vector2(float.MaxValue, float.MaxValue);
+        }
         private void RegenRain(WorldClass world, Vector3 playerPos, float intensity)
         {
             // Сколько капель хотим
@@ -7851,6 +7876,7 @@ namespace EarthBound.Graphics
                                                     gY + 1.01f,
                                                     playerPos.Z + oz + (float)rnd.NextDouble()));
                 spawned++;
+                _splashCountThisTick += SPLASH_COUNT;
             }
         }
 
@@ -7879,8 +7905,15 @@ namespace EarthBound.Graphics
                 float y = Math.Max(d.SpawnY - phase, d.GroundY + RH0);
 
                 // Лёгкий ветер по X
-                float windX = MathF.Sin(d.Seed * 6.28f) * 0.8f;
-                Vector3 pos = new Vector3(d.WorldX + windX * (phase / cycleH), y, d.WorldZ);
+                float windScale = time.WindStrength * 8f; // макс 8 блоков/сек сноса
+                float windX = time.WindDir.X * windScale;
+                float windZ = time.WindDir.Y * windScale;
+                Vector3 pos = new Vector3(
+                    d.WorldX + windX * (phase / cycleH),
+                    y,
+                    d.WorldZ + windZ * (phase / cycleH));
+                // Обновить billboard направление:
+                Vector3 dir = new Vector3(windX, -cycleH, windZ).Normalized();
 
                 // Fade у земли и у неба
                 float t = phase / cycleH; // 0=верх 1=земля
@@ -7894,7 +7927,6 @@ namespace EarthBound.Graphics
                 else { rW = RW2; rH = RH2; alpha *= 0.45f; }
 
                 // Billboard вдоль направления падения
-                Vector3 dir = new Vector3(windX, -cycleH, 0f).Normalized();
                 Vector3 right = Vector3.Cross(dir, camFront).Normalized();
                 if (right.LengthSquared < 0.001f) right = camRight;
 
@@ -7921,7 +7953,14 @@ namespace EarthBound.Graphics
                 float swirlZ = MathF.Cos(realTime * 0.9f + phaseRad + 0.8f) * 1.4f;
 
                 float t = phase / cycleH;
-                Vector3 pos = new Vector3(d.WorldX + swirl * t * 0.3f, y, d.WorldZ + swirlZ * t * 0.3f);
+
+                // Ветер смещает снежинки
+                float wx = time.WindDir.X * time.WindStrength * 3f;
+                float wz = time.WindDir.Y * time.WindStrength * 3f;
+                Vector3 pos = new Vector3(
+                    d.WorldX + swirl * t * 0.3f + wx * t,
+                    y,
+                    d.WorldZ + swirlZ * t * 0.3f + wz * t);
 
                 float alpha = MathF.Min(t * 4f, 1f) * MathF.Min((1f - t) * 4f, 1f);
                 alpha *= time.RainIntensity;
@@ -9224,6 +9263,41 @@ namespace EarthBound.UI
                     : $"{(int)(wTime.RainIntensity * 100)}% (auto)";
                 tr.UpdateText(intensityLabel);
                 tr.Render(20, contentY + 290, 0.45f, ui.GetProjection());
+
+                // === WIND DIRECTION DROPDOWN ===
+                string[] windDirs = { "East (0°)", "NE (45°)", "North (90°)", "NW (135°)",
+                       "West (180°)", "SW (225°)", "South (270°)", "SE (315°)" };
+                float[] windAngles = { 0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f };
+
+                tr.UpdateText("Wind dir:");
+                tr.Render(20, contentY + 320, 0.45f, ui.GetProjection());
+
+                // Найти текущий индекс
+                int curWindIdx = 0;
+                for (int i = 0; i < windAngles.Length; i++)
+                    if (Math.Abs(wTime.WindAngleDeg - windAngles[i]) < 1f) curWindIdx = i;
+
+                // Кнопка-дроп (простой циклический переключатель)
+                if (DrawTransparentBtn(ui, tr, windDirs[curWindIdx], 20, contentY + 338, 200, 32, false))
+                    wTime.WindAngleDeg = windAngles[(curWindIdx + 1) % windAngles.Length];
+
+                // === WIND STRENGTH SLIDER ===
+                tr.UpdateText("Wind strength:");
+                tr.Render(20, contentY + 380, 0.45f, ui.GetProjection());
+                float wsX = 20, wsY = contentY + 398, wsW = 300;
+                ui.DrawRect(wsX, wsY, wsW, 14, new Vector3(0.2f), 0.8f);
+                ui.DrawRect(wsX, wsY, wsW * wTime.WindStrength, 14, new Vector3(0.3f, 0.8f, 0.5f), 0.9f);
+                ui.DrawRect(wsX, wsY, wsW, 14, new Vector3(0.5f), 0.5f);
+                if (mouse.IsButtonDown(MouseButton.Left))
+                {
+                    float mx = mouse.X, my = mouse.Y;
+                    if (mx >= wsX && mx <= wsX + wsW && my >= wsY && my <= wsY + 14)
+                        wTime.WindStrength = Math.Clamp((mx - wsX) / wsW, 0f, 1f);
+                }
+                string windLabel = $"{(int)(wTime.WindStrength * 100)}%";
+                tr.UpdateText(windLabel);
+                tr.Render(20, contentY + 416, 0.45f, ui.GetProjection());
+
             }
             else if (activeTab == 2)
             {
@@ -15685,6 +15759,12 @@ namespace EarthBound.World
         public float RainIntensity => _rainIntensity;
 
         private float rainTarget = 0.0f;
+        // Wind
+        public float WindStrength { get; set; } = 0f;      // 0..1
+        public float WindAngleDeg { get; set; } = 0f;       // градусы: 0=Восток, 90=Север, 180=Запад, 270=Юг
+        public Vector2 WindDir => new Vector2(
+            MathF.Cos(WindAngleDeg * MathF.PI / 180f),
+           -MathF.Sin(WindAngleDeg * MathF.PI / 180f));
 
         public float WeatherTimer { get; private set; } = 0.0f;
         public float NextWeatherTarget { get; private set; } = 600.0f;

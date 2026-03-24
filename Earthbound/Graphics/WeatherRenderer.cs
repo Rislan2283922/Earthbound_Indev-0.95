@@ -38,6 +38,9 @@ namespace EarthBound.Graphics
         private Drop[] flakes = new Drop[MAX_FLAKES];
         private int dropCount = 0;
         private int flakeCount = 0;
+        // sound
+        private int _splashCountThisTick = 0;
+        public int GetAndResetSplashCount() { int c = _splashCountThisTick; _splashCountThisTick = 0; return c; }
 
         // Радиус зон LOD
         private const float R_NEAR = 10f;
@@ -109,7 +112,6 @@ namespace EarthBound.Graphics
 
         // Устарело — оставляем для совместимости
         public void UpdateMesh(WorldClass world, Vector3 playerPos) { }
-
         // ---- Главный Update ----
         public void Update(float dt, WorldClass world, Vector3 playerPos, WorldTime time)
         {
@@ -121,7 +123,8 @@ namespace EarthBound.Graphics
             Vector2 pxz = new Vector2(playerPos.X, playerPos.Z);
             float moved = Vector2.Distance(pxz, lastPlayerXZ);
 
-            bool forceRegen = moved > REGEN_DIST || (isSnow ? flakeCount == 0 : dropCount == 0);
+            bool forceRegen = (isSnow ? (flakeCount == 0) : (moved > REGEN_DIST || dropCount == 0));
+            if (isSnow) lastPlayerXZ = pxz; // всё равно обновляем чтобы не мусорить
 
             if (forceRegen)
             {
@@ -130,7 +133,12 @@ namespace EarthBound.Graphics
                 else RegenRain(world, playerPos, time.RainIntensity);
             }
         }
-
+        public void ResetParticles()
+        {
+            dropCount = 0;
+            flakeCount = 0;
+            lastPlayerXZ = new Vector2(float.MaxValue, float.MaxValue);
+        }
         private void RegenRain(WorldClass world, Vector3 playerPos, float intensity)
         {
             // Сколько капель хотим
@@ -207,6 +215,7 @@ namespace EarthBound.Graphics
                                                     gY + 1.01f,
                                                     playerPos.Z + oz + (float)rnd.NextDouble()));
                 spawned++;
+                _splashCountThisTick += SPLASH_COUNT;
             }
         }
 
@@ -235,8 +244,15 @@ namespace EarthBound.Graphics
                 float y = Math.Max(d.SpawnY - phase, d.GroundY + RH0);
 
                 // Лёгкий ветер по X
-                float windX = MathF.Sin(d.Seed * 6.28f) * 0.8f;
-                Vector3 pos = new Vector3(d.WorldX + windX * (phase / cycleH), y, d.WorldZ);
+                float windScale = time.WindStrength * 8f; // макс 8 блоков/сек сноса
+                float windX = time.WindDir.X * windScale;
+                float windZ = time.WindDir.Y * windScale;
+                Vector3 pos = new Vector3(
+                    d.WorldX + windX * (phase / cycleH),
+                    y,
+                    d.WorldZ + windZ * (phase / cycleH));
+                // Обновить billboard направление:
+                Vector3 dir = new Vector3(windX, -cycleH, windZ).Normalized();
 
                 // Fade у земли и у неба
                 float t = phase / cycleH; // 0=верх 1=земля
@@ -250,7 +266,6 @@ namespace EarthBound.Graphics
                 else { rW = RW2; rH = RH2; alpha *= 0.45f; }
 
                 // Billboard вдоль направления падения
-                Vector3 dir = new Vector3(windX, -cycleH, 0f).Normalized();
                 Vector3 right = Vector3.Cross(dir, camFront).Normalized();
                 if (right.LengthSquared < 0.001f) right = camRight;
 
@@ -277,7 +292,14 @@ namespace EarthBound.Graphics
                 float swirlZ = MathF.Cos(realTime * 0.9f + phaseRad + 0.8f) * 1.4f;
 
                 float t = phase / cycleH;
-                Vector3 pos = new Vector3(d.WorldX + swirl * t * 0.3f, y, d.WorldZ + swirlZ * t * 0.3f);
+
+                // Ветер смещает снежинки
+                float wx = time.WindDir.X * time.WindStrength * 3f;
+                float wz = time.WindDir.Y * time.WindStrength * 3f;
+                Vector3 pos = new Vector3(
+                    d.WorldX + swirl * t * 0.3f + wx * t,
+                    y,
+                    d.WorldZ + swirlZ * t * 0.3f + wz * t);
 
                 float alpha = MathF.Min(t * 4f, 1f) * MathF.Min((1f - t) * 4f, 1f);
                 alpha *= time.RainIntensity;

@@ -1200,8 +1200,15 @@ namespace EarthBound
                                 {
                                     // Накапливаем "интенсивность" по числу брызг из WeatherRenderer
                                     // Каждый кадр добавляем немного если дождь идёт, убавляем если нет
-                                    float splashSignal = worldTime.RainIntensity * dt * 0.4f;
-                                    rainSoundAccumulator = Math.Clamp(rainSoundAccumulator + splashSignal, 0f, 1f);
+                                    int splashesThisTick = weatherRenderer.GetAndResetSplashCount();
+                                    float splashRate = splashesThisTick / Math.Max(dt, 0.001f);
+                                    // 0 при rate<=20, 1 при rate>=120
+                                    float splashNorm = Math.Clamp((splashRate - 20f) / 100f, 0f, 1f);
+                                    float lerpUp = dt * 0.8f;
+                                    float lerpDown = dt * 0.25f;
+                                    rainSoundAccumulator = rainSoundAccumulator < splashNorm
+                                        ? Math.Min(rainSoundAccumulator + lerpUp, splashNorm)
+                                        : Math.Max(rainSoundAccumulator - lerpDown, splashNorm);
 
                                     int groundY = world.GetHighestSolidBlockY(px, pz);
                                     bool hasRoof = groundY > py + 1;
@@ -3470,7 +3477,10 @@ namespace EarthBound
             }
 
             // Глушим дождь при выходе
-            audio.UpdateRainAmbience(0.0f, camera.position);
+            rainSoundAccumulator = 0f;
+            audio.StopRainImmediate();
+            weatherRenderer.ResetParticles();
+
             world = null;
             CurrentState = GameState.MainMenu;
             savedWorlds = SaveManager.GetWorlds();

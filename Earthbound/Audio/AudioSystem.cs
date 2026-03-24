@@ -105,7 +105,14 @@ namespace EarthBound.Audio
                 Console.WriteLine($"[AUDIO CRITICAL] {ex.Message}");
             }
         }
-
+        public void StopRainImmediate()
+        {
+            if (rainSource != -1 && AL.GetSource(rainSource, ALGetSourcei.SourceState) == (int)ALSourceState.Playing)
+            {
+                AL.Source(rainSource, ALSourcef.Gain, 0f);
+                AL.SourceStop(rainSource);
+            }
+        }
         public void PlayBucketSound(bool isFilling, Vector3 pos)
         {
             float pitch = isFilling ? 0.7f : 1.3f;

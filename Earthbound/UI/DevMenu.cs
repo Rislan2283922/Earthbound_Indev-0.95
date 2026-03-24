@@ -177,6 +177,41 @@ namespace EarthBound.UI
                     : $"{(int)(wTime.RainIntensity * 100)}% (auto)";
                 tr.UpdateText(intensityLabel);
                 tr.Render(20, contentY + 290, 0.45f, ui.GetProjection());
+
+                // === WIND DIRECTION DROPDOWN ===
+                string[] windDirs = { "East (0°)", "NE (45°)", "North (90°)", "NW (135°)",
+                       "West (180°)", "SW (225°)", "South (270°)", "SE (315°)" };
+                float[] windAngles = { 0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f };
+
+                tr.UpdateText("Wind dir:");
+                tr.Render(20, contentY + 320, 0.45f, ui.GetProjection());
+
+                // Найти текущий индекс
+                int curWindIdx = 0;
+                for (int i = 0; i < windAngles.Length; i++)
+                    if (Math.Abs(wTime.WindAngleDeg - windAngles[i]) < 1f) curWindIdx = i;
+
+                // Кнопка-дроп (простой циклический переключатель)
+                if (DrawTransparentBtn(ui, tr, windDirs[curWindIdx], 20, contentY + 338, 200, 32, false))
+                    wTime.WindAngleDeg = windAngles[(curWindIdx + 1) % windAngles.Length];
+
+                // === WIND STRENGTH SLIDER ===
+                tr.UpdateText("Wind strength:");
+                tr.Render(20, contentY + 380, 0.45f, ui.GetProjection());
+                float wsX = 20, wsY = contentY + 398, wsW = 300;
+                ui.DrawRect(wsX, wsY, wsW, 14, new Vector3(0.2f), 0.8f);
+                ui.DrawRect(wsX, wsY, wsW * wTime.WindStrength, 14, new Vector3(0.3f, 0.8f, 0.5f), 0.9f);
+                ui.DrawRect(wsX, wsY, wsW, 14, new Vector3(0.5f), 0.5f);
+                if (mouse.IsButtonDown(MouseButton.Left))
+                {
+                    float mx = mouse.X, my = mouse.Y;
+                    if (mx >= wsX && mx <= wsX + wsW && my >= wsY && my <= wsY + 14)
+                        wTime.WindStrength = Math.Clamp((mx - wsX) / wsW, 0f, 1f);
+                }
+                string windLabel = $"{(int)(wTime.WindStrength * 100)}%";
+                tr.UpdateText(windLabel);
+                tr.Render(20, contentY + 416, 0.45f, ui.GetProjection());
+
             }
             else if (activeTab == 2)
             {

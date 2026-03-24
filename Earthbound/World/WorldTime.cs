@@ -19,6 +19,12 @@ namespace EarthBound.World
         public float RainIntensity => _rainIntensity;
 
         private float rainTarget = 0.0f;
+        // Wind
+        public float WindStrength { get; set; } = 0f;      // 0..1
+        public float WindAngleDeg { get; set; } = 0f;       // градусы: 0=Восток, 90=Север, 180=Запад, 270=Юг
+        public Vector2 WindDir => new Vector2(
+            MathF.Cos(WindAngleDeg * MathF.PI / 180f),
+           -MathF.Sin(WindAngleDeg * MathF.PI / 180f));
 
         public float WeatherTimer { get; private set; } = 0.0f;
         public float NextWeatherTarget { get; private set; } = 600.0f;
