@@ -533,74 +533,96 @@ namespace EarthBound.World
 
             int top = y + h;
 
-            int crownBottom = y + 2;
-            int crownTop = top + 1;
-            int crownHeight = crownTop - crownBottom;
-
-            float baseRadius = rnd.Next(3, 5); // 3-4
+            // Многоярусная крона — ярусы расположены ЧЕРЕЗ уровень (создает слоистость)
+            // Снизу самые широкие, к верху сужаются
+            float baseRadius = rnd.Next(3, 5);
+            int crownBottom = y + 3;
+            int crownTop = top;
 
             for (int ly = crownBottom; ly <= crownTop; ly++)
             {
-                float t = (float)(ly - crownBottom) / crownHeight; // 0..1 снизу вверх
+                float t = (float)(ly - crownBottom) / (crownTop - crownBottom + 1); // 0..1
 
-                // Плавный конус (широко внизу, узко сверху)
-                float radius = baseRadius * (1f - t);
+                // Конусная форма с расширением на каждом ярусе
+                float coneR = baseRadius * (1f - t * 0.85f);
 
-                // Чуть "раздуваем" середину
-                radius += (float)Math.Sin(t * Math.PI) * 0.8f;
+                // Ярусы: каждые 2 блока делаем "выступ" немного шире
+                bool isFloorLevel = ((ly - crownBottom) % 2 == 0);
+                float layerR = isFloorLevel ? coneR + rnd.Next(0, 2) * 0.5f : coneR * 0.7f;
 
-                // Шум чтобы не было идеального круга
-                radius += (float)(rnd.NextDouble() - 0.5) * 0.5f;
+                // Небольшой шум на форму
+                layerR += (float)(rnd.NextDouble() - 0.5) * 0.4f;
+                layerR = Math.Max(0.5f, layerR);
 
-                int r = (int)Math.Ceiling(radius);
+                int r = (int)Math.Ceiling(layerR);
 
                 for (int lx = x - r; lx <= x + r; lx++)
                     for (int lz = z - r; lz <= z + r; lz++)
                     {
                         if (lx == x && lz == z && ly < top) continue;
 
-                        int dx = lx - x;
-                        int dz = lz - z;
+                        int dx = lx - x, dz = lz - z;
+                        float dist = MathF.Sqrt(dx * dx + dz * dz);
 
-                        float dist = (float)Math.Sqrt(dx * dx + dz * dz);
+                        if (dist > layerR + 0.3f) continue;
 
-                        if (dist > radius + 0.3f) continue;
+                        // Срезаем углы на ярусах неровно
+                        if (Math.Abs(dx) == r && Math.Abs(dz) == r && rnd.NextDouble() > 0.35) continue;
 
-                        // срезаем углы мягко
-                        if (Math.Abs(dx) == r && Math.Abs(dz) == r && rnd.NextDouble() > 0.5) continue;
-
-                        // провисание веток вниз
+                        // На нижних ярусах ветки немного провисают
                         int drop = 0;
-                        if (dist > radius * 0.6f)
-                            drop = rnd.Next(0, 2); // иногда вниз на 1
-
-                        PlaceLeaf(chunk, lx, ly - drop, lz, BlockType.SPRUCE_LEAVES);
-
-                        // снег сверху
-                        if (snowy && drop == 0)
+                        if (isFloorLevel && dist > layerR * 0.5f)
                         {
-                            int snowY = ly + 1;
-                            if (snowY < Chunk.HEIGHT &&
-                                chunk.GetBlockType(lx, snowY, lz) == BlockType.AIR)
+                            // Внешние ветки чуть опускаем вниз
+                            drop = rnd.NextDouble() > 0.4 ? 1 : 0;
+                            // Самые внешние — иногда ещё ниже
+                            if (dist > layerR * 0.8f && rnd.NextDouble() > 0.6) drop = 2;
+                        }
+
+                        int px = lx, py = ly - drop, pz = lz;
+                        if (px >= 0 && px < Chunk.SIZE && pz >= 0 && pz < Chunk.SIZE && py >= 0 && py < Chunk.HEIGHT)
+                        {
+                            if (chunk.GetBlockType(px, py, pz) == BlockType.AIR)
+                                chunk.SetBlock(px, py, pz, BlockType.SPRUCE_LEAVES);
+
+                            // Снег на верхних гранях веток (только если нет снега выше)
+                            if (snowy && drop == 0)
                             {
-                                chunk.SetBlock(lx, snowY, lz, BlockType.SNOW_LAYER);
+                                int snowY = py + 1;
+                                if (snowY < Chunk.HEIGHT && chunk.GetBlockType(px, snowY, pz) == BlockType.AIR)
+                                    chunk.SetBlock(px, snowY, pz, BlockType.SNOW_LAYER);
                             }
                         }
                     }
             }
 
-            // Верхушка
+            // Острая верхушка (3 уровня: широкий → средний → 1 блок)
+            // Уровень -2 от вершины: крестик
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (Math.Abs(dx) == 1 && Math.Abs(dz) == 1) continue; // срезаем углы
+                    int px = x + dx, pz = z + dz;
+                    if (px >= 0 && px < Chunk.SIZE && pz >= 0 && pz < Chunk.SIZE)
+                        PlaceLeaf(chunk, px, top - 1, pz, BlockType.SPRUCE_LEAVES);
+                }
+            // Уровень -1: крестик маленький
+            PlaceLeaf(chunk, x + 1, top, z, BlockType.SPRUCE_LEAVES);
+            PlaceLeaf(chunk, x - 1, top, z, BlockType.SPRUCE_LEAVES);
+            PlaceLeaf(chunk, x, top, z + 1, BlockType.SPRUCE_LEAVES);
+            PlaceLeaf(chunk, x, top, z - 1, BlockType.SPRUCE_LEAVES);
+            PlaceLeaf(chunk, x, top, z, BlockType.SPRUCE_LEAVES);
+            // Самая верхушка — 1 блок
             PlaceLeaf(chunk, x, top + 1, z, BlockType.SPRUCE_LEAVES);
-            PlaceLeaf(chunk, x, top + 2, z, BlockType.SPRUCE_LEAVES);
 
-            if (rnd.NextDouble() > 0.5)
+            // Снег на самую верхушку
+            if (snowy)
             {
-                PlaceLeaf(chunk, x + 1, top + 1, z, BlockType.SPRUCE_LEAVES);
-                PlaceLeaf(chunk, x - 1, top + 1, z, BlockType.SPRUCE_LEAVES);
-                PlaceLeaf(chunk, x, top + 1, z + 1, BlockType.SPRUCE_LEAVES);
-                PlaceLeaf(chunk, x, top + 1, z - 1, BlockType.SPRUCE_LEAVES);
+                if (top + 2 < Chunk.HEIGHT && chunk.GetBlockType(x, top + 2, z) == BlockType.AIR)
+                    chunk.SetBlock(x, top + 2, z, BlockType.SNOW_LAYER);
             }
         }
+
         private void PlaceLeaf(Chunk chunk, int x, int y, int z, BlockType type)
         {
             if (x >= 0 && x < Chunk.SIZE && z >= 0 && z < Chunk.SIZE && y >= 0 && y < Chunk.HEIGHT)
@@ -632,10 +654,8 @@ namespace EarthBound.World
                             if (dist > cr - 0.5f + rnd.NextDouble()) continue;
                             int bx = x + lx, by = topY + ly, bz2 = z + lz2;
                             if (bx >= 0 && bx < Chunk.SIZE && bz2 >= 0 && bz2 < Chunk.SIZE && by < Chunk.HEIGHT)
-                            {
                                 if (chunk.GetBlockType(bx, by, bz2) == BlockType.AIR)
                                     chunk.SetBlock(bx, by, bz2, BlockType.LEAVES);
-                            }
                         }
                 return;
             }
@@ -665,60 +685,113 @@ namespace EarthBound.World
                 return;
             }
 
-            // --- ОБЫЧНЫЙ ЛЕС (ДУБЫ) ---
-            int hOak = rnd.Next(4, 7);
-            bool isBigOak = rnd.NextDouble() < 0.15; // 15% шанс на ОГРОМНЫЙ дуб
-            if (isBigOak) hOak += rnd.Next(3, 6);
+            // ===== ОБЫЧНЫЙ ЛЕС (УЛУЧШЕННЫЕ ДУБЫ) =====
+            int hOak = rnd.Next(7, 13); // высота 7-12 (было 4-7, теперь внушительнее)
+            bool isBigOak = rnd.NextDouble() < 0.20; // 20% шанс большого дуба
+            if (isBigOak) hOak += rnd.Next(4, 7);
 
-            if (y + hOak + 3 >= Chunk.HEIGHT) return;
+            if (y + hOak + 4 >= Chunk.HEIGHT) return;
 
-            // Ствол
-            for (int i = 0; i < hOak; i++) chunk.SetBlock(x, y + i, z, BlockType.LOG);
-
-            int leafStart = isBigOak ? y + hOak - 4 : y + hOak - 3;
-            int topOak = y + hOak + 1;
-
-            for (int ly = leafStart; ly <= topOak; ly++)
+            // Ствол — иногда чуть наклоняем для естественности
+            int trunkOffX = 0, trunkOffZ = 0;
+            if (isBigOak && rnd.NextDouble() > 0.5)
             {
-                int radius = (ly >= topOak - 1) ? 1 : (isBigOak ? rnd.Next(2, 4) : 2);
-                if (ly == leafStart) radius--; // Заужение кроны снизу
-
-                for (int lx = x - radius; lx <= x + radius; lx++)
-                {
-                    for (int lz = z - radius; lz <= z + radius; lz++)
-                    {
-                        if (lx == x && lz == z && ly < y + hOak) continue; // Не затираем ствол
-
-                        // Скругляем углы
-                        if (Math.Abs(lx - x) == radius && Math.Abs(lz - z) == radius)
-                        {
-                            if (ly == topOak || rnd.NextDouble() > 0.4) continue;
-                        }
-
-                        if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
-                        {
-                            if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
-                                chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
-                        }
-                    }
-                }
+                trunkOffX = rnd.Next(2) == 0 ? 1 : -1;
+                trunkOffZ = rnd.Next(2) == 0 ? 1 : -1;
+            }
+            for (int i = 0; i < hOak; i++)
+            {
+                int tx = x + (i > hOak / 2 ? trunkOffX : 0);
+                int tz = z + (i > hOak / 2 ? trunkOffZ : 0);
+                if (tx >= 0 && tx < Chunk.SIZE && tz >= 0 && tz < Chunk.SIZE)
+                    chunk.SetBlock(tx, y + i, tz, BlockType.LOG);
             }
 
-            // Если большой дуб — добавляем ветки в стороны
+            // Ветки у большого дуба — торчат в стороны
             if (isBigOak)
             {
-                int branchCount = rnd.Next(1, 3);
+                int branchCount = rnd.Next(2, 5);
                 for (int i = 0; i < branchCount; i++)
                 {
-                    int bx = x + (rnd.Next(2) == 0 ? 1 : -1);
-                    int bz = z + (rnd.Next(2) == 0 ? 1 : -1);
-                    int by = y + rnd.Next(hOak - 3, hOak - 1);
-                    if (bx >= 0 && bx < Chunk.SIZE && bz >= 0 && bz < Chunk.SIZE)
+                    int bDirX = rnd.Next(2) == 0 ? 1 : -1;
+                    int bDirZ = rnd.Next(2) == 0 ? 1 : -1;
+                    int bLen = rnd.Next(2, 4);
+                    int bYStart = y + rnd.Next(hOak - 4, hOak - 1);
+                    for (int s = 1; s <= bLen; s++)
                     {
-                        chunk.SetBlock(bx, by, bz, BlockType.LOG);
+                        int bx = x + bDirX * s;
+                        int bz = z + bDirZ * s;
+                        int bby = bYStart + (s > 1 ? 1 : 0);
+                        if (bx >= 0 && bx < Chunk.SIZE && bz >= 0 && bz < Chunk.SIZE && bby < Chunk.HEIGHT)
+                            chunk.SetBlock(bx, bby, bz, BlockType.LOG);
                     }
+                    // Листья на конце ветки
+                    int tipX = x + bDirX * bLen;
+                    int tipZ = z + bDirZ * bLen;
+                    int tipY = bYStart + 1;
+                    for (int lx = -2; lx <= 2; lx++)
+                        for (int lz = -2; lz <= 2; lz++)
+                            for (int ly = -1; ly <= 1; ly++)
+                            {
+                                float dist = MathF.Sqrt(lx * lx + lz * lz + ly * ly * 2f);
+                                if (dist > 2.2f) continue;
+                                if (dist > 1.8f && rnd.NextDouble() > 0.5) continue;
+                                int px = tipX + lx, pz = tipZ + lz, py = tipY + ly;
+                                if (px >= 0 && px < Chunk.SIZE && pz >= 0 && pz < Chunk.SIZE && py >= 0 && py < Chunk.HEIGHT)
+                                    if (chunk.GetBlockType(px, py, pz) == BlockType.AIR)
+                                        chunk.SetBlock(px, py, pz, BlockType.LEAVES);
+                            }
                 }
             }
+
+            // Крона — эллипсоид с рваными краями
+            int topOak = y + hOak;
+            int crownH = isBigOak ? 6 : 4;
+            float crownRX = isBigOak ? rnd.Next(3, 5) : rnd.Next(2, 4); // горизонтальный радиус
+            float crownRY = crownH * 0.5f;                                // вертикальный радиус
+
+            for (int ly = topOak - crownH + 1; ly <= topOak + 1; ly++)
+            {
+                float ty = (ly - (topOak - crownH * 0.5f)) / crownRY;
+                // На каждом уровне свой горизонтальный радиус — эллипс
+                float layerR = crownRX * MathF.Sqrt(MathF.Max(0f, 1f - ty * ty));
+                // Немного шума на радиус для неровности
+                float noiseR = layerR + (float)(rnd.NextDouble() - 0.5) * 0.7f;
+                int r = (int)Math.Ceiling(noiseR);
+
+                for (int lx = x - r; lx <= x + r; lx++)
+                    for (int lz = z - r; lz <= z + r; lz++)
+                    {
+                        int dx = lx - x, dz = lz - z;
+                        float dist = MathF.Sqrt(dx * dx + dz * dz);
+
+                        if (dist > noiseR) continue;
+
+                        // Рваные края — выбиваем ~30% крайних листьев
+                        if (dist > noiseR - 0.8f && rnd.NextDouble() > 0.6) continue;
+
+                        // Не затираем ствол
+                        if (lx == x && lz == z && ly < y + hOak) continue;
+
+                        if (lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE && ly >= 0 && ly < Chunk.HEIGHT)
+                            if (chunk.GetBlockType(lx, ly, lz) == BlockType.AIR)
+                                chunk.SetBlock(lx, ly, lz, BlockType.LEAVES);
+                    }
+            }
+
+            // Свисающие листья вниз по краям кроны (для "пышности")
+            int hangLevel = topOak - crownH + 2;
+            for (int lx = x - (int)crownRX; lx <= x + (int)crownRX; lx++)
+                for (int lz = z - (int)crownRX; lz <= z + (int)crownRX; lz++)
+                {
+                    float dist = MathF.Sqrt((lx - x) * (lx - x) + (lz - z) * (lz - z));
+                    if (dist < crownRX * 0.5f || dist > crownRX + 0.5f) continue;
+                    if (rnd.NextDouble() > 0.35) continue; // только 35% позиций
+                    int hangY = hangLevel - rnd.Next(1, 3); // свисают на 1-2 блока
+                    if (hangY >= 0 && hangY < Chunk.HEIGHT && lx >= 0 && lx < Chunk.SIZE && lz >= 0 && lz < Chunk.SIZE)
+                        if (chunk.GetBlockType(lx, hangY, lz) == BlockType.AIR)
+                            chunk.SetBlock(lx, hangY, lz, BlockType.LEAVES);
+                }
         }
 
         private void PlacePlant(Chunk chunk, Random rnd, BlockType plant, BlockType soil)
