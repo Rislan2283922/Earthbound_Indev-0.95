@@ -1,0 +1,20 @@
+0,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\fire\fire_0.png:огонь 1 вариация
+1,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\fire\fire_1.png:2 вариация
+2,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\fire\fire_2.png:3 вариация
+3,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\fire\torch.png:факел
+4,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\garden\farmland.png:farmland
+5,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\cactus_side.png:бок кактуса
+6,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\cactus_top.png:верх/низ
+7,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\dead_bush.png:мертвый куст
+8,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\dirt.png:грязь врод
+9,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\grass_side.png:бок травы
+10,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\grass_top.png:верх травы
+11,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\leaves.png:листва
+12,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\snow.png:снег
+13,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\spruce_bottom.png:низ елки
+14,0|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\nature\spruce_top.png:верх елки
+0,1|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\plants\flower_1.png:цветок
+1,1|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\plants\flower_2.png:и еще
+2,1|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\plants\mushroom_brown.png:гриб
+3,1|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\plants\mushroom_red.png:мухомор
+4,1|C:\Users\Rb\source\repos\Earthbound\Earthbound\assets\blocks\plants\grass\tall_grass_D_01.png:тут дохуя травы до бока самого ее переделывать НЕ НАДО

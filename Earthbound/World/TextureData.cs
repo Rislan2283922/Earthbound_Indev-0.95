@@ -58,6 +58,8 @@ namespace EarthBound.World
             AssignAll(BlockType.MUSHROOM_RED, "blocks/plants/mushroom_red.png");
             AssignAll(BlockType.MUSHROOM_BROWN, "blocks/plants/mushroom_brown.png");
             AssignAll(BlockType.GLASS, "blocks/utility/glass_old_style.png");
+            AssignSideTopBot(BlockType.SPRUCE_LOG, "blocks/wood/spruce_log_side.png", "blocks/wood/spruce_log_top.png", "blocks/wood/spruce_log_top.png");
+            AssignAll(BlockType.SPRUCE_LEAVES, "blocks/wood/spruce_leaves.png");
 
             // --- MANUFACTURED BLOCKS ---
             AssignAll(BlockType.PLANKS, "blocks/wood/planks.png");

@@ -50,6 +50,9 @@ namespace EarthBound.World
         // GRASS
         TALL_GRASS = 53,
         TALL_GRASS_TOP = 54,
+        // NEW BIOMES
+        SPRUCE_LOG = 55,
+        SPRUCE_LEAVES = 56,
     }
 
 

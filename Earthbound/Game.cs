@@ -1424,6 +1424,11 @@ namespace EarthBound
                                         {
                                             if (new Random().NextDouble() < 0.1) dropType = BlockType.FLINT;
                                         }
+                                        else if (targetType == BlockType.LEAVES || targetType == BlockType.SPRUCE_LEAVES)
+                                        {
+                                            if (new Random().NextDouble() < 0.1) dropType = BlockType.STICK;
+                                            else dropType = BlockType.AIR;
+                                        }
                                         else if (targetType == BlockType.WHEAT_BLOCK)
                                         {
                                             int growth = wData & 0x07;
