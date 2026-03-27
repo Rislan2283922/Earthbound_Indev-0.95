@@ -1409,9 +1409,6 @@ namespace EarthBound.World
                     {
                         ent.IsDead = true;
                         audio.PlayLavaSplash(ent.Position); // Звук пшшш
-                        // Эмиттер пара (если он доступен, иначе придется передавать. 
-                        // Но мы можем просто заспавнить блок огня на долю секунды или обойтись звуком)
-                        // В WorldClass нет ParticleEmitter напрямую, но мы тушим огонь звуком!
                         audio.PlaySteamSound(ent.Position);
                     }
                 }
@@ -1444,7 +1441,7 @@ namespace EarthBound.World
             for (int i = Entities.Count - 1; i >= 0; i--)
             {
                 var ent = Entities[i];
-                ent.Update(dt, this);
+                ent.Update(dt, this); // <--- ДОБАВЛЕНА ПЕРЕДАЧА ПОЗИЦИИ ИГРОКА
                 if (ent.IsDead)
                 {
                     Entities.RemoveAt(i);

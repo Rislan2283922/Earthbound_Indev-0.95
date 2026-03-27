@@ -1035,6 +1035,13 @@ namespace EarthBound
                             else { camera.ResetMouse(); notifSystem.Add("Dev", "FreeCam: OFF", NotifIcon.Custom); }
                         }
 
+                        // --- SPAWN TEST MOB (Numpad 5) ---
+                        if (KeyboardState.IsKeyPressed(Keys.KeyPad5) && Settings.DevModeEnabled)
+                        {
+                            world.Entities.Add(new SlimeEntity(camera.position + camera.Front * 2.0f, globalTextureArray, camera));
+                            notifSystem.Add("Dev", "Spawned Slime!", NotifIcon.Success);
+                        }
+
                         if (isDebugCam)
                         {
                             bool oldNoClip = Settings.NoClip;
@@ -1312,6 +1319,51 @@ namespace EarthBound
                                     else if (held.Type == BlockType.LIGHTER_ON) { held.Type = BlockType.LIGHTER; audio.PlayPlaceSound(BlockType.IRON_ORE, camera.position); return; }
                                 }
                             }
+
+                            // === COMBAT: БЬЁМ СУЩНОСТЕЙ ===
+                            if (MouseState.IsButtonPressed(MouseButton.Left))
+                            {
+                                bool entityHit = false;
+                                foreach (var ent in world.Entities)
+                                {
+                                    if (ent is SlimeEntity slime && !slime.IsDead) // Проверяем слайма
+                                    {
+                                        Vector3 toEnt = slime.Position - camera.position;
+                                        float dist = toEnt.Length;
+                                        if (dist < 4.0f) // Радиус удара
+                                        {
+                                            toEnt.Normalize();
+                                            float dot = Vector3.Dot(camera.Front, toEnt);
+                                            if (dot > 0.85f) // Если смотрим прямо на него
+                                            {
+                                                if (slime.HurtTimer <= 0)
+                                                {
+                                                    slime.Health -= 5.0f; // Урон 5 ХП (всего 15)
+                                                    slime.HurtTimer = 0.5f; // Отключаем урон на 0.5 сек, заодно триггерим моргание
+                                                    // ОТБРАСЫВАНИЕ!
+                                                    slime.Velocity = camera.Front * 5.0f + new Vector3(0, 5.0f, 0);
+
+                                                    audio.PlayHitSound("grass", slime.Position); // Шлепающий звук
+
+                                                    entityHit = true;
+
+                                                    if (slime.Health <= 0)
+                                                    {
+                                                        slime.IsDead = true;
+                                                        // Дроп с моба
+                                                        world.SpawnItem(slime.Position, BlockType.MUSHROOM_RED, 1);
+                                                        world.SpawnItem(slime.Position + new Vector3(0, 0.5f, 0), BlockType.MUSHROOM_BROWN, 1);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Если мы кого-то ударили - мы не ломаем блоки в этот клик
+                                if (entityHit) return;
+                            }
+
 
                             if (hit.Hit)
                             {
