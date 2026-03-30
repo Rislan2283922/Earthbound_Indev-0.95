@@ -37,7 +37,7 @@ namespace EarthBound
 
     internal class Game : GameWindow
     {
-        private const string GAME_VERSION = "Earthbound Indev 0.90";
+        private const string GAME_VERSION = "Earthbound Indev 0.95";
         ShaderProgram shader;
         ShaderProgram solidShader;
         Camera camera;
@@ -1038,7 +1038,13 @@ namespace EarthBound
                         // --- SPAWN TEST MOB (Numpad 5) ---
                         if (KeyboardState.IsKeyPressed(Keys.KeyPad5) && Settings.DevModeEnabled)
                         {
-                            world.Entities.Add(new SlimeEntity(camera.position + camera.Front * 2.0f, globalTextureArray, camera));
+                            // Вычисляем X и Z координаты на 2 блока вперед от камеры
+                            int sx = (int)(camera.position.X + camera.Front.X * 2.0f);
+                            int sz = (int)(camera.position.Z + camera.Front.Z * 2.0f);
+
+                            // Спавним слайма используя ваш новый метод
+                            var slime = SlimeEntity.SpawnOnSurface(sx, sz, world, globalTextureArray, camera);
+                            world.Entities.Add(slime);
                             notifSystem.Add("Dev", "Spawned Slime!", NotifIcon.Success);
                         }
 

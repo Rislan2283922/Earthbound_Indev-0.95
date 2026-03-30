@@ -12014,6 +12014,342 @@ namespace EarthBound.World
 }
 "
 
+START OF FILE "Goals.cs"
+World\Goals.cs
+"
+﻿using OpenTK.Mathematics;
+using System;
+
+namespace EarthBound.World.AI.Goals
+{
+    // ══════════════════════════════════════════════════════════════════════════
+    //  WanderGoal — бесцельно гуляет по поверхности
+    //  Ищет случайный блок ПОВЕРХНОСТИ (как в Minecraft: самый верхний твёрдый),
+    //  идёт к нему, стоит немного, потом ищет новый.
+    // ══════════════════════════════════════════════════════════════════════════
+    public class WanderGoal : MobGoal
+    {
+        private float _wanderRadius;
+        private float _pauseMin, _pauseMax;
+
+        private Vector3 _wanderTarget;
+        private float _pauseTimer = 0f;
+        private bool _pausing = false;
+        private static readonly Random _rnd = new();
+
+        /// <param name="wanderRadius">Радиус в блоках для выбора цели прогулки</param>
+        /// <param name="pauseMin">Минимальное время паузы (сек)</param>
+        /// <param name="pauseMax">Максимальное время паузы (сек)</param>
+        public WanderGoal(float wanderRadius = 10f, float pauseMin = 1f, float pauseMax = 4f)
+        {
+            _wanderRadius = wanderRadius;
+            _pauseMin = pauseMin;
+            _pauseMax = pauseMax;
+        }
+
+        public override bool CanStart(MobBrain brain) => true; // всегда доступен как fallback
+
+        public override bool ShouldContinue(MobBrain brain) => true;
+
+        public override void OnStart(MobBrain brain)
+        {
+            PickNewTarget(brain);
+        }
+
+        public override void Tick(MobBrain brain, float dt, WorldClass world)
+        {
+            if (_pausing)
+            {
+                _pauseTimer -= dt;
+                if (_pauseTimer <= 0f)
+                {
+                    _pausing = false;
+                    PickNewTarget(brain);
+                }
+                return;
+            }
+
+            float dist = Vector3.Distance(
+                new Vector3(brain.Owner.Position.X, 0, brain.Owner.Position.Z),
+                new Vector3(_wanderTarget.X, 0, _wanderTarget.Z));
+
+            if (dist < 0.8f)
+            {
+                // Дошли — берём паузу
+                _pausing = true;
+                _pauseTimer = _pauseMin + (float)_rnd.NextDouble() * (_pauseMax - _pauseMin);
+                return;
+            }
+
+            brain.MoveTarget = _wanderTarget;
+            brain.WantsToMove = true;
+            brain.MoveSpeed = 1.8f; // медленный шаг
+        }
+
+        private void PickNewTarget(MobBrain brain)
+        {
+            // Ищем случайный поверхностный блок в радиусе
+            for (int attempt = 0; attempt < 10; attempt++)
+            {
+                float ox = ((float)_rnd.NextDouble() * 2 - 1) * _wanderRadius;
+                float oz = ((float)_rnd.NextDouble() * 2 - 1) * _wanderRadius;
+                int tx = (int)(brain.Owner.Position.X + ox);
+                int tz = (int)(brain.Owner.Position.Z + oz);
+
+                int surfaceY = FindSurface(brain.World, tx, tz);
+                if (surfaceY >= 0)
+                {
+                    _wanderTarget = new Vector3(tx + 0.5f, surfaceY + 1f, tz + 0.5f);
+                    return;
+                }
+            }
+
+            // Не нашли — остаёмся на месте
+            _wanderTarget = brain.Owner.Position;
+        }
+
+        /// <summary>
+        /// Возвращает Y самого верхнего твёрдого блока в колонке (x, z).
+        /// Ищет сверху вниз от Y=128.
+        /// </summary>
+        public static int FindSurface(WorldClass world, int x, int z)
+        {
+            for (int y = 128; y >= 0; y--)
+            {
+                if (world.IsBlockSolid(x + 0.5f, y + 0.5f, z + 0.5f))
+                    return y;
+            }
+            return -1;
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  LookAtPlayerGoal — поворачивается лицом к игроку когда тот рядом.
+    //  Не двигается сам — просто обновляет Yaw моба.
+    // ══════════════════════════════════════════════════════════════════════════
+    public class LookAtPlayerGoal : MobGoal
+    {
+        private float _lookRange;
+
+        public LookAtPlayerGoal(float lookRange = 8f)
+        {
+            _lookRange = lookRange;
+        }
+
+        public override bool CanStart(MobBrain brain)
+            => brain.Target != null && brain.DistToPlayer <= _lookRange;
+
+        public override bool ShouldContinue(MobBrain brain)
+            => brain.Target != null && brain.DistToPlayer <= _lookRange * 1.2f;
+
+        public override void Tick(MobBrain brain, float dt, WorldClass world)
+        {
+            if (brain.Target == null) return;
+
+            Vector3 dir = brain.Target.position - brain.Owner.Position;
+            dir.Y = 0;
+            if (dir.LengthSquared < 0.001f) return;
+
+            float targetYaw = MathF.Atan2(dir.X, dir.Z) * (180f / MathF.PI);
+            brain.Owner.Yaw = LerpAngle(brain.Owner.Yaw, targetYaw, 8f * dt);
+        }
+
+        private static float LerpAngle(float a, float b, float t)
+        {
+            float diff = ((b - a + 540f) % 360f) - 180f;
+            return a + diff * MathF.Min(t, 1f);
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  FollowPlayerGoal — следует за игроком в диапазоне [stopDist, startDist]
+    // ══════════════════════════════════════════════════════════════════════════
+    public class FollowPlayerGoal : MobGoal
+    {
+        private float _startDist;   // начинает идти если дальше
+        private float _stopDist;    // останавливается если ближе
+        private float _speed;
+
+        public FollowPlayerGoal(float startDist = 12f, float stopDist = 2.5f, float speed = 3.5f)
+        {
+            _startDist = startDist;
+            _stopDist = stopDist;
+            _speed = speed;
+        }
+
+        public override bool CanStart(MobBrain brain)
+            => brain.Target != null && brain.DistToPlayer > _startDist && brain.CanSeePlayer;
+
+        public override bool ShouldContinue(MobBrain brain)
+            => brain.Target != null && brain.DistToPlayer > _stopDist;
+
+        public override void Tick(MobBrain brain, float dt, WorldClass world)
+        {
+            if (brain.Target == null) return;
+
+            brain.MoveTarget = brain.Target.position;
+            brain.WantsToMove = true;
+            brain.MoveSpeed = _speed;
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  MeleeAttackGoal — когда игрок близко — несётся к нему и бьёт.
+    //  Наносит урон через MobEntity.OnAttackPlayer (реализуй там сам).
+    // ══════════════════════════════════════════════════════════════════════════
+    public class MeleeAttackGoal : MobGoal
+    {
+        private float _aggroRange;    // дистанция агро
+        private float _attackRange;   // дистанция удара
+        private float _attackCooldown;
+        private float _speed;
+        private float _attackTimer = 0f;
+
+        public MeleeAttackGoal(float aggroRange = 16f, float attackRange = 1.8f,
+                               float attackCooldown = 1.2f, float speed = 4.5f)
+        {
+            _aggroRange = aggroRange;
+            _attackRange = attackRange;
+            _attackCooldown = attackCooldown;
+            _speed = speed;
+        }
+
+        public override bool CanStart(MobBrain brain)
+            => brain.Target != null && brain.DistToPlayer <= _aggroRange && brain.CanSeePlayer;
+
+        public override bool ShouldContinue(MobBrain brain)
+            => brain.Target != null && brain.DistToPlayer <= _aggroRange * 1.5f;
+
+        public override void OnStart(MobBrain brain)
+        {
+            _attackTimer = 0.3f; // небольшая задержка перед первым ударом
+        }
+
+        public override void Tick(MobBrain brain, float dt, WorldClass world)
+        {
+            if (brain.Target == null) return;
+
+            _attackTimer -= dt;
+
+            if (brain.DistToPlayer > _attackRange)
+            {
+                // Бежим к игроку
+                brain.MoveTarget = brain.Target.position;
+                brain.WantsToMove = true;
+                brain.MoveSpeed = _speed;
+            }
+            else if (_attackTimer <= 0f)
+            {
+                // Бьём!
+                _attackTimer = _attackCooldown;
+                brain.Owner.OnAttackPlayer(brain.Target);
+            }
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  PanicGoal — убегает от игрока.
+    //  Активируется когда моб получил урон (Owner.JustHurt).
+    // ══════════════════════════════════════════════════════════════════════════
+    public class PanicGoal : MobGoal
+    {
+        private float _panicDuration;
+        private float _panicTimer = 0f;
+        private float _speed;
+        private Vector3 _fleeTarget;
+        private static readonly Random _rnd = new();
+
+        public PanicGoal(float panicDuration = 5f, float speed = 5.5f)
+        {
+            _panicDuration = panicDuration;
+            _speed = speed;
+        }
+
+        public override bool CanStart(MobBrain brain)
+            => brain.Owner.JustHurt; // триггер — моба ударили
+
+        public override bool ShouldContinue(MobBrain brain)
+            => _panicTimer > 0f;
+
+        public override void OnStart(MobBrain brain)
+        {
+            _panicTimer = _panicDuration;
+            PickFleeTarget(brain);
+        }
+
+        public override void Tick(MobBrain brain, float dt, WorldClass world)
+        {
+            _panicTimer -= dt;
+
+            float dist = Vector3.Distance(
+                new Vector3(brain.Owner.Position.X, 0, brain.Owner.Position.Z),
+                new Vector3(_fleeTarget.X, 0, _fleeTarget.Z));
+
+            if (dist < 1.5f) PickFleeTarget(brain);
+
+            brain.MoveTarget = _fleeTarget;
+            brain.WantsToMove = true;
+            brain.MoveSpeed = _speed;
+        }
+
+        private void PickFleeTarget(MobBrain brain)
+        {
+            if (brain.Target != null)
+            {
+                // Бежим В ПРОТИВОПОЛОЖНОМ направлении от игрока
+                Vector3 away = brain.Owner.Position - brain.Target.position;
+                away.Y = 0;
+                if (away.LengthSquared > 0.001f) away.Normalize();
+
+                // Случайное отклонение чтобы не застрять
+                float angle = ((float)_rnd.NextDouble() - 0.5f) * 60f * MathF.PI / 180f;
+                float cos = MathF.Cos(angle), sin = MathF.Sin(angle);
+                away = new Vector3(away.X * cos - away.Z * sin, 0, away.X * sin + away.Z * cos);
+
+                Vector3 candidate = brain.Owner.Position + away * 12f;
+                int surfaceY = WanderGoal.FindSurface(brain.World, (int)candidate.X, (int)candidate.Z);
+                _fleeTarget = surfaceY >= 0
+                    ? new Vector3(candidate.X, surfaceY + 1f, candidate.Z)
+                    : candidate;
+            }
+            else
+            {
+                // Нет игрока — рандомное направление
+                float angle = (float)_rnd.NextDouble() * MathF.PI * 2f;
+                _fleeTarget = brain.Owner.Position + new Vector3(MathF.Sin(angle) * 10f, 0, MathF.Cos(angle) * 10f);
+            }
+        }
+    }
+
+    // ══════════════════════════════════════════════════════════════════════════
+    //  SwimGoal — не тонет в воде (всплывает).
+    //  Ставь с приоритетом 0 (выше всех).
+    // ══════════════════════════════════════════════════════════════════════════
+    public class SwimGoal : MobGoal
+    {
+        public override bool CanStart(MobBrain brain)
+            => IsInWater(brain);
+
+        public override bool ShouldContinue(MobBrain brain)
+            => IsInWater(brain);
+
+        public override void Tick(MobBrain brain, float dt, WorldClass world)
+        {
+            // Просто толкаем вверх
+            brain.Owner.Velocity.Y += 8f * dt;
+            if (brain.Owner.Velocity.Y > 4f) brain.Owner.Velocity.Y = 4f;
+        }
+
+        private static bool IsInWater(MobBrain brain)
+        {
+            // Проверяем: если блок на уровне центра — вода (не твёрдый, но моб утопает)
+            // Можно расширить когда добавишь воду
+            return false; // пока заглушка
+        }
+    }
+}
+"
+
 START OF FILE "InventorySystem.cs"
 World\InventorySystem.cs
 "
@@ -12651,6 +12987,426 @@ namespace EarthBound.World
         {
             return Saturate((v - zero) / (one - zero));
         }
+    }
+}
+"
+
+START OF FILE "MobBrain.cs"
+World\MobBrain.cs
+"
+﻿using OpenTK.Mathematics;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace EarthBound.World.AI
+{
+    /// <summary>
+    /// Мозг моба. Хранит всё состояние ИИ и каждый тик выбирает,
+    /// какой Goal выполнять (по приоритету).
+    /// 
+    /// Использование:
+    ///   brain = new MobBrain(entity);
+    ///   brain.AddGoal(new WanderGoal(),       priority: 3);
+    ///   brain.AddGoal(new LookAtPlayerGoal(), priority: 2);
+    ///   brain.AddGoal(new MeleeAttackGoal(),  priority: 1);
+    ///   // В Update моба:
+    ///   brain.Tick(dt, world, playerCamera);
+    /// </summary>
+    public class MobBrain
+    {
+        // ── Ссылки ──────────────────────────────────────────────────────────
+        public MobEntity Owner { get; }          // моб, которым управляем
+        public Camera? Target { get; set; }    // игрок (может быть null)
+        public WorldClass World { get; private set; }
+
+        // ── Навигация (заполняется Goals) ────────────────────────────────
+        public Vector3 MoveTarget;              // куда идти
+        public bool WantsToMove;             // хочет ли моб двигаться
+        public float MoveSpeed = 3.0f;      // скорость передвижения (м/с)
+        public bool WantsToJump;             // хочет прыгнуть (для моба-прыгуна)
+
+        // ── Кэшированные данные (обновляются 1 раз в тик) ────────────────
+        public float DistToPlayer { get; private set; } = float.MaxValue;
+        public bool CanSeePlayer { get; private set; } = false;
+
+        // ── Внутреннее ──────────────────────────────────────────────────
+        private readonly List<MobGoal> _goals = new();
+        private MobGoal? _activeGoal = null;
+        private float _senseTimer = 0f;   // обновляем LOS раз в 0.25с
+
+        // ── Таймер обновления пути (чтобы не пересчитывать каждый тик) ──
+        private float _pathTimer = 0f;
+
+        public MobBrain(MobEntity owner)
+        {
+            Owner = owner;
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Публичное API
+        // ────────────────────────────────────────────────────────────────────
+
+        public void AddGoal(MobGoal goal, int priority)
+        {
+            goal.Priority = priority;
+            _goals.Add(goal);
+            // Держим список отсортированным по приоритету (1 = важнее)
+            _goals.Sort((a, b) => a.Priority.CompareTo(b.Priority));
+        }
+
+        /// <summary>
+        /// Главный тик ИИ. Вызывай из MobEntity.Update().
+        /// </summary>
+        public void Tick(float dt, WorldClass world, Camera? player)
+        {
+            World = world;
+            Target = player;
+
+            // Обновляем восприятие (LOS, дистанция) не каждый тик — экономим CPU
+            _senseTimer -= dt;
+            if (_senseTimer <= 0f)
+            {
+                _senseTimer = 0.25f;
+                UpdateSenses();
+            }
+
+            // Выбираем активный Goal
+            SelectGoal();
+
+            // Выполняем активный Goal
+            if (_activeGoal != null)
+            {
+                _activeGoal.Tick(this, dt, world);
+            }
+
+            // Применяем движение (навигация)
+            ApplyNavigation(dt, world);
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Приватные методы
+        // ────────────────────────────────────────────────────────────────────
+
+        private void UpdateSenses()
+        {
+            if (Target == null) { DistToPlayer = float.MaxValue; CanSeePlayer = false; return; }
+
+            DistToPlayer = Vector3.Distance(Owner.Position, Target.position);
+
+            // Простой raycast — проверяем 8 точек по лучу
+            CanSeePlayer = DistToPlayer < 24f && HasLineOfSight(Owner.Position + Vector3.UnitY, Target.GetEyePosition());
+        }
+
+        private bool HasLineOfSight(Vector3 from, Vector3 to)
+        {
+            Vector3 dir = to - from;
+            float dist = dir.Length;
+            if (dist < 0.001f) return true;
+
+            dir /= dist;
+            int steps = (int)(dist / 0.5f) + 1;
+            for (int i = 1; i < steps; i++)
+            {
+                Vector3 p = from + dir * (i * 0.5f);
+                if (World.IsBlockSolid(p.X, p.Y, p.Z)) return false;
+            }
+            return true;
+        }
+
+        private void SelectGoal()
+        {
+            // Ищем первый Goal (с наименьшим Priority), который может стартовать
+            MobGoal? best = null;
+            foreach (var g in _goals)
+            {
+                if (g.CanStart(this)) { best = g; break; }
+            }
+
+            if (best == _activeGoal) return; // ничего не изменилось
+
+            // Останавливаем старый Goal
+            if (_activeGoal != null)
+            {
+                _activeGoal.OnStop(this);
+                _activeGoal = null;
+            }
+
+            // Стартуем новый Goal
+            if (best != null)
+            {
+                _activeGoal = best;
+                _activeGoal.OnStart(this);
+            }
+        }
+
+        /// <summary>
+        /// Двигает моба к MoveTarget используя простую навигацию
+        /// (ищет поверхностный блок, шагает к нему).
+        /// </summary>
+        private void ApplyNavigation(float dt, WorldClass world)
+        {
+            if (!WantsToMove) { Decelerate(dt); return; }
+
+            Vector3 dir = MoveTarget - Owner.Position;
+            dir.Y = 0;
+            float dist = dir.Length;
+
+            if (dist < 0.3f) { Decelerate(dt); return; }
+
+            dir /= dist;
+
+            // Плавное ускорение
+            float accel = 40f * dt;
+            Owner.Velocity.X = Lerp(Owner.Velocity.X, dir.X * MoveSpeed, accel);
+            Owner.Velocity.Z = Lerp(Owner.Velocity.Z, dir.Z * MoveSpeed, accel);
+
+            // Авто-прыжок через блок высотой 1
+            if (WantsToJump && IsGrounded(world))
+            {
+                Owner.Velocity.Y = 7.5f;
+                WantsToJump = false;
+            }
+
+            // Попытка обойти препятствие (прыжок если уткнулись)
+            TryStepUp(dt, world);
+
+            WantsToMove = false; // Goal должен выставлять каждый тик заново
+        }
+
+        private void Decelerate(float dt)
+        {
+            Owner.Velocity.X = Lerp(Owner.Velocity.X, 0, 15f * dt);
+            Owner.Velocity.Z = Lerp(Owner.Velocity.Z, 0, 15f * dt);
+        }
+
+        private bool IsGrounded(WorldClass world)
+            => world.IsBlockSolid(Owner.Position.X, Owner.Position.Y - Owner.Height / 2f - 0.05f, Owner.Position.Z);
+
+        private void TryStepUp(float dt, WorldClass world)
+        {
+            // Если горизонтальное движение заблокировано — пробуем прыгнуть
+            Vector3 next = Owner.Position + new Vector3(Owner.Velocity.X * dt, 0, Owner.Velocity.Z * dt);
+            bool blocked = world.IsBlockSolid(next.X, Owner.Position.Y, next.Z);
+            bool aboveFree = !world.IsBlockSolid(next.X, Owner.Position.Y + 1.1f, next.Z);
+
+            if (blocked && aboveFree && IsGrounded(world))
+            {
+                Owner.Velocity.Y = 6.5f;
+            }
+        }
+
+        private static float Lerp(float a, float b, float t) => a + (b - a) * MathF.Min(t, 1f);
+    }
+}
+"
+
+START OF FILE "MobEntity.cs"
+World\MobEntity.cs
+"
+﻿using EarthBound.Graphics;
+using EarthBound.World.AI;
+using OpenTK.Mathematics;
+using System;
+
+namespace EarthBound.World
+{
+    /// <summary>
+    /// Базовый класс для ВСЕХ мобов.
+    /// Содержит:
+    ///   - физику (гравитация, коллизии, скольжение)
+    ///   - MobBrain (ИИ через Goals)
+    ///   - общие поля: Health, HurtTimer, JustHurt, Yaw
+    ///   - виртуальные хуки: OnAttackPlayer, OnDeath
+    ///
+    /// Чтобы создать нового моба — наследуй MobEntity,
+    /// в конструкторе вызови SetupBrain() и BuildMesh().
+    /// Остальная физика работает автоматически.
+    /// </summary>
+    public abstract class MobEntity : Entity
+    {
+        // ── Здоровье ────────────────────────────────────────────────────────
+        public float MaxHealth = 10f;
+        public float Health = 10f;
+
+        // ── Состояние хита ──────────────────────────────────────────────────
+        public float HurtTimer = 0f;  // секунды инвулнерабельности
+        public bool JustHurt = false; // TRUE ровно один тик после урона
+
+        // ── Поворот (для LookAtPlayerGoal) ──────────────────────────────────
+        public float Yaw = 0f;   // горизонтальный угол в градусах
+
+        // ── Физика ──────────────────────────────────────────────────────────
+        protected const float GRAVITY = 22f;
+        protected const float MAX_FALL = -18f;
+        protected const float GROUND_FRIC = 0.35f; // множитель торможения на земле
+
+        // ── ИИ ──────────────────────────────────────────────────────────────
+        protected MobBrain Brain { get; private set; }
+
+        // ── Настройки атаки (переопределяй в подклассе) ─────────────────────
+        protected virtual float AttackDamage => 2f;
+        protected virtual float KnockbackForce => 4f;
+
+        protected MobEntity()
+        {
+            Brain = new MobBrain(this);
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Переопредели в наследнике
+        // ────────────────────────────────────────────────────────────────────
+        protected abstract void SetupBrain();
+        public abstract void BuildMesh(TextureArray texArray);
+        public abstract void Render(ShaderProgram shader, TextureArray texArray);
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Наносим урон этому мобу
+        // ────────────────────────────────────────────────────────────────────
+        public virtual void TakeDamage(float amount, Vector3 knockbackDir)
+        {
+            if (HurtTimer > 0f) return; // инвулнерабельность
+
+            Health -= amount;
+            HurtTimer = 0.5f;
+            JustHurt = true;
+
+            // Отброс
+            knockbackDir.Y = 0;
+            if (knockbackDir.LengthSquared > 0.001f) knockbackDir.Normalize();
+            Velocity += knockbackDir * KnockbackForce;
+            Velocity.Y = 3.5f; // небольшое подбрасывание
+
+            if (Health <= 0f) Die();
+        }
+
+        protected virtual void Die()
+        {
+            IsDead = true;
+            OnDeath();
+        }
+
+        /// <summary>
+        /// Вызывается когда этот моб бьёт игрока.
+        /// По умолчанию: отбрасывает камеру + вызывает TriggerDamageEffect.
+        /// Переопредели для особого поведения.
+        /// </summary>
+        public virtual void OnAttackPlayer(Camera cam)
+        {
+            Vector3 dir = cam.position - Position;
+            dir.Y = 0;
+            if (dir.LengthSquared > 0.001f) dir.Normalize();
+
+            cam.velocity += dir * KnockbackForce;
+            cam.velocity.Y = 4f;
+            cam.TriggerDamageEffect();
+            cam.PendingDamage += (int)AttackDamage;
+        }
+
+        /// <summary>
+        /// Вызывается при смерти. Переопредели для дропа лута, анимации и т.д.
+        /// </summary>
+        protected virtual void OnDeath() { }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Update — физика + ИИ
+        // ────────────────────────────────────────────────────────────────────
+        public override void Update(float dt, WorldClass world)
+        {
+            // Сброс флага "только что ударили" (живёт ровно 1 тик)
+            JustHurt = false;
+
+            // Таймеры
+            if (HurtTimer > 0f) HurtTimer -= dt;
+
+            // Запускаем ИИ (Brain выставляет Velocity.X/Z через навигацию)
+            Brain.Tick(dt, world, GetCurrentPlayer(world));
+
+            // Гравитация
+            Velocity.Y -= GRAVITY * dt;
+            if (Velocity.Y < MAX_FALL) Velocity.Y = MAX_FALL;
+
+            Vector3 next = Position + Velocity * dt;
+
+            // ── Вертикальная коллизия ─────────────────────────────────────
+            if (world.IsBlockSolid(next.X, next.Y - Height / 2f, next.Z))
+            {
+                Velocity.Y = 0;
+                next.Y = MathF.Floor(next.Y - Height / 2f) + 1f + Height / 2f;
+
+                // Трение по земле
+                Velocity.X *= GROUND_FRIC;
+                Velocity.Z *= GROUND_FRIC;
+            }
+
+            // ── Горизонтальная коллизия ───────────────────────────────────
+            if (world.IsBlockSolid(next.X, Position.Y, Position.Z)) { Velocity.X = 0; next.X = Position.X; }
+            if (world.IsBlockSolid(Position.X, Position.Y, next.Z)) { Velocity.Z = 0; next.Z = Position.Z; }
+
+            Position = next;
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Хелпер: достать камеру игрока из world (чтобы не тащить её в Update)
+        // ────────────────────────────────────────────────────────────────────
+        private Camera? _cachedPlayer;
+        private float _playerCacheTimer = 0f;
+
+        protected virtual Camera? GetCurrentPlayer(WorldClass world)
+        {
+            // Используй это если World хранит игрока. Если нет — передавай через SetPlayer().
+            return _cachedPlayer;
+        }
+
+        public void SetPlayer(Camera cam) => _cachedPlayer = cam;
+    }
+}
+"
+
+START OF FILE "Mobgoal.cs"
+World\Mobgoal.cs
+"
+﻿using OpenTK.Mathematics;
+using System;
+
+namespace EarthBound.World.AI
+{
+    /// <summary>
+    /// Базовый интерфейс для любого поведения моба.
+    /// Каждый Goal — это одна задача: гулять, атаковать, убегать и т.д.
+    /// </summary>
+    public abstract class MobGoal
+    {
+        /// <summary>
+        /// Приоритет: чем МЕНЬШЕ число — тем ВЫШЕ приоритет (1 = самый важный).
+        /// </summary>
+        public int Priority { get; set; }
+
+        /// <summary>
+        /// Может ли этот Goal начать выполняться прямо сейчас?
+        /// </summary>
+        public abstract bool CanStart(MobBrain brain);
+
+        /// <summary>
+        /// Должен ли этот Goal продолжать выполняться?
+        /// (вызывается каждый тик пока Goal активен)
+        /// </summary>
+        public abstract bool ShouldContinue(MobBrain brain);
+
+        /// <summary>
+        /// Вызывается один раз при старте Goal.
+        /// </summary>
+        public virtual void OnStart(MobBrain brain) { }
+
+        /// <summary>
+        /// Вызывается каждый тик пока Goal активен.
+        /// </summary>
+        public abstract void Tick(MobBrain brain, float dt, WorldClass world);
+
+        /// <summary>
+        /// Вызывается один раз при остановке Goal.
+        /// </summary>
+        public virtual void OnStop(MobBrain brain) { }
     }
 }
 "
@@ -19893,57 +20649,121 @@ START OF FILE "SlimeEntity.cs"
 World\Entities\SlimeEntity.cs
 "
 ﻿using EarthBound.Graphics;
+using EarthBound.World.AI;
+using EarthBound.World.AI.Goals;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
-using System.Collections.Generic;
 using System;
+using System.Collections.Generic;
 
 namespace EarthBound.World
 {
-    public class SlimeEntity : Entity
+    /// <summary>
+    /// Слайм. Использует Goal-based AI.
+    /// Поведение по приоритету:
+    ///   0 — PanicGoal   (убегает если ударить)
+    ///   1 — MeleeAttack (атакует если видит игрока)
+    ///   2 — WanderGoal  (гуляет рандомно)
+    ///
+    /// Фикс рендера: слайм строился поверх самого себя из-за неверной Y-позиции
+    /// при спавне. Теперь спавн идёт через SlimeEntity.SpawnOnSurface().
+    /// </summary>
+    public class SlimeEntity : MobEntity
     {
-        private VAO vao;
-        private VBO vboPos, vboUV, vboColor, vboLight;
-        private IBO ibo;
+        // ── Меш ─────────────────────────────────────────────────────────────
+        private VAO? vao;
+        private VBO? vboPos, vboUV, vboColor, vboLight;
+        private IBO? ibo;
         private int indexCount;
-        private const float GRAVITY = 20.0f;
 
-        public float Health = 15.0f;
-        public float HurtTimer = 0.0f;
-        private float jumpTimer = 2.0f;
-        private Random rnd = new Random();
+        // ── Анимация прыжка (сплющивание/растягивание) ───────────────────
+        private float _squishTimer = 0f;
+        private float _squishY = 1f;  // множитель по Y
+        private float _squishXZ = 1f; // множитель по XZ
 
-        // Храним ссылку на камеру игрока, чтобы моб знал, куда прыгать
-        private Camera targetCam;
+        // ── Переопределяем параметры атаки ──────────────────────────────────
+        protected override float AttackDamage => 3f;
+        protected override float KnockbackForce => 5f;
 
-        public SlimeEntity(Vector3 pos, TextureArray array, Camera cam)
+        public SlimeEntity(Vector3 spawnPos, TextureArray texArray, Camera player)
         {
-            Position = pos;
+            // Размеры хитбокса
+            Width = 0.85f;
+            Height = 0.85f;
+
+            Health = MaxHealth = 15f;
+            Position = spawnPos;
             Velocity = Vector3.Zero;
-            Width = 0.8f;
-            Height = 0.8f;
-            targetCam = cam; // Сохраняем камеру при спавне
-            BuildMesh(array);
+
+            SetPlayer(player);
+            SetupBrain();
+            BuildMesh(texArray);
         }
 
-        private void BuildMesh(TextureArray array)
+        // ────────────────────────────────────────────────────────────────────
+        //  Настройка Goals
+        // ────────────────────────────────────────────────────────────────────
+        protected override void SetupBrain()
         {
-            int layer = array.GetOrLoadLayer("textures/entity/TestMob/slime.png");
+            // Приоритет 0 — PlaceholderSwim (если добавишь воду)
+            Brain.AddGoal(new SwimGoal(), priority: 0);
 
-            List<Vector3> verts = new List<Vector3>();
-            List<Vector3> uvs = new List<Vector3>();
-            List<Vector3> colors = new List<Vector3>();
-            List<Vector2> lights = new List<Vector2>();
-            List<uint> indices = new List<uint>();
+            // Приоритет 1 — Паника (убегать когда ударили)
+            Brain.AddGoal(new PanicGoal(panicDuration: 4f, speed: 5f), priority: 1);
 
-            float s = 0.4f; // Половина размера
+            // Приоритет 2 — Атаковать игрока
+            Brain.AddGoal(new MeleeAttackGoal(
+                aggroRange: 16f,
+                attackRange: 1.4f,
+                attackCooldown: 1.5f,
+                speed: 4.2f), priority: 2);
 
-            AddFace(verts, uvs, colors, lights, indices, layer, new Vector3(-s, s, s), new Vector3(s, s, s), new Vector3(s, s, -s), new Vector3(-s, s, -s), 16f / 64f, 0f, 32f / 64f, 16f / 64f); // Top
-            AddFace(verts, uvs, colors, lights, indices, layer, new Vector3(-s, -s, -s), new Vector3(s, -s, -s), new Vector3(s, -s, s), new Vector3(-s, -s, s), 32f / 64f, 0f, 48f / 64f, 16f / 64f); // Bottom
-            AddFace(verts, uvs, colors, lights, indices, layer, new Vector3(-s, -s, s), new Vector3(s, -s, s), new Vector3(s, s, s), new Vector3(-s, s, s), 16f / 64f, 16f / 64f, 32f / 64f, 32f / 64f); // Front
-            AddFace(verts, uvs, colors, lights, indices, layer, new Vector3(s, -s, -s), new Vector3(-s, -s, -s), new Vector3(-s, s, -s), new Vector3(s, s, -s), 48f / 64f, 16f / 64f, 64f / 64f, 32f / 64f); // Back
-            AddFace(verts, uvs, colors, lights, indices, layer, new Vector3(-s, -s, -s), new Vector3(-s, -s, s), new Vector3(-s, s, s), new Vector3(-s, s, -s), 32f / 64f, 16f / 64f, 48f / 64f, 32f / 64f); // Left
-            AddFace(verts, uvs, colors, lights, indices, layer, new Vector3(s, -s, s), new Vector3(s, -s, -s), new Vector3(s, s, -s), new Vector3(s, s, s), 0f, 16f / 64f, 16f / 64f, 32f / 64f); // Right
+            // Приоритет 3 — Смотреть на игрока когда тот рядом
+            Brain.AddGoal(new LookAtPlayerGoal(lookRange: 8f), priority: 3);
+
+            // Приоритет 4 — Просто гулять (fallback)
+            Brain.AddGoal(new WanderGoal(wanderRadius: 12f, pauseMin: 2f, pauseMax: 5f), priority: 4);
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Меш (куб 0.85×0.85×0.85 с атласом текстур слайма)
+        // ────────────────────────────────────────────────────────────────────
+        public override void BuildMesh(TextureArray texArray)
+        {
+            int layer = texArray.GetOrLoadLayer("textures/entity/TestMob/slime.png");
+
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector3>();
+            var colors = new List<Vector3>();
+            var lights = new List<Vector2>();
+            var indices = new List<uint>();
+
+            float s = Height / 2f; // половина размера куба
+
+            void Face(Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4,
+                      float u1, float v1, float u2, float v2, float shade)
+            {
+                uint start = (uint)verts.Count;
+                verts.Add(p1); verts.Add(p2); verts.Add(p3); verts.Add(p4);
+                uvs.Add(new Vector3(u1, v2, layer)); uvs.Add(new Vector3(u2, v2, layer));
+                uvs.Add(new Vector3(u2, v1, layer)); uvs.Add(new Vector3(u1, v1, layer));
+                for (int i = 0; i < 4; i++) { colors.Add(new Vector3(shade)); lights.Add(new Vector2(15, 15)); }
+                indices.AddRange(new uint[] { start, start + 1, start + 2, start + 2, start + 3, start });
+            }
+
+            // UV регионы атласа слайма (64×32 px)
+            Face(new(-s, -s, s), new(s, -s, s), new(s, s, s), new(-s, s, s),
+                 16f / 64f, 16f / 32f, 32f / 64f, 32f / 32f, 1.0f);   // Front
+            Face(new(s, -s, -s), new(-s, -s, -s), new(-s, s, -s), new(s, s, -s),
+                 48f / 64f, 16f / 32f, 64f / 64f, 32f / 32f, 0.8f);   // Back
+            Face(new(-s, -s, -s), new(-s, -s, s), new(-s, s, s), new(-s, s, -s),
+                 32f / 64f, 16f / 32f, 48f / 64f, 32f / 32f, 0.9f);   // Left
+            Face(new(s, -s, s), new(s, -s, -s), new(s, s, -s), new(s, s, s),
+                 0f, 16f / 32f, 16f / 64f, 32f / 32f, 0.9f);   // Right
+            Face(new(-s, s, s), new(s, s, s), new(s, s, -s), new(-s, s, -s),
+                 16f / 64f, 0f, 32f / 64f, 16f / 32f, 1.0f);   // Top
+            Face(new(-s, -s, -s), new(s, -s, -s), new(s, -s, s), new(-s, -s, s),
+                 32f / 64f, 0f, 48f / 64f, 16f / 32f, 0.5f);   // Bottom
 
             indexCount = indices.Count;
             vao = new VAO(); vao.Bind();
@@ -19955,84 +20775,99 @@ namespace EarthBound.World
             vao.Unbind();
         }
 
-        private void AddFace(List<Vector3> verts, List<Vector3> uvs, List<Vector3> colors, List<Vector2> lights, List<uint> indices, int layer, Vector3 p1, Vector3 p2, Vector3 p3, Vector3 p4, float u1, float v1, float u2, float v2)
-        {
-            uint start = (uint)verts.Count;
-            verts.Add(p1); verts.Add(p2); verts.Add(p3); verts.Add(p4);
-            uvs.Add(new Vector3(u1, v2, layer)); uvs.Add(new Vector3(u2, v2, layer));
-            uvs.Add(new Vector3(u2, v1, layer)); uvs.Add(new Vector3(u1, v1, layer));
-            for (int i = 0; i < 4; i++) { colors.Add(Vector3.One); lights.Add(new Vector2(15, 15)); }
-
-            // Используем массив с указанным размером, чтобы избежать пустых скобок
-            indices.AddRange(new uint[6] { start, start + 1, start + 2, start + 2, start + 3, start });
-        }
-
-        // ОБРАТИ ВНИМАНИЕ: Здесь ровно 2 аргумента, как и требует базовый класс Entity!
+        // ────────────────────────────────────────────────────────────────────
+        //  Update — добавляем анимацию сплющивания при прыжке
+        // ────────────────────────────────────────────────────────────────────
         public override void Update(float dt, WorldClass world)
         {
-            if (HurtTimer > 0) HurtTimer -= dt;
+            bool wasOnGround = world.IsBlockSolid(Position.X, Position.Y - Height / 2f - 0.05f, Position.Z);
 
-            Velocity.Y -= GRAVITY * dt;
-            if (Velocity.Y < -15.0f) Velocity.Y = -15.0f;
+            base.Update(dt, world); // физика + ИИ
 
-            Vector3 nextPos = Position + Velocity * dt;
+            bool nowOnGround = world.IsBlockSolid(Position.X, Position.Y - Height / 2f - 0.05f, Position.Z);
 
-            bool onGround = world.IsBlockSolid(nextPos.X, nextPos.Y - Height / 2, nextPos.Z);
-
-            if (onGround)
+            // Анимация: сжимаемся при приземлении, вытягиваемся при прыжке
+            if (!wasOnGround && nowOnGround)
             {
-                Velocity.Y = 0;
-                Velocity.X *= 0.5f; // Трение по земле
-                Velocity.Z *= 0.5f;
-                nextPos.Y = MathF.Floor(nextPos.Y - Height / 2) + 1.0f + Height / 2;
+                _squishTimer = 0.25f; // приземление — сплющиваемся
+                _squishY = 0.55f;
+                _squishXZ = 1.35f;
+            }
+            else if (wasOnGround && !nowOnGround)
+            {
+                _squishY = 1.35f; // взлёт — вытягиваемся
+                _squishXZ = 0.75f;
+                _squishTimer = 0.18f;
+            }
 
-                jumpTimer -= dt;
-                // Прыгаем, только если мы не в стане от удара и камера существует
-                if (jumpTimer <= 0 && HurtTimer <= 0 && targetCam != null)
-                {
-                    jumpTimer = 1.0f + (float)rnd.NextDouble() * 1.5f;
-                    Velocity.Y = 7.0f;
-
-                    // Вычисляем вектор в сторону игрока
-                    Vector3 dir = targetCam.position - Position;
-                    dir.Y = 0;
-                    if (dir.Length > 0)
-                    {
-                        dir.Normalize();
-                        Velocity.X = dir.X * 5.0f;
-                        Velocity.Z = dir.Z * 5.0f;
-                    }
-                }
+            if (_squishTimer > 0f)
+            {
+                _squishTimer -= dt;
+                float t = MathF.Max(0, _squishTimer) / 0.25f;
+                _squishY = Lerp(1f, _squishY, t);
+                _squishXZ = Lerp(1f, _squishXZ, t);
             }
             else
             {
-                // Простая коллизия по бокам
-                if (world.IsBlockSolid(nextPos.X, Position.Y, Position.Z)) { Velocity.X = 0; nextPos.X = Position.X; }
-                if (world.IsBlockSolid(Position.X, Position.Y, nextPos.Z)) { Velocity.Z = 0; nextPos.Z = Position.Z; }
+                _squishY = _squishXZ = 1f;
             }
-
-            Position = nextPos;
         }
 
-        public override void Render(ShaderProgram shader, TextureArray array)
+        // ────────────────────────────────────────────────────────────────────
+        //  Рендер
+        // ────────────────────────────────────────────────────────────────────
+        public override void Render(ShaderProgram shader, TextureArray texArray)
         {
             if (vao == null) return;
-            Matrix4 model = Matrix4.CreateTranslation(Position);
+
+            // Мигание при уроне
+            float flash = HurtTimer > 0 ? 0.65f : 0.0f;
+            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"),
+                        new Vector4(1, 0, 0, flash));
+
+            // Анимация сплющивания
+            Matrix4 model = Matrix4.CreateScale(_squishXZ, _squishY, _squishXZ)
+                          * Matrix4.CreateRotationY(MathHelper.DegreesToRadians(Yaw))
+                          * Matrix4.CreateTranslation(Position);
+
             GL.UniformMatrix4(GL.GetUniformLocation(shader.ID, "model"), true, ref model);
 
-            // Если получили урон — мигаем красным!
-            float flash = HurtTimer > 0 ? 0.6f : 0.0f;
-            GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), new Vector4(1, 0, 0, flash));
-
-            // Отключаем отсечение граней, чтобы было видно "внутренности" полупрозрачного слайма
             GL.Disable(EnableCap.CullFace);
-            vao.Bind(); ibo.Bind();
+            vao.Bind(); ibo!.Bind();
             GL.DrawElements(PrimitiveType.Triangles, indexCount, DrawElementsType.UnsignedInt, 0);
             vao.Unbind();
             GL.Enable(EnableCap.CullFace);
 
-            // Обязательно выключаем мигание, чтобы весь остальной мир не стал красным
             GL.Uniform4(GL.GetUniformLocation(shader.ID, "overlayColor"), Vector4.Zero);
+        }
+
+        protected override void OnDeath()
+        {
+            // TODO: дроп лута, частицы, звук
+        }
+
+        public void Delete()
+        {
+            vao?.Delete(); vboPos?.Delete(); vboUV?.Delete();
+            vboColor?.Delete(); vboLight?.Delete(); ibo?.Delete();
+        }
+
+        // ────────────────────────────────────────────────────────────────────
+        //  Утилиты
+        // ────────────────────────────────────────────────────────────────────
+        private static float Lerp(float a, float b, float t) => a + (b - a) * MathF.Min(t, 1f);
+
+        /// <summary>
+        /// Спавнит слайма на ПОВЕРХНОСТИ (самый верхний твёрдый блок в колонке).
+        /// ВСЕГДА используй это вместо new SlimeEntity(pos, ...) чтобы он не был
+        /// под землёй или в воздухе.
+        /// </summary>
+        public static SlimeEntity SpawnOnSurface(int x, int z, WorldClass world, TextureArray texArray, Camera player)
+        {
+            int surfaceY = WanderGoal.FindSurface(world, x, z);
+            // если поверхность не найдена — ставим на Y=64 как запасной вариант
+            float spawnY = surfaceY >= 0 ? surfaceY + 1f + 0.85f / 2f : 64f;
+            return new SlimeEntity(new Vector3(x + 0.5f, spawnY, z + 0.5f), texArray, player);
         }
     }
 }
